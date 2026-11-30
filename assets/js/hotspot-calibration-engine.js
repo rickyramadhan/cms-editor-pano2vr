@@ -254,7 +254,11 @@
     for (let i = 0; i < 160 && !(window.pano && window.SmartKit && window.SmartKit.scenes && window.SmartKit.scenes.cur && window.SmartKit.scenes.cur()); i++) await sleep(250);
     if (!(window.pano && window.SmartKit?.scenes?.cur?.())) throw new Error('Tur belum siap dimuat.');
     try { await window.SmartKit.ready; } catch (e) { /* lanjut */ }
-    for (let i = 0; i < 24 && window.LOKASI_DATABASE === undefined; i++) await sleep(250);   // data lokasi terdekat dimuat main-loader belakangan; tur tanpa data itu menunggu paling lama 6 dtk
+    // data lokasi terdekat (LOKASI_DATABASE, hotspot "lokasi terdekat" Badung) dimuat main-loader belakangan: tunggu paling lama 6 dtk,
+    // TETAPI hanya pada tur yang memang memakainya (frontend badung-ui atau ada skrip lokasi-database). Tur lain (mis. Kotabaru) tidak pernah
+    // punya data itu, jadi dulu selalu menunggu 6 dtk penuh tanpa guna.
+    const usesLokasiDb = document.documentElement.dataset.smtFrontend === 'badung-ui' || !!document.querySelector('script[src*="lokasi-database"]');
+    for (let i = 0; usesLokasiDb && i < 24 && window.LOKASI_DATABASE === undefined; i++) await sleep(250);
     // intro skin tur (pilihan suara + teaser): Badung = window.TemplateSkin (?cms_preview kadang sudah dibuang skin Pano2VR dari alamat sebelum dibaca), Jakarta = window.JakartaOnboarding
     // (tanpa lompatan cms_preview sama sekali). Keduanya dilewati di sini dengan langkah yang sama seperti lompatan aslinya: tanpa suara, splash suara dianggap sudah dijawab, finish().
     const intro = window.TemplateSkin || window.JakartaOnboarding, P = window.pano;

@@ -51,6 +51,49 @@ function panoMemoryWrite(string $tourDir, array $data): void
     if (file_put_contents($file, json_encode($data, JSON_PRETTY_PRINT | JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES), LOCK_EX) === false) throw new RuntimeException('Memori pano.xml gagal disimpan.');
 }
 
+/**
+ * Penanda "sudah diedit" per panorama untuk editor hotspot langsung (Audit › Hotspot › "Edit di panorama").
+ * Tiap Simpan yang benar-benar mengubah hotspot mencatat waktu terakhir, jumlah simpan, dan jumlah perubahan per node,
+ * supaya di daftar panorama terlihat mana yang sudah pernah disunting. Disimpan di sebelah memory.json (folder data/, tidak ikut tur).
+ */
+function hotspotEditsFile(string $tourDir): string
+{
+    return dirname(panoMemoryFile($tourDir)) . '/hotspot-edits.json';
+}
+
+/** @return array<string, array{at:string, saves:int, changes:int}> kunci = node ID huruf kecil */
+function hotspotEditsLoad(string $tourDir): array
+{
+    $file = hotspotEditsFile($tourDir);
+    if (!is_file($file)) return [];
+    $data = json_decode((string) file_get_contents($file), true);
+    return is_array($data) ? $data : [];
+}
+
+function hotspotEditsMark(string $tourDir, string $nodeId, int $changes): void
+{
+    $key = strtolower(trim($nodeId));
+    if ($key === '') return;
+    $data = hotspotEditsLoad($tourDir);
+    $prev = is_array($data[$key] ?? null) ? $data[$key] : [];
+    $data[$key] = ['at' => date('c'), 'saves' => (int) ($prev['saves'] ?? 0) + 1, 'changes' => (int) ($prev['changes'] ?? 0) + max(0, $changes)];
+    $file = hotspotEditsFile($tourDir);
+    $dir = dirname($file);
+    if (!is_dir($dir) && !@mkdir($dir, 0775, true) && !is_dir($dir)) throw new RuntimeException('Folder catatan edit hotspot gagal dibuat.');
+    $guard = str_replace('\\', '/', dirname(__DIR__)) . '/data/pano-memory/.htaccess';
+    if (!is_file($guard)) @file_put_contents($guard, "Require all denied\nDeny from all\n");
+    if (file_put_contents($file, json_encode($data, JSON_PRETTY_PRINT | JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES), LOCK_EX) === false) throw new RuntimeException('Catatan edit hotspot gagal disimpan.');
+}
+
+/** Label singkat waktu edit terakhir, mis. "30 Nov 14.02" (bulan Indonesia). */
+function hotspotEditsLabel(string $iso): string
+{
+    try { $d = (new DateTimeImmutable($iso))->setTimezone(new DateTimeZone('Asia/Jakarta')); }   // php.ini XAMPP memakai Europe/Berlin: tampilkan dalam WIB
+    catch (Throwable $e) { return ''; }
+    $bulan = ['Jan', 'Feb', 'Mar', 'Apr', 'Mei', 'Jun', 'Jul', 'Agu', 'Sep', 'Okt', 'Nov', 'Des'];
+    return $d->format('j') . ' ' . $bulan[(int) $d->format('n') - 1] . ($d->format('Y') !== date('Y') ? ' ' . $d->format('Y') : '') . ' ' . $d->format('H.i');
+}
+
 /** Catat perubahan yang dibuat di CMS: ['translations'=>[sumber=>[kode=>nilai]], 'panoramas'=>[node=>[atribut=>nilai]], 'hotspots'=>['node|id'=>[field=>nilai]], 'start'=>['tour'=>[node|pan|tilt|fov=>nilai]]]. Nilai '' menghapus catatan. */
 function panoMemoryRecord(string $tourDir, array $edits): void
 {
