@@ -34,6 +34,7 @@
     <script src="assets/js/cms-toast.js?v=<?= e((string) filemtime(dirname(__DIR__) . '/assets/js/cms-toast.js')) ?>"></script>
     <script src="assets/js/pano-thumb-select.js?v=<?= e((string) filemtime(dirname(__DIR__) . '/assets/js/pano-thumb-select.js')) ?>" defer></script>
     <script src="assets/js/oi-load.js?v=<?= e((string) filemtime(dirname(__DIR__) . '/assets/js/oi-load.js')) ?>"></script>
+    <script src="assets/js/hotspot-load.js?v=<?= e((string) filemtime(dirname(__DIR__) . '/assets/js/hotspot-load.js')) ?>"></script>
     <script src="assets/js/oi-konten.js?v=<?= e((string) filemtime(dirname(__DIR__) . '/assets/js/oi-konten.js')) ?>" defer></script>
     <script>document.addEventListener('click', (event) => { const b = event.target.closest?.('[data-oi-note]'); if (!b) return; event.preventDefault(); window.cmsToast?.(b.dataset.oiNote, 'info'); });</script>
     <script src="assets/vendor/lucide.min.js" defer></script>
@@ -773,8 +774,33 @@
             <div class="voice-progress" id="voiceProgress" data-cms-toast>Siap membuat audio.</div>
             <div class="actions"><button type="button" class="save" id="generateVoice">Generate Semua Audio</button></div>
         </section>
-    <?php elseif ($activeTab === 'video'): ?>
-        <section class="card section video-editor">
+    <?php elseif ($activeTab === 'video'):
+        // dua sub-tab: Video Intro (video pembuka mobile/desktop) dan Video 360 (ikon video 360 di panorama lokasi ini, bisa digeser)
+        $vtCount = is_array($video360HotspotState ?? null) && isset($video360HotspotState['data']) ? count((array) ($video360HotspotState['data']['spots']->{$selectedId} ?? [])) : 0; ?>
+        <div class="oi-subtabs vt-subtabs" role="tablist" aria-label="Jenis video">
+            <button type="button" role="tab" id="vtTabIntro" class="is-on" aria-selected="true" aria-controls="vtPaneIntro" data-vt-pane="intro">Video Intro</button>
+            <button type="button" role="tab" id="vtTab360" aria-selected="false" aria-controls="vtPane360" data-vt-pane="360"<?= $video360HotspotState === null ? ' disabled' : '' ?>>Video 360<b id="vtCount360"><?= $vtCount ?></b></button>
+        </div>
+        <div class="vt-pane" id="vtPane360" role="tabpanel" aria-labelledby="vtTab360" hidden><?php require __DIR__ . '/video360-hotspot-pane.php'; ?></div>
+        <script>
+        (() => {   // sub-tab tab Video: ?v3sub=360 (dipakai saat pindah panorama/lokasi dari editor) > pilihan terakhir > Video Intro
+            const tabs = [...document.querySelectorAll('[data-vt-pane]')];
+            const show = (key, remember) => {
+                const intro = document.getElementById('vtPaneIntro'), p360 = document.getElementById('vtPane360');   // panel intro ada di bawah skrip ini: dicari saat dipakai
+                if (key === '360' && document.getElementById('vtTab360').disabled) key = 'intro';
+                tabs.forEach((b) => { const on = b.dataset.vtPane === key; b.classList.toggle('is-on', on); b.setAttribute('aria-selected', String(on)); });
+                if (intro) intro.hidden = key !== 'intro'; p360.hidden = key !== '360';
+                if (remember) { try { localStorage.setItem('cmsVideoSub', key); } catch (e) {} }
+                if (key === '360') document.dispatchEvent(new CustomEvent('v3h:show'));
+                const u = new URL(location.href); if (key === '360') u.searchParams.set('v3sub', '360'); else { u.searchParams.delete('v3sub'); u.searchParams.delete('v3node'); } history.replaceState(history.state, '', u);
+            };
+            tabs.forEach((b) => b.addEventListener('click', () => show(b.dataset.vtPane, true)));
+            let first = new URL(location.href).searchParams.get('v3sub') === '360' ? '360' : '';
+            if (!first) { try { first = localStorage.getItem('cmsVideoSub') || ''; } catch (e) {} }
+            document.addEventListener('DOMContentLoaded', () => show(first === '360' ? '360' : 'intro', false));
+        })();
+        </script>
+        <section class="card section video-editor" id="vtPaneIntro" role="tabpanel" aria-labelledby="vtTabIntro">
             <div class="section-heading"><div><span class="step">VD</span><h2>Video Mobile & Desktop</h2></div><p>Upload baru akan menimpa video lama. Jika video mobile kosong, tur memakai video desktop dan memotongnya otomatis agar memenuhi layar ponsel.</p></div>
             <select id="videoLocation" hidden><option value="<?= e($selectedId) ?>" data-path="<?= e($detectedTours[$selectedId]['path'] ?? '') ?>" data-online="<?= e(json_encode($videoOnlineBases, JSON_UNESCAPED_SLASHES)) ?>" selected><?= e($selectedId) ?></option></select>
             <div class="video-grid">
@@ -850,6 +876,7 @@
                 <?php endforeach; ?>
             </div>
         </section>
+        <?php require __DIR__ . '/video360-hotspot-pane.php'; ?>
     <?php elseif ($activeTab === 'optimizer'): ?>
         <section class="card section optimizer-editor">
             <div class="section-heading"><div><span class="step">OP</span><div><h2>Media Optimizer</h2><p>Konversi JPG/PNG menjadi WebP, resize, kompres, dan backup otomatis.</p></div></div><button type="button" class="translate" id="scanOptimizer">↻ Scan Ulang</button></div>
@@ -889,6 +916,10 @@
                             if ($memoryPlan !== null && ($memoryPlan['count'] === 0 || $memoryPlan['hash'] === ($memoryData['ignored'] ?? ''))) $memoryPlan = null;
                         }
                     } catch (Throwable $memoryError) { $memoryPlan = null; }
+                    // Load Hotspot: hotspot yang posisinya berbeda dari catatan memori (lencana + pemberitahuan di tombol "Load Hotspot")
+                    $hotspotLoadInitial = null;
+                    try { if (isset($memoryDom, $memoryData) && $memoryData !== null) $hotspotLoadInitial = ['summary' => hlScan($memoryDom, $memoryData)['summary']]; }
+                    catch (Throwable $hotspotLoadError) { $hotspotLoadInitial = null; }
                 ?>
                 <?php if ($memoryPlan !== null):
                     $memoryRows = [];
@@ -969,7 +1000,15 @@
                 });
                 </script>
                 <?php endif; ?>
-                <div class="pano-editor-actions"><strong>Editor pano.xml</strong><span>Field yang belum lengkap langsung ditandai. Backup otomatis dibuat setiap kali menyimpan · <kbd>Ctrl</kbd>+<kbd>S</kbd> untuk simpan.</span><button type="button" class="save" id="savePanoEditor" disabled>Simpan pano.xml</button></div>
+                <div class="pano-editor-actions"><strong>Editor pano.xml</strong><span>Field yang belum lengkap langsung ditandai. Backup otomatis dibuat setiap kali menyimpan · <kbd>Ctrl</kbd>+<kbd>S</kbd> untuk simpan.</span><button type="button" class="oi-load-btn hs-load-btn" id="hsLoadBtn" title="Muat kembali posisi hotspot yang pernah Anda atur lewat CMS (Kalibrasi Hotspot, Edit di panorama, editor Object Informasi) bila tur di-export ulang dari Pano2VR dan posisinya kembali ke bawaan."><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 4v10"/><path d="m7.5 10 4.5 4.5 4.5-4.5"/><path d="M5 19h14"/></svg><span class="oi-load-label">Load Hotspot</span><b class="oi-load-count" hidden></b></button><button type="button" class="save" id="savePanoEditor" disabled>Simpan pano.xml</button></div>
+                <script>
+                // "Load Hotspot": panggil kembali posisi hotspot yang pernah diatur lewat CMS setelah pano.xml tertimpa export ulang (memori pano.xml; ditulis langsung ke pano.xml dengan cadangan).
+                window.HsLoad?.init({
+                    button: document.getElementById('hsLoadBtn'), url: 'hotspot-load.php', csrf: <?= json_encode($_SESSION['cms_csrf']) ?>, locationId: <?= json_encode($auditId) ?>,
+                    initial: <?= json_encode($hotspotLoadInitial ?? null, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES | JSON_INVALID_UTF8_SUBSTITUTE) ?>,
+                    toast: (message, kind) => window.cmsToast?.(message, kind), isDirty: () => window.cmsPanoEditorDirty === true,
+                });
+                </script>
                 <nav class="pano-editor-tabs"><button type="button" class="active" data-pano-editor-tab="main">Panorama &amp; Hotspot <span><?= count($selectedPanoramas) ?> panorama</span><span data-tab-hotspot-count><?= count($auditResult['hotspots']) ?> hotspot</span></button><button type="button" data-pano-editor-tab="translation">Terjemahan <span><?= count($auditResult['translations']) ?></span></button></nav>
                 <?php $needsTarget = static fn(array $hotspot): bool => trim((string) ($hotspot['url'] ?? '')) === '' && !str_contains(strtolower((string) ($hotspot['skinId'] ?? '')), '360_video_experience'); ?>
                 <?php $missingHotspotCount = count(array_filter($auditResult['hotspots'], $needsTarget)); ?>
@@ -1530,6 +1569,23 @@ if (bulkLocationCheckboxes.length) {
     auditModal.querySelectorAll('[data-close-audit-all]').forEach(button=>button.addEventListener('click',()=>{auditModal.classList.remove('open');auditModal.setAttribute('aria-hidden','true');document.body.classList.remove('modal-open');}));
 }
 
+// Dipakai tab Data (Auto Translate), Audit (Terjemahan), dan Object Info: HARUS di level atas skrip, bukan di dalam blok khusus Audit.
+// Link tidak pernah diterjemahkan: diganti token sebelum dikirim, lalu dikembalikan persis sama di semua bahasa.
+window.cmsTranslateKeepingLinks = async (text, translate) => {
+    const pattern = /(?:https?:\/\/|www\.)[^\s"'<>)\]]+|(?:mailto|tel):[^\s"'<>]+/gi;
+    const urls = text.match(pattern) || [];
+    if (!urls.length) return translate(text);
+    if (text.replace(pattern, '').trim() === '') return text.trim();
+    let masked = text; urls.forEach((url, index) => { masked = masked.replace(url, 'XURL' + index + 'X'); });
+    let result = await translate(masked);
+    urls.forEach((url, index) => {
+        const token = new RegExp('XURL\\s*' + index + '\\s*X', 'i');   // \\s: dalam string JS satu garis miring dibuang; spasi yang disisipkan penerjemah tetap cocok
+        if (!token.test(result)) throw new Error('link berubah saat diterjemahkan');
+        result = result.replace(token, () => url);
+    });
+    return result;
+};
+
 const panoSaveButton = document.getElementById('savePanoEditor');
 if (panoSaveButton) {
     const estDestinationUrls = <?= json_encode(array_map(static fn(string $slug): string => 'https://jakarta.govirtual.id/' . $slug, EST_DESTINATIONS), JSON_UNESCAPED_SLASHES) ?>;
@@ -2062,21 +2118,6 @@ if (panoSaveButton) {
     // Terjemahan otomatis: tombol ✦ per baris dan tombol besar "Terjemahkan Semua" (dengan indikator progres).
     const translateLanguages = <?= json_encode($auditResult['languages'] ?? []) ?>;
     const translateTargets = <?= json_encode(array_reduce(array_keys($languageRegistry), static function(array $map, string $code) use ($languageRegistry): array { $map[$code] = $languageRegistry[$code]['translate']; $map[$languageRegistry[$code]['pano']] = $languageRegistry[$code]['translate']; return $map; }, []), JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES) ?>;
-    // Link tidak pernah diterjemahkan: diganti token sebelum dikirim, lalu dikembalikan persis sama di semua bahasa.
-    window.cmsTranslateKeepingLinks = async (text, translate) => {
-        const pattern = /(?:https?:\/\/|www\.)[^\s"'<>)\]]+|(?:mailto|tel):[^\s"'<>]+/gi;
-        const urls = text.match(pattern) || [];
-        if (!urls.length) return translate(text);
-        if (text.replace(pattern, '').trim() === '') return text.trim();
-        let masked = text; urls.forEach((url, index) => { masked = masked.replace(url, 'XURL' + index + 'X'); });
-        let result = await translate(masked);
-        urls.forEach((url, index) => {
-            const token = new RegExp('XURL\s*' + index + '\s*X', 'i');
-            if (!token.test(result)) throw new Error('link berubah saat diterjemahkan');
-            result = result.replace(token, () => url);
-        });
-        return result;
-    };
     const translateRowFields = async row => {
         const source = row.dataset.source; let filled = 0;
         for (const field of row.querySelectorAll('[data-translation-index]')) {

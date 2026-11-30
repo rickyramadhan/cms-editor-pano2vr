@@ -66,22 +66,68 @@
     select.value = current || (select.options[0] ? select.options[0].value : '');
   }
 
-  const setLoading = (text, bad) => { els.hlLoading.hidden = !text; els.hlLoading.textContent = text || ''; els.hlLoading.classList.toggle('is-bad', !!bad); };
+  function setLoading(text, bad, retry) {   // retry=true: tombol "Coba lagi" (pemuatan gagal) supaya overlay tidak pernah jadi jalan buntu
+    els.hlLoading.hidden = !text; els.hlLoading.classList.toggle('is-bad', !!bad); els.hlLoading.replaceChildren();
+    if (!text) return;
+    const box = el('div', 'hl-loading-box'); box.append(el('p', '', text));
+    if (retry) { const b = el('button', 'hl-btn is-primary', 'Coba lagi'); b.type = 'button'; b.addEventListener('click', () => reload()); box.append(b); }
+    els.hlLoading.append(box);
+  }
+  /* progres: nama tahap + detik berjalan, supaya pemuatan yang lambat terlihat bekerja (bukan macet) */
+  let progLabel = '', progT0 = 0, progTimer = 0;
+  function progTick() { const s = Math.round((Date.now() - progT0) / 1000); setLoading(progLabel + '…' + (s >= 3 ? ' ' + s + ' dtk' : '')); }
+  function progress(label) { progLabel = label; if (!progTimer) { progT0 = Date.now(); progTimer = setInterval(progTick, 1000); } progTick(); }
+  function progressEnd() { clearInterval(progTimer); progTimer = 0; }
   const frameFit = () => els.hlWrap && els.hlWrap.style.setProperty('--s', String((els.hlWrap.clientWidth || 700) / VIEW.w));
 
   /* ---------- tur + agen ---------- */
+  /* Semua tahap dijalankan dari jendela CMS (pewaktu di sini tetap hidup walau dokumen tur diganti) dan berbatas waktu:
+     tidak ada lagi await tanpa batas yang bisa membuat overlay macet diam-diam. */
+  const ABORT = { aborted: true }, REPLACED = { replaced: true };
+  const wait = (ms) => new Promise((r) => setTimeout(r, ms));
+  const timeoutError = (label, ms) => Object.assign(new Error(label + ' tidak selesai dalam ' + Math.round(ms / 1000) + ' dtk'), { timeout: true });
+  function guard(promise, ms, label) {   // selain batas waktu: bila dokumen tur diganti saat menunggu (tur memuat ulang sendiri), pewaktu di dokumen lama tidak akan pernah berbunyi lagi, jadi segera dibatalkan
+    let t, iv;
+    return Promise.race([Promise.resolve(promise), new Promise((_, rej) => { t = setTimeout(() => rej(timeoutError(label, ms)), ms); iv = setInterval(() => { try { if (win && !win.__HSLIVE) rej(REPLACED); } catch (e) { rej(REPLACED); } }, 400); })]).finally(() => { clearTimeout(t); clearInterval(iv); });
+  }
+  async function soft(label, ms, fn, warn) {   // tahap yang boleh gagal: dicatat, pemuatan lanjut apa adanya
+    try { return await guard(fn(), ms, label); }
+    catch (e) { if (e === ABORT || e === REPLACED) throw e; console.warn('[hotspot-live]', label, e); if (warn) warn.push(label + ': ' + (e && e.message || e)); return undefined; }
+  }
   async function fetchText(path, ver) { const r = await fetch(path + '?v=' + (ver || ''), { cache: 'no-store' }); if (!r.ok) throw new Error(path.split('/').pop() + ' tidak dapat dimuat.'); return r.text(); }
-  async function loadTour() {
-    const frame = els.hlFrame;
-    const w = await new Promise((resolve, reject) => {
-      const timer = setTimeout(() => reject(new Error('Tur tidak selesai dimuat dalam 60 detik.')), 60000);
-      const done = () => { clearTimeout(timer); frame.removeEventListener('load', done); resolve(frame.contentWindow); };
-      frame.addEventListener('load', done); frame.src = S.tourBase + '?cms_preview=' + Date.now();
-    });
-    if (!engineSrc) engineSrc = await fetchText('assets/js/hotspot-calibration-engine.js', S.engineVer);
-    if (!agentSrc) agentSrc = await fetchText('assets/js/hotspot-live-agent.js', S.agentVer);
+  const tourReady = (w) => !!(w && w.pano && w.SmartKit && w.SmartKit.scenes && w.SmartKit.scenes.cur && w.SmartKit.scenes.cur());
+  function diag(w) {
+    try { const intro = w.TemplateSkin || w.JakartaOnboarding; return 'panorama=' + (w.SmartKit.scenes.cur() || '-') + ', intro=' + (intro && intro.getState ? intro.getState() : '-') + ', dokumen=' + w.document.readyState; }
+    catch (e) { return 'keadaan tur tidak terbaca'; }
+  }
+  function freshFrame() {   // iframe baru tiap pemuatan: tidak ada dokumen/pendengar sisa dari pemuatan sebelumnya
+    const old = els.hlFrame, f = document.createElement('iframe');
+    f.id = 'hlFrame'; f.title = old.title; f.setAttribute('allow', 'autoplay; fullscreen');
+    old.replaceWith(f); els.hlFrame = f; return f;
+  }
+  async function loadTour(alive) {
+    const sources = (async () => { if (!engineSrc) engineSrc = await fetchText('assets/js/hotspot-calibration-engine.js', S.engineVer); if (!agentSrc) agentSrc = await fetchText('assets/js/hotspot-live-agent.js', S.agentVer); })();
+    sources.catch(() => {});
+    const frame = freshFrame(); frame.src = S.tourBase + '?cms_preview=' + Date.now();
+    // yang ditunggu: panorama + Smart Kit sudah ada. Event load (menunggu SEMUA gambar/font/media) tidak dijadikan syarat: sumber daya yang lambat tidak boleh menahan editor.
+    const T = 60000, t0 = Date.now(); let w = null, doneAt = 0;
+    while (Date.now() - t0 < T) {
+      alive();
+      try {
+        const c = frame.contentWindow;
+        if (c && c.location.href !== 'about:blank') {
+          if (tourReady(c)) { w = c; break; }
+          if (c.document.readyState === 'complete') { doneAt = doneAt || Date.now(); if (!c.pano && Date.now() - doneAt > 15000) throw Object.assign(new Error('Halaman tur terbuka tetapi panoramanya tidak muncul. Periksa alamat tur: ' + S.tourBase), { fatal: true }); }
+        }
+      }
+      catch (e) { if (e && e.fatal) throw e; if (e && e.name === 'SecurityError') throw new Error('Tur berada di alamat lain daripada CMS, jadi tidak dapat disunting dari sini.'); }
+      await wait(150);
+    }
+    if (!w) throw timeoutError('Tur', T);
+    for (let i = 0; i < 80 && w.document.readyState !== 'complete'; i++) { alive(); await wait(150); }   // beri kesempatan memuat penuh (maks. 12 dtk), tetapi bukan syarat
+    await guard(sources, 15000, 'Berkas editor'); alive();
     for (const src of [engineSrc, agentSrc]) { const s = w.document.createElement('script'); s.textContent = src; w.document.head.appendChild(s); }
-    if (!w.__HSLIVE) throw new Error('Agen editor gagal dipasang di tur.');
+    if (!w.__HSCAL || !w.__HSLIVE) throw new Error('Agen editor gagal dipasang di tur.');
     return w;
   }
 
@@ -93,19 +139,42 @@
     await reload();
   }
 
+  async function pipeline(alive, warn) {
+    win = null; progress('Memuat tur');
+    const w = await loadTour(alive); alive(); win = w;
+    progress('Menyiapkan tampilan tur');
+    await soft('Menyiapkan tampilan tur', 40000, () => w.__HSCAL.prepare(), warn); alive();   // lambat/gagal: lanjut dengan keadaan tur sekarang
+    w.__HSLIVE.start({ select: onAgentSelect, move: onAgentMove, drop: onAgentDrop, sceneLost: onSceneLost });
+    progress('Membuka panorama');
+    let list;
+    try { list = await guard(w.__HSLIVE.openScene(node), 25000, 'Membuka panorama'); }
+    catch (e) {
+      if (!e || !e.timeout || w.SmartKit.scenes.cur() !== node) throw e;   // lambat tetapi tur memang sudah di panorama ini: ambil daftar apa adanya
+      console.warn('[hotspot-live]', e); warn.push(e.message); list = w.__HSLIVE.list();
+    }
+    alive();
+    for (const h of list) { items.set(h.id, { id: h.id, kind: h.kind, skin: h.skin, isNew: false, deleted: false, orig: { title: h.title, url: h.url, pan: h.pan, tilt: h.tilt }, cur: { title: h.title, url: h.url, pan: h.pan, tilt: h.tilt } }); order.push(h.id); }
+    if (order.length) { progress('Mengarahkan kamera'); await soft('Mengarahkan kamera', 4000, () => w.__HSLIVE.focus(order[0])); alive(); }   // kamera ke hotspot pertama; gagal = tidak masalah
+  }
+
   async function reload() {
-    const mine = ++seq; items = new Map(); order = []; selected = null; renderList(); refreshDirty(); els.hlAddTitle.value = ''; addTitleTouched = false;
-    setLoading('Memuat tur dan panorama…'); setBusy(true);
+    const mine = ++seq; items = new Map(); order = []; selected = null; win = null; refreshDirty(); els.hlAddTitle.value = ''; addTitleTouched = false;
+    const alive = () => { if (mine !== seq) throw ABORT; if (win && !win.__HSLIVE) throw REPLACED; };   // dokumen tur diganti (tur memuat ulang sendiri) = agen hilang
+    const warn = [];
+    setBusy(true); progress('Memuat tur'); renderList();
     try {
-      win = await loadTour(); if (mine !== seq) return;
-      await win.__HSCAL.prepare();
-      win.__HSLIVE.start({ select: onAgentSelect, move: onAgentMove, drop: onAgentDrop, sceneLost: onSceneLost });
-      const list = await win.__HSLIVE.openScene(node); if (mine !== seq) return;
-      for (const h of list) { items.set(h.id, { id: h.id, kind: h.kind, skin: h.skin, isNew: false, deleted: false, orig: { title: h.title, url: h.url, pan: h.pan, tilt: h.tilt }, cur: { title: h.title, url: h.url, pan: h.pan, tilt: h.tilt } }); order.push(h.id); }
-      if (order.length) await win.__HSLIVE.focus(order[0]);   // arahkan kamera ke hotspot pertama supaya hotspot langsung terlihat
-      if (mine !== seq) return;
-      setLoading(''); renderList(); refreshDirty();
-    } catch (e) { setLoading('Gagal memuat tur: ' + e.message, true); toast('Gagal memuat editor: ' + e.message, 'error'); }
+      for (let attempt = 0; ; attempt++) {
+        try { items = new Map(); order = []; await pipeline(alive, warn); break; }
+        catch (e) { if (e === REPLACED && attempt < 2) { warn.length = 0; progress('Tur memuat ulang sendiri, memuat lagi'); continue; } throw e; }
+      }
+      progressEnd(); setLoading(''); renderList(); refreshDirty();
+      if (warn.length) toast('Tur siap, tetapi ada tahap yang lambat: ' + warn.join('; '), 'info');
+    } catch (e) {
+      progressEnd(); if (e === ABORT) return;
+      console.error('[hotspot-live]', e);
+      const msg = (e === REPLACED ? 'Tur terus memuat ulang sendiri' : (e && e.message) || String(e)) + (win ? ' (' + diag(win) + ')' : '');
+      setLoading('Gagal memuat tur: ' + msg, true, true); toast('Gagal memuat editor: ' + msg, 'error');
+    }
     finally { if (mine === seq) setBusy(false); }
   }
 
@@ -272,7 +341,7 @@
   function close() {
     if (!modal || !modal.classList.contains('open')) return;
     if (dirtyCount() > 0 && !window.confirm('Ada perubahan yang belum disimpan. Tutup dan buang perubahan itu?')) return;
-    seq++; try { win && win.__HSLIVE && win.__HSLIVE.stop(); } catch (e) { /* abaikan */ }
+    seq++; progressEnd(); try { win && win.__HSLIVE && win.__HSLIVE.stop(); } catch (e) { /* abaikan */ }
     els.hlFrame.src = 'about:blank'; win = null;
     modal.classList.remove('open'); modal.setAttribute('aria-hidden', 'true'); document.body.classList.remove('hl-open');
     if (savedOnce) { savedOnce = false; window.location.reload(); }   // kartu Audit dirender server: muat ulang agar memuat hotspot terbaru

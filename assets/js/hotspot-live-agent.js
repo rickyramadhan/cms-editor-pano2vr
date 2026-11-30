@@ -17,7 +17,7 @@
   const E = window.__HSCAL;
   if (!E) throw new Error('hotspot-live-agent.js membutuhkan hotspot-calibration-engine.js.');
   const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
-  const frames = (n) => new Promise((r) => { let k = n; const f = () => { if (--k <= 0) r(); else requestAnimationFrame(f); }; requestAnimationFrame(f); });
+  const frames = (n) => new Promise((r) => { let k = n, done = false; const fin = () => { if (!done) { done = true; r(); } }; const f = () => { if (--k <= 0) fin(); else requestAnimationFrame(f); }; requestAnimationFrame(f); setTimeout(fin, 60 * n + 250); });   // pewaktu cadangan: rAF berhenti di halaman latar/tersembunyi, editor tidak boleh ikut menggantung
   const P = () => window.pano;
   const norm = (p) => ((p + 180) % 360 + 360) % 360 - 180;
   const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
@@ -151,8 +151,12 @@
 
   async function openScene(id) {
     scene = id; selected = null; previews.clear();
-    window.SmartKit.scenes.go(id); await sleep(2600);
+    const here = window.SmartKit.scenes.cur() === id;   // tur memang dibuka di panorama ini (mis. panorama awal): cukup jeda singkat
+    if (window.SmartKit.scenes.go(id) === false) throw new Error('Panorama ' + id + ' tidak ada di tur ini.');
+    await sleep(here ? 700 : 2600);
     for (let i = 0; i < 10 && window.SmartKit.scenes.cur() !== id; i++) await sleep(400);
+    // jangan pernah menyunting panorama lain: id Point01.. ada di banyak panorama, simpan akan menimpa hotspot yang salah
+    if (window.SmartKit.scenes.cur() !== id) throw new Error('Tur tidak berpindah ke panorama ' + id + ' (sekarang di ' + window.SmartKit.scenes.cur() + ').');
     try { if (P().stopAutorotate) P().stopAutorotate(); } catch (e) { /* lanjut */ }
     return list();
   }

@@ -135,6 +135,7 @@ function heApply(string $projectRoot, string $locationId, array $in): array
             $el->setAttribute($name, $text);
             $memory[$nodeId . '|' . $id][$name] = $text;   // teks kosong = hapus catatan memori untuk field itu (aturan panoMemoryRecord)
         }
+        if (isset($memory[$nodeId . '|' . $id]['pan']) || isset($memory[$nodeId . '|' . $id]['tilt'])) $memory[$nodeId . '|' . $id]['ref'] = trim($el->getAttribute('url'));   // tujuan saat posisi dicatat (pengaman tombol Load Hotspot)
     }
     foreach (array_keys($plan['delete']) as $id) {
         $el = $find($id);

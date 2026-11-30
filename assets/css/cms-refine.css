@@ -1692,6 +1692,8 @@ body.hl-open { overflow:hidden; }
 .hl-loading { position:absolute;inset:0;display:grid;place-items:center;padding:20px;background:rgba(12,17,24,.78);color:#e6ebf2;font-size:14px;text-align:center; }
 .hl-loading[hidden] { display:none; }
 .hl-loading.is-bad { color:#ffb4ab; }
+.hl-loading-box { display:grid;justify-items:center;gap:14px;max-width:520px; }
+.hl-loading-box p { margin:0;line-height:1.5; }
 .hl-hint { margin:0;color:#667085;font-size:12.5px;line-height:1.55; }
 .hl-hint b { color:#344054; }
 .hl-side { min-width:0;min-height:0;display:flex;flex-direction:column;border-left:1px solid var(--ui-line,#e3e6eb);background:#fff; }
@@ -1760,3 +1762,21 @@ body.hl-open .pts-preview { z-index:11610; }
   .audit-editor .pe-pano-data .pe-pano-body { grid-template-columns:minmax(0,1fr); }
   .audit-editor .pe-pano-data .pe-pano-body > .pe-geo { grid-column:1;grid-row:auto; }
 }
+
+/* Load Hotspot (Audit › Editor pano.xml): tombol di kiri "Simpan pano.xml" + daftar di dialog (memakai kelas .oi-load-* dari Load Objek Info) */
+.pano-editor-actions .hs-load-btn { position:relative;display:inline-flex;align-items:center;gap:7px;flex:none;min-height:36px;padding:0 13px;border:1px solid var(--ui-line);border-radius:8px;background:var(--ui-surface);color:var(--ui-accent-strong);font-family:inherit;font-size:12px;font-weight:650;line-height:1;white-space:nowrap;cursor:pointer;transition:border-color .15s,background .15s; }
+.pano-editor-actions .hs-load-btn span { flex:none;color:inherit;font-size:inherit; }
+.pano-editor-actions .hs-load-btn svg { width:16px;height:16px;flex:none;fill:none;stroke:currentColor;stroke-width:2;stroke-linecap:round;stroke-linejoin:round; }
+.pano-editor-actions .hs-load-btn:hover { border-color:var(--ui-accent);background:var(--ui-accent-soft); }
+.pano-editor-actions .hs-load-btn:focus-visible { outline:2px solid var(--ui-accent);outline-offset:2px; }
+.pano-editor-actions .hs-load-btn.has-missing { border-color:#e3a64b;background:#fff8ec;color:#7a4300; }
+.pano-editor-actions .hs-load-btn .oi-load-count { min-width:20px;height:20px;padding:0 5px;border-radius:10px;font-size:11px;line-height:20px; }
+.hs-load-dialog { width:min(720px,94vw); }
+.hs-load-list li.hs-load-group { display:flex;align-items:baseline;gap:8px;margin-top:6px;padding:0 2px;border:0;background:none; }
+.hs-load-group b { font-size:13.5px; }
+.hs-load-group span { color:var(--ui-muted);font:600 11.5px/1.4 ui-monospace,Consolas,monospace; }
+.hs-load-list li.is-warn { border-color:#e3a64b;background:#fffaf0; }
+.hs-load-pos { display:flex;flex-wrap:wrap;gap:2px 16px;color:var(--ui-muted);font:500 12.5px/1.5 ui-monospace,Consolas,monospace; }
+.hs-load-pos b { color:var(--ui-text);font-weight:700; }
+.hs-load-tag-alt { background:#eef2ff;color:#3b4a9a; }
+.hs-load-mono { font:600 12px/1.4 ui-monospace,Consolas,monospace;overflow-wrap:anywhere; }

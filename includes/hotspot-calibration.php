@@ -17,6 +17,7 @@ declare(strict_types=1);
  */
 
 require_once __DIR__ . '/pano-memory.php';
+require_once __DIR__ . '/hotspot-load.php';   // hlUrlMap: tujuan hotspot dicatat bersama posisinya
 require_once __DIR__ . '/oi-restore.php';
 require_once __DIR__ . '/lokasi-url.php';
 
@@ -209,7 +210,8 @@ function hcWrapPan(float $pan): float
 function hcRemember(string $tourDir, string $xmlBefore, string $xmlAfter, array $journal): void
 {
     $edits = [];
-    foreach ($journal as $j) if ($j['source'] === 'hotspot') $edits[$j['scene'] . '|' . $j['id']] = ['pan' => hcFmt((float) $j['to']['pan']), 'tilt' => hcFmt((float) $j['to']['tilt'])];
+    $urls = array_filter($journal, static fn(array $j): bool => $j['source'] === 'hotspot') !== [] ? hlUrlMap($xmlAfter) : [];   // ref = tujuan hotspot saat posisi dicatat (pengaman tombol Load Hotspot)
+    foreach ($journal as $j) if ($j['source'] === 'hotspot') { $key = $j['scene'] . '|' . $j['id']; $edits[$key] = ['pan' => hcFmt((float) $j['to']['pan']), 'tilt' => hcFmt((float) $j['to']['tilt']), 'ref' => (string) ($urls[$key] ?? '')]; }
     if ($edits !== []) panoMemoryRecord($tourDir, ['hotspots' => $edits]);
     if (array_filter($journal, static fn(array $j): bool => $j['source'] === 'webelement') === []) return;
     $public = [];

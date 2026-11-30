@@ -8,6 +8,7 @@ require_once __DIR__ . '/language-manager.php';
 require_once __DIR__ . '/includes/pano-memory.php';   // memori perubahan pano.xml (penamaan + terjemahan)
 require_once __DIR__ . '/includes/oi-konten.php';   // Daftar Konten Object Info + oiCleanInfoId (Info ID = bagian alamat webview/objinfo/<info-id>)
 require_once __DIR__ . '/includes/oi-restore.php';   // Load Objek Info: pulihkan pin Object Informasi yang hilang dari pano.xml (memori, cadangan, pin Smart Kit)
+require_once __DIR__ . '/includes/hotspot-load.php';   // Load Hotspot: panggil kembali posisi hotspot yang pernah digeser lewat CMS setelah export ulang Pano2VR
 require_once __DIR__ . '/project-manager.php';
 require_once __DIR__ . '/skin-templates.php';
 
@@ -856,7 +857,21 @@ try {
             $hotspots=is_array($payload['hotspots']??null)?$payload['hotspots']:[];
             $oiTourDir = $projectRoot . '/' . str_replace('/', DIRECTORY_SEPARATOR, (string) $detectedTours[$locationId]['path']);
             $oiBeforeKeys = array_keys(oiRestoreParseElements((string) @file_get_contents($oiTourDir . '/pano.xml')));   // pin di pano.xml SEBELUM simpan (untuk membedakan pin yang dihapus dari pin yang hilang karena export ulang)
+            $hsBeforeByKey = [];   // posisi hotspot di pano.xml SEBELUM simpan: hanya yang benar-benar digeser di editor ini yang dicatat untuk tombol "Load Hotspot" (Audit)
+            foreach (readTourHotspotPositions($projectRoot, $detectedTours[$locationId]) as $hsBefore) $hsBeforeByKey[$hsBefore['panoNodeId'] . '|' . $hsBefore['id']] = $hsBefore;
             $webElementCount = saveTourWebElements($projectRoot, $detectedTours[$locationId], $payload['webElements'], $hotspots);
+            try {   // catat posisi hotspot yang digeser, supaya bisa dimuat lagi lewat "Load Hotspot" bila pano.xml tertimpa export ulang Pano2VR
+                $hsMoved = [];
+                foreach ($hotspots as $hsItem) {
+                    if (!is_array($hsItem)) continue;
+                    $hsKey = trim((string) ($hsItem['panoNodeId'] ?? '')) . '|' . trim((string) ($hsItem['id'] ?? ''));
+                    $hsOld = $hsBeforeByKey[$hsKey] ?? null;
+                    if ($hsOld === null) continue;
+                    $hsPan = (float) ($hsItem['pan'] ?? 0); $hsTilt = (float) ($hsItem['tilt'] ?? 0);
+                    if (hlAngleDiff((float) $hsOld['pan'], $hsPan) > 0.0005 || abs((float) $hsOld['tilt'] - $hsTilt) > 0.0005) $hsMoved[$hsKey] = ['pan' => $hsPan, 'tilt' => $hsTilt, 'ref' => (string) $hsOld['url']];
+                }
+                if ($hsMoved !== []) hlRemember($oiTourDir, $hsMoved);
+            } catch (Throwable) { /* mencatat memori tidak boleh membatalkan simpan */ }
             try {   // ingat posisi pin supaya bisa dimuat lagi lewat "Load Objek Info" bila pano.xml tertimpa export ulang Pano2VR
                 $oiPublicByPano = [];
                 foreach (readPanoramaNodes($projectRoot, $detectedTours[$locationId]) as $oiNode) $oiPublicByPano[strtolower((string) $oiNode['nodeId'])] = (string) $oiNode['value'];
@@ -1225,6 +1240,60 @@ if (is_dir($video360Root)) foreach (new DirectoryIterator($video360Root) as $ent
     $video360Items[$videoId] = ['ready' => is_file($manifest), 'bytes' => is_file($manifest) ? filesize($manifest) : 0, 'code' => 'javascript:window.GV360.open("' . $videoId . '");void(0)'];
 }
 uksort($video360Items, 'strnatcasecmp');
+$video360HotspotState = null;   // tab Video 360 › Hotspot di Panorama (semua lokasi) dan tab Video › sub-tab Video 360 (lokasi yang dibuka): ikon video 360 di panorama tur (includes/video360-hotspots.php, assets/js/video360-hotspots.js)
+$v360Mode = $activeTab === 'video' ? 'lokasi' : 'semua';
+if (($activeTab === 'video360' || ($activeTab === 'video' && isset($detectedTours[$selectedId]))) && $detectedTours !== []) {
+    require_once __DIR__ . '/includes/video360-hotspots.php';
+    try {
+        $v360Kit = null;   // nama scene Smart Kit (content.json › SCENE_NAMES) untuk panorama yang judulnya kosong / "default1", sama dengan tab Object
+        try { if (!defined('SMART_HUB_INCLUDE_ONLY')) define('SMART_HUB_INCLUDE_ONLY', true); require_once __DIR__ . '/smart-hub.php'; $v360Kit = shSettings($activeProject); } catch (Throwable) { $v360Kit = null; }
+        $v360Tours = [];
+        foreach ($detectedTours as $v360TourId => $v360Tour) {
+            $v360Names = [];
+            $v360Content = $v360Kit ? $v360Kit['path'] . '/packs/' . $v360Kit['wilayah'] . '/' . $v360TourId . '/content.json' : '';
+            if ($v360Content !== '' && is_file($v360Content)) {
+                $v360Json = json_decode((string) file_get_contents($v360Content), true);
+                foreach ((array) (is_array($v360Json) ? ($v360Json['SCENE_NAMES'] ?? []) : []) as $v360Key => $v360Name) if (is_string($v360Name) && trim($v360Name) !== '') $v360Names[(string) $v360Key] = trim($v360Name);
+            }
+            $v360Nodes = [];
+            foreach (readPanoramaNodes($projectRoot, $v360Tour) as $v360Pano) {
+                $v360Title = trim((string) $v360Pano['title']);
+                $v360Nodes[] = ['id' => $v360Pano['nodeId'], 'name' => ($v360Title !== '' && !preg_match('/^default\d*$/i', $v360Title)) ? $v360Title : (string) ($v360Names[$v360Pano['nodeId']] ?? ''), 'thumb' => $v360Pano['thumbnail']];
+            }
+            $v360Head = (string) @file_get_contents($projectRoot . '/' . $v360Tour['path'] . '/pano.xml', false, null, 0, 8192);
+            $v360Tours[] = [
+                'id' => (string) $v360TourId,
+                'name' => trim((string) ($database[$v360TourId]['bahasa']['id']['lokasi'] ?? '')) ?: humanizeLocationId((string) $v360TourId),
+                'base' => projectUrl(trim((string) $v360Tour['path'], '/') . '/'),
+                'start' => preg_match('/<tour\b[^>]*\bstart="([^"]+)"/i', $v360Head, $v360Match) ? $v360Match[1] : '',
+                'nodes' => $v360Nodes,
+            ];
+        }
+        $v360Raw = v360HsRead(v360HsFile($assetsBaseRoot));
+        $v360Videos = [];
+        foreach (v360Videos($assetsBaseRoot) as $v360Id => $v360Info) $v360Videos[] = ['id' => $v360Id, 'ready' => $v360Info['ready'], 'duration' => $v360Info['duration'], 'thumb' => $v360Info['thumb']];
+        $v360Selected = isset($detectedTours[$selectedId]) ? (string) $selectedId : '';
+        if ($v360Mode === 'semua' && ($v360Selected === '' || (!isset($_GET['lokasi']) && empty($v360Raw['spots'][$v360Selected])))) {   // tab Video 360 dibuka tanpa memilih lokasi: mulai dari tur yang sudah punya hotspot (tab Video selalu lokasi yang dibuka)
+            foreach (array_keys((array) $v360Raw['spots']) as $v360SpotTour) if (isset($detectedTours[$v360SpotTour])) { $v360Selected = (string) $v360SpotTour; break; }
+        }
+        if ($v360Selected === '') $v360Selected = (string) array_key_first($detectedTours);
+        $v360Css = (glob($projectRoot . '/smart-kit/frontends/*/css/badung-video360.css') ?: [])[0] ?? '';
+        $video360HotspotState = [
+            'mode' => $v360Mode,   // semua = tab Video 360 (pilih lokasi sendiri); lokasi = tab Video › sub-tab Video 360 (lokasi mengikuti lokasi CMS yang dibuka)
+            'csrf' => (string) ($_SESSION['cms_csrf'] ?? ''),
+            'data' => ['videos' => (object) $v360Raw['videos'], 'spots' => (object) $v360Raw['spots']],
+            'videos' => $v360Videos,
+            'thumbBase' => projectUrl(basename($assetsBaseRoot) . '/360/videos/'),
+            'tours' => $v360Tours,
+            'selected' => $v360Selected,
+            'node' => preg_match('/^[A-Za-z0-9_-]{1,64}$/', (string) ($_GET['v3node'] ?? '')) ? (string) $_GET['v3node'] : '',
+            'runtime' => v360RuntimeReady($projectRoot),
+            'markerCss' => $v360Css !== '' ? projectUrl(str_replace('\\', '/', substr($v360Css, strlen($projectRoot) + 1))) . '?v=' . (int) filemtime($v360Css) : '',
+        ];
+    } catch (Throwable $v360Error) {
+        $video360HotspotState = ['error' => $v360Error->getMessage()];
+    }
+}
 // Inventaris Object Informasi & Video 360: dipakai tab Inventaris dan kartu ringkasan dashboard.
 $inventoryObjects = [];
 $inventoryVideos = [];

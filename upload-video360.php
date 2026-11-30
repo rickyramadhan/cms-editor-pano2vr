@@ -47,7 +47,9 @@ try {
     if ($action === 'delete') {
         if (!is_dir($videoRoot)) video360Response(404, false, 'Video 360 tidak ditemukan.');
         removeDirectoryTree($videoRoot);
-        video360Response(200, true, 'Video 360 ' . $id . ' berhasil dihapus.');
+        $removedSpots = 0;   // hotspot di panorama yang memutar video ini ikut dibuang (assets/360/hotspots.json), supaya tur tidak menampilkan ikon yang tak bisa diputar
+        try { require_once __DIR__ . '/includes/backup-store.php'; require_once __DIR__ . '/includes/video360-hotspots.php'; $removedSpots = v360RemoveVideo(activeProjectAssetBaseRoot(), $id); } catch (Throwable) { /* hotspot bisa dirapikan di editor */ }
+        video360Response(200, true, 'Video 360 ' . $id . ' berhasil dihapus.' . ($removedSpots > 0 ? ' ' . $removedSpots . ' hotspot di panorama ikut dihapus.' : ''));
     }
     if ($action === 'rename') {
         $newId = strtolower(trim((string) ($_POST['new_id'] ?? '')));
@@ -56,7 +58,9 @@ try {
         $destination = $videosRoot . '/' . $newId;
         if (file_exists($destination)) video360Response(409, false, 'ID video baru sudah digunakan.');
         if (!rename($videoRoot, $destination)) throw new RuntimeException('Folder video gagal diubah namanya.');
-        video360Response(200, true, 'ID video berhasil diubah menjadi ' . $newId . '.', ['id' => $newId]);
+        $movedSpots = 0;   // hotspot di panorama ikut memakai ID baru (assets/360/hotspots.json)
+        try { require_once __DIR__ . '/includes/backup-store.php'; require_once __DIR__ . '/includes/video360-hotspots.php'; $movedSpots = v360RenameVideo(activeProjectAssetBaseRoot(), $id, $newId); } catch (Throwable) { /* hotspot bisa dirapikan di editor */ }
+        video360Response(200, true, 'ID video berhasil diubah menjadi ' . $newId . '.' . ($movedSpots > 0 ? ' ' . $movedSpots . ' hotspot di panorama ikut diperbarui.' : ''), ['id' => $newId]);
     }
     $files = $_FILES['files'] ?? null;
     if (!is_array($files) || !isset($files['name']) || !is_array($files['name'])) video360Response(422, false, 'Pilih folder atau file HLS yang akan diunggah.');
