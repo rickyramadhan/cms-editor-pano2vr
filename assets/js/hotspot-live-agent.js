@@ -25,7 +25,7 @@
   let cb = {}, scene = '', selected = null, drag = null, selRaf = 0, watch = 0, started = false;
   const previews = new Set();   // id hotspot pratinjau (belum ada di pano.xml)
 
-  const ids = () => P().getPointHotspotIds();
+  const ids = () => P().getPointHotspotIds().filter((id) => !String(id).startsWith('bdg_loc_'));   // hotspot "lokasi terdekat" (nearby-locs.js) bukan hotspot pano.xml: tak boleh ikut disunting/disimpan
   const divOf = (id) => { try { return P().getHotspot(id)?.div || null; } catch (e) { return null; } };
   const idFromPath = (path) => { for (const id of ids()) { const d = divOf(id); if (d && path.includes(d)) return id; } return null; };
 

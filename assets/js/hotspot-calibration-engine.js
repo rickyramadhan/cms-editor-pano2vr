@@ -126,7 +126,7 @@
   }
   function nearRects(name) {
     const out = [];
-    for (const a of document.querySelectorAll('#bdg-locs .bdg-loc')) {
+    for (const a of document.querySelectorAll('#bdg-locs .bdg-loc, .bdg-loc-root .bdg-loc')) {   // lapisan lama atau hotspot pemutar asli (nearby-locs.js)
       if ((a.querySelector('.bdg-loc__t b')?.textContent || '').trim() !== name) continue;
       out.push(...visibleRects(a));
     }
@@ -138,6 +138,7 @@
     const items = [];
     const P = window.pano;
     for (const id of P.getPointHotspotIds()) {
+      if (String(id).startsWith('bdg_loc_')) continue;   // hotspot "lokasi terdekat" (nearby-locs.js) didaftarkan ke pemutar tetapi BUKAN hotspot pano.xml; ditangani lewat nearRects()
       const h = P.getHotspot(id); if (!h || !h.div) continue;
       const tag = h.div.querySelector(':scope > .bdg-hs');
       const kind = tag ? (tag.classList.contains('t-air') ? 'air' : (tag.classList.contains('t-dg') ? 'dg' : 'land')) : 'land';
@@ -341,7 +342,7 @@
     if (navBlocked) return; navBlocked = true;
     document.addEventListener('click', (e) => {   // hotspot lokasi terdekat dan logo Beranda (#logoHome di Shadow DOM shell: lewat composedPath) membuka tur/peta lain
       const path = e.composedPath ? e.composedPath() : [];
-      if (path.some((n) => n && n.matches && (n.matches('#bdg-locs a') || n.id === 'logoHome'))) { e.preventDefault(); e.stopPropagation(); }
+      if (path.some((n) => n && n.matches && (n.matches('#bdg-locs a, .bdg-loc-root a') || n.id === 'logoHome'))) { e.preventDefault(); e.stopPropagation(); }
     }, true);
   }
 
