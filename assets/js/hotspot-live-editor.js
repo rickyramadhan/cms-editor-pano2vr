@@ -105,6 +105,16 @@
     f.id = 'hlFrame'; f.title = old.title; f.setAttribute('allow', 'autoplay; fullscreen');
     old.replaceWith(f); els.hlFrame = f; return f;
   }
+  /* HUD tur (header, dock, peta, maskot, sambutan "Jelajahi dengan suara?") langsung disembunyikan begitu dokumen tur ada, tidak menunggu tur siap.
+     Semuanya anak <body> di luar #container (panorama + hotspot), aturan yang sama dengan hideChrome() di agen; murni CSS, jadi logika tur
+     (intro, Escape sambutan di prepare()) tetap berjalan. Dipasang ulang bila tur memuat ulang dokumennya sendiri. */
+  const EARLY_CSS = 'body > :not(#container):not([id^="__hcal"]):not([id^="__hslive"]) { display: none !important; }';
+  function earlyHide(c) {
+    try {
+      const d = c.document; if (!d || !d.head || d.getElementById('__hslive_early')) return;
+      const s = d.createElement('style'); s.id = '__hslive_early'; s.textContent = EARLY_CSS; d.head.append(s);
+    } catch (e) { /* dokumen belum siap / beda origin: dicoba lagi di putaran berikutnya */ }
+  }
   async function loadTour(alive) {
     const sources = (async () => { if (!engineSrc) engineSrc = await fetchText('assets/js/hotspot-calibration-engine.js', S.engineVer); if (!agentSrc) agentSrc = await fetchText('assets/js/hotspot-live-agent.js', S.agentVer); })();
     sources.catch(() => {});
@@ -116,15 +126,16 @@
       try {
         const c = frame.contentWindow;
         if (c && c.location.href !== 'about:blank') {
+          earlyHide(c);
           if (tourReady(c)) { w = c; break; }
           if (c.document.readyState === 'complete') { doneAt = doneAt || Date.now(); if (!c.pano && Date.now() - doneAt > 15000) throw Object.assign(new Error('Halaman tur terbuka tetapi panoramanya tidak muncul. Periksa alamat tur: ' + S.tourBase), { fatal: true }); }
         }
       }
       catch (e) { if (e && e.fatal) throw e; if (e && e.name === 'SecurityError') throw new Error('Tur berada di alamat lain daripada CMS, jadi tidak dapat disunting dari sini.'); }
-      await wait(150);
+      await wait(50);   // cepat: gaya sembunyi HUD terpasang sebelum HUD sempat terlihat
     }
     if (!w) throw timeoutError('Tur', T);
-    for (let i = 0; i < 80 && w.document.readyState !== 'complete'; i++) { alive(); await wait(150); }   // beri kesempatan memuat penuh (maks. 12 dtk), tetapi bukan syarat
+    for (let i = 0; i < 80 && w.document.readyState !== 'complete'; i++) { alive(); earlyHide(w); await wait(150); }   // beri kesempatan memuat penuh (maks. 12 dtk), tetapi bukan syarat
     await guard(sources, 15000, 'Berkas editor'); alive();
     for (const src of [engineSrc, agentSrc]) { const s = w.document.createElement('script'); s.textContent = src; w.document.head.appendChild(s); }
     if (!w.__HSCAL || !w.__HSLIVE) throw new Error('Agen editor gagal dipasang di tur.');

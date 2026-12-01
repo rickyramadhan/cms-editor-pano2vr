@@ -38,6 +38,12 @@ try {
             $setupNote = ' (Cache tur belum diperbarui: ' . $setupError->getMessage() . ')';
         }
     }
+    if ($result['changed']) {   // penanda "sudah diedit" di daftar panorama Audit
+        try {
+            $editedPano = hcFindPano((string) $project['path'], $locationId);
+            if ($editedPano !== null) hotspotEditsMark(dirname($editedPano), (string) ($payload['nodeId'] ?? ''), (int) $result['updated'] + (int) $result['deleted'] + count($result['added']));
+        } catch (Throwable $markError) { /* penanda opsional: simpan hotspot tetap berhasil */ }
+    }
     $parts = [];
     if ($result['updated'] > 0) $parts[] = $result['updated'] . ' diubah';
     if ($result['deleted'] > 0) $parts[] = $result['deleted'] . ' dihapus';
