@@ -36,6 +36,28 @@
     <script src="assets/js/oi-load.js?v=<?= e((string) filemtime(dirname(__DIR__) . '/assets/js/oi-load.js')) ?>"></script>
     <script src="assets/js/hotspot-load.js?v=<?= e((string) filemtime(dirname(__DIR__) . '/assets/js/hotspot-load.js')) ?>"></script>
     <script src="assets/js/oi-konten.js?v=<?= e((string) filemtime(dirname(__DIR__) . '/assets/js/oi-konten.js')) ?>" defer></script>
+    <script>
+    // Pratinjau tur di CMS: lewati pilihan suara, video pembuka, dan teks sambutan (tur dibuka tanpa suara).
+    // Dijalankan dari CMS juga (bukan hanya ?cms_preview di tur) supaya tetap jalan walau skrip tur masih versi lama di cache.
+    window.cmsSkipTourIntro = frame => {
+        if (!frame || frame.dataset.skipIntro) return; frame.dataset.skipIntro = '1';
+        frame.addEventListener('load', () => {
+            let tries = 0;
+            const iv = setInterval(() => {
+                let w; try { w = frame.contentWindow; w.document; } catch (_) { return clearInterval(iv); }
+                if (!w || ++tries > 100) return clearInterval(iv);
+                try {
+                    w.isUserManuallyMuted = true; w.pano?.mute?.('_all');
+                    const ob = w.JakartaOnboarding; if (ob && ob.getState() !== 'ready') ob.finish();
+                    if (w.TemplateSkin?.finish && w.TemplateSkin.getState?.() !== 'ready' && w.pano?.getCurrentNode?.()) w.TemplateSkin.finish();
+                    w.document.getElementById('jakarta-skin-boot-cover')?.remove();
+                    w.document.getElementById('jakartaBackgroundMusic')?.pause();
+                    if (ob && ob.getState() === 'ready' && w.pano?.getCurrentNode?.() && tries > 20) clearInterval(iv);
+                } catch (_) {}
+            }, 150);
+        });
+    };
+    </script>
     <script>document.addEventListener('click', (event) => { const b = event.target.closest?.('[data-oi-note]'); if (!b) return; event.preventDefault(); window.cmsToast?.(b.dataset.oiNote, 'info'); });</script>
     <script src="assets/vendor/lucide.min.js" defer></script>
     <script defer>document.addEventListener('DOMContentLoaded',()=>window.lucide?.createIcons());</script>
@@ -827,7 +849,10 @@
         $oiOffNote = 'Tidak aktif: tidak dipakai di tur, hanya data pendukung untuk AI Guide Node.';
         $oiActiveTotal = count(array_filter($inventoryObjects, static fn(array $r): bool => !empty($r['active']))); $oiOffTotal = count($inventoryObjects) - $oiActiveTotal;
         $oiStatus = in_array($_GET['status'] ?? '', ['aktif', 'nonaktif'], true) ? (string) $_GET['status'] : '';
-        $oiRows = $oiStatus === '' ? $inventoryObjects : array_values(array_filter($inventoryObjects, static fn(array $r): bool => !empty($r['active']) === ($oiStatus === 'aktif'))); ?>
+        $oiRows = $oiStatus === '' ? $inventoryObjects : array_values(array_filter($inventoryObjects, static fn(array $r): bool => !empty($r['active']) === ($oiStatus === 'aktif')));
+        $invTours = []; foreach ($oiRows as $row) { $invTours[$row['tour']] ??= ['name' => $row['tour_name'], 'n' => 0]; $invTours[$row['tour']]['n']++; }
+        $invTour = isset($invTours[$_GET['lokasi'] ?? '']) ? (string) $_GET['lokasi'] : (string) (array_key_first($invTours) ?? '');
+        $invLoc = $invTour !== '' ? '&lokasi=' . rawurlencode($invTour) : ''; ?>
         <section class="card section inventaris-editor">
             <div class="section-heading"><div><span class="step">IV</span><div><h2>Inventaris OI & Video 360</h2><p>Daftar semua Object Informasi dan Video 360 beserta tur dan nomornya. Video 360 dibaca dari panorama tur yang memuat video pada <code>pano.xml</code>.</p></div></div><div class="config-heading-actions"><span><?= $oiActiveTotal ?> OI aktif · <?= $oiOffTotal ?> tidak aktif · <?= count($inventoryVideos) ?> video</span></div></div>
             <nav class="language-section-tabs" aria-label="Jenis inventaris">
@@ -836,25 +861,83 @@
             </nav>
             <?php if ($jenis === 'oi'): ?>
             <nav class="oi-status-filter" aria-label="Status Object Informasi">
-                <a class="<?= $oiStatus === '' ? 'active' : '' ?>" href="?tab=inventaris&jenis=oi">Semua <span><?= count($inventoryObjects) ?></span></a>
-                <a class="<?= $oiStatus === 'aktif' ? 'active' : '' ?>" href="?tab=inventaris&jenis=oi&status=aktif">Aktif <span><?= $oiActiveTotal ?></span></a>
-                <a class="<?= $oiStatus === 'nonaktif' ? 'active' : '' ?>" href="?tab=inventaris&jenis=oi&status=nonaktif">Tidak aktif <span><?= $oiOffTotal ?></span></a>
+                <a class="<?= $oiStatus === '' ? 'active' : '' ?>" href="?tab=inventaris&jenis=oi<?= e($invLoc) ?>">Semua <span><?= count($inventoryObjects) ?></span></a>
+                <a class="<?= $oiStatus === 'aktif' ? 'active' : '' ?>" href="?tab=inventaris&jenis=oi&status=aktif<?= e($invLoc) ?>">Aktif <span><?= $oiActiveTotal ?></span></a>
+                <a class="<?= $oiStatus === 'nonaktif' ? 'active' : '' ?>" href="?tab=inventaris&jenis=oi&status=nonaktif<?= e($invLoc) ?>">Tidak aktif <span><?= $oiOffTotal ?></span></a>
                 <button type="button" class="oi-info" data-oi-note="<?= e($oiOffNote) ?>" title="<?= e($oiOffNote) ?>" aria-label="Info: <?= e($oiOffNote) ?>"><span data-lucide="info"></span></button>
             </nav>
-            <?php endif; ?>
-            <div class="dashboard-table-wrap"><table class="dashboard-table"><thead><tr><th>#</th><th>Tur</th><?php if ($jenis === 'oi'): ?><th>Info ID</th><th>Judul</th><th>Node</th><th>WebElement</th><th>Status</th><?php else: ?><th>Panorama</th><th>Berkas video</th><th>Status</th><?php endif; ?></tr></thead><tbody>
-            <?php if ($jenis === 'oi'): ?>
-                <?php foreach ($oiRows as $row): ?>
-                <tr class="<?= empty($row['active']) ? 'oi-row-off' : '' ?>"><td><?= (int) $row['no'] ?></td><td><a class="dashboard-tour-link" href="?tab=lokasi&lokasi=<?= e($row['tour']) ?>"><strong><?= e($row['tour_name']) ?></strong><small><?= e($row['tour']) ?></small></a></td><td><code><?= e($row['infoID']) ?></code></td><td><?= e($row['title']) ?></td><td><small><?= e($row['nodeID']) ?></small></td><td><small><?= e($row['targetID']) ?></small></td><td><?php if (!empty($row['active'])): ?><span class="oi-badge is-on">Aktif</span><?php else: ?><span class="oi-badge is-off">Tidak aktif</span><button type="button" class="oi-info" data-oi-note="<?= e($oiOffNote) ?>" title="<?= e($oiOffNote) ?>" aria-label="Info: <?= e($oiOffNote) ?>"><span data-lucide="info"></span></button><?php endif; ?></td></tr>
-                <?php endforeach; ?>
-                <?php if ($oiRows === []): ?><tr><td colspan="7" class="dashboard-empty"><?= $inventoryObjects === [] ? 'Belum ada Object Informasi.' : 'Tidak ada Object Informasi dengan status ini.' ?></td></tr><?php endif; ?>
+            <div class="inv-layout">
+                <aside class="inv-side">
+                    <label class="inv-loc"><span>Lokasi</span><select id="invLokasi"><?php foreach ($invTours as $tourId => $tourInfo): ?><option value="<?= e($tourId) ?>"<?= $tourId === $invTour ? ' selected' : '' ?>><?= e($tourInfo['name']) ?> (<?= (int) $tourInfo['n'] ?>)</option><?php endforeach; ?></select></label>
+                    <div class="inv-list" id="invList" aria-label="Object Informasi">
+                        <?php foreach ($oiRows as $row): ?>
+                        <button type="button" class="inv-item<?= empty($row['active']) ? ' is-off' : '' ?><?= empty($row['pos']) ? ' no-pos' : '' ?>" data-tour="<?= e($row['tour']) ?>"<?= $row['tour'] !== $invTour ? ' hidden' : '' ?> data-inv="<?= e(json_encode(['url' => $row['url'], 'pos' => $row['pos'], 'node' => str_replace(['{', '}'], '', $row['nodeID']), 'tour' => $row['tour_name'], 'title' => $row['title'], 'target' => $row['targetID']], JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES)) ?>"><span class="inv-item__no"><?= (int) $row['no'] ?></span><span class="inv-item__body"><b><?= e($row['title'] !== '' ? $row['title'] : '(tanpa judul)') ?></b><small><?= e($row['targetID']) ?> · <?= e($row['nodeID']) ?><?= empty($row['pos']) ? ' · posisi tidak ditemukan' : '' ?></small></span><?php if (empty($row['active'])): ?><span class="oi-badge is-off">Tidak aktif</span><?php endif; ?></button>
+                        <?php endforeach; ?>
+                        <?php if ($oiRows === []): ?><div class="dashboard-empty"><?= $inventoryObjects === [] ? 'Belum ada Object Informasi.' : 'Tidak ada Object Informasi dengan status ini.' ?></div><?php endif; ?>
+                    </div>
+                </aside>
+                <div class="inv-preview" id="invPreview">
+                    <header><div><strong data-inv-title>Pratinjau Object Informasi</strong><small data-inv-note>Pilih Object Informasi di daftar kiri untuk melihat posisinya di panorama.</small></div><a href="#" target="_blank" rel="noopener" data-inv-newtab hidden>Buka di tab baru ↗</a></header>
+                    <div class="inv-preview-stage"><iframe title="Pratinjau panorama Object Informasi" allow="autoplay; fullscreen; gyroscope; accelerometer; magnetometer" allowfullscreen></iframe><span class="inv-preview-cross" aria-hidden="true"></span><div class="inv-preview-empty" data-inv-empty>Pilih Object Informasi di daftar kiri</div></div>
+                </div>
+            </div>
+            <script>
+            // Pratinjau Inventaris: daftar OI per lokasi di kiri, panorama di kanan menghadap WebElement OI yang dipilih.
+            // Tur yang sama dipindah langsung lewat API Pano2VR di iframe (tanpa muat ulang); tur lain dimuat ulang.
+            (() => {
+                const box = document.getElementById('invPreview'), list = document.getElementById('invList'), loc = document.getElementById('invLokasi'); if (!box || !list) return;
+                const frame = box.querySelector('iframe'), title = box.querySelector('[data-inv-title]'), note = box.querySelector('[data-inv-note]');
+                const newtab = box.querySelector('[data-inv-newtab]'), empty = box.querySelector('[data-inv-empty]');
+                let loadedUrl = '', active = null;
+                const FOV = 60;
+                window.cmsSkipTourIntro?.(frame);
+                const hrefFor = d => { const u = new URL(d.url, document.baseURI); u.search = '?cms_preview=' + Date.now(); u.hash = '#' + [d.pos ? d.pos.node : d.node].concat(d.pos ? [Number(d.pos.pan).toFixed(2), Number(d.pos.tilt).toFixed(2), FOV] : []).join(','); return u.href; };
+                const playerOf = () => { try { const p = frame.contentWindow && frame.contentWindow.pano; return p && typeof p.getCurrentNode === 'function' ? p : null; } catch (_) { return null; } };
+                const aim = d => {
+                    const p = playerOf(); if (!p || !d.pos) return false;
+                    const target = String(d.pos.pano).replace(/[{}]/g, '');
+                    if (String(p.getCurrentNode()).replace(/[{}]/g, '') === target) { p.moveTo(d.pos.pan, d.pos.tilt, FOV, 1.5); return true; }
+                    let done = false;   // Pano2VR tidak selalu punya removeListener: tandai sekali pakai
+                    const once = () => { if (done) return; done = true; setTimeout(() => p.setPanTiltFov(d.pos.pan, d.pos.tilt, FOV), 50); };
+                    p.addListener('changenode', once); p.openNext('{' + target + '}'); return true;
+                };
+                const show = item => {
+                    let d; try { d = JSON.parse(item.dataset.inv); } catch (_) { return; }
+                    active?.classList.remove('is-selected'); active?.removeAttribute('aria-current'); active = item; item.classList.add('is-selected'); item.setAttribute('aria-current', 'true');
+                    title.textContent = d.title + ' · ' + d.tour;
+                    note.textContent = d.pos ? d.target + ' di ' + d.pos.node + ' · tanda + di tengah = titik OI' : d.target + ' tidak ditemukan di pano.xml node ' + d.node + ', panorama dibuka tanpa arah.';
+                    note.classList.toggle('is-warn', !d.pos);
+                    const href = hrefFor(d); newtab.href = href; newtab.hidden = false; empty.hidden = true;
+                    if (d.url === loadedUrl && aim(d)) return;
+                    loadedUrl = d.url; frame.src = href;
+                };
+                // Ganti lokasi: tampilkan OI lokasi itu, langsung pratinjau OI pertama, dan simpan di alamat (filter status ikut membawa lokasi).
+                const pickLocation = id => {
+                    let first = null;
+                    list.querySelectorAll('.inv-item').forEach(item => { const on = item.dataset.tour === id; item.hidden = !on; if (on && !first) first = item; });
+                    list.scrollTop = 0;
+                    const url = new URL(location.href); url.searchParams.set('lokasi', id); history.replaceState(null, '', url);
+                    document.querySelectorAll('.oi-status-filter a').forEach(a => { const u = new URL(a.href); u.searchParams.set('lokasi', id); a.href = u.href; });
+                    if (first) show(first);
+                };
+                loc?.addEventListener('change', () => pickLocation(loc.value));
+                list.addEventListener('click', e => { const item = e.target.closest('.inv-item'); if (item) show(item); });
+                list.addEventListener('keydown', e => {
+                    if (e.key !== 'ArrowDown' && e.key !== 'ArrowUp') return;
+                    const items = [...list.querySelectorAll('.inv-item:not([hidden])')], i = items.indexOf(document.activeElement); if (i < 0) return;
+                    const next = items[i + (e.key === 'ArrowDown' ? 1 : -1)]; if (next) { e.preventDefault(); next.focus(); show(next); }
+                });
+                if (loc) pickLocation(loc.value);
+            })();
+            </script>
             <?php else: ?>
+            <div class="dashboard-table-wrap"><table class="dashboard-table"><thead><tr><th>#</th><th>Tur</th><th>Panorama</th><th>Berkas video</th><th>Status</th></tr></thead><tbody>
                 <?php foreach ($inventoryVideos as $row): ?>
                 <tr><td><?= (int) $row['no'] ?></td><td><a class="dashboard-tour-link" href="?tab=lokasi&lokasi=<?= e($row['tour']) ?>"><strong><?= e($row['tour_name']) ?></strong><small><?= e($row['tour']) ?></small></a></td><td><code><?= e($row['node']) ?></code></td><td><small><?= e($row['video']) ?></small></td><td><?= !empty($row['exists']) ? 'Berkas ada' : 'Berkas tidak ditemukan' ?></td></tr>
                 <?php endforeach; ?>
                 <?php if ($inventoryVideos === []): ?><tr><td colspan="5" class="dashboard-empty">Belum ada panorama ber-video.</td></tr><?php endif; ?>
-            <?php endif; ?>
             </tbody></table></div>
+            <?php endif; ?>
         </section>
     <?php elseif ($activeTab === 'video360'): ?>
         <section class="card section video360-editor">
@@ -2581,7 +2664,8 @@ if (objectList) {
         // Belum ada object sama sekali: panel daftar & form disembunyikan (muncul sendiri begitu object pertama ditambahkan).
         document.getElementById('oiStageWrap')?.classList.toggle('oi-empty', objectRecords.length === 0);
     }
-    const recordMatchesElement = (record, element) => String(record.nodeID || '').replace(/[{}]/g, '').toLowerCase() === String(element.nodeID).toLowerCase() && String(record.targetID || '').toLowerCase() === String(element.targetID).toLowerCase();
+    // node OI boleh customnodeid ("Restoran") atau id panorama asli ("{node2}"), sama seperti tur dan matchObjectForElement()
+    const recordMatchesElement = (record, element) => { const node = String(record.nodeID || '').replace(/[{}]/g, '').trim().toLowerCase(); return (node === String(element.nodeID).toLowerCase() || node === String(element.panoNodeId || '').toLowerCase()) && String(record.targetID || '').toLowerCase() === String(element.targetID).toLowerCase(); };
     function syncDeleteButton() {
         const button = document.getElementById('removeWebElement');
         if (button) button.disabled = !(objectRecords[selectedObject] || editableWebElements[selectedWebElement]);
@@ -3139,7 +3223,7 @@ if (objectList) {
             modal = document.createElement('div'); modal.className = 'oi-preview-modal'; modal.setAttribute('role', 'dialog'); modal.setAttribute('aria-modal', 'true'); modal.setAttribute('aria-hidden', 'true');
             modal.innerHTML = '<div class="oi-preview-card"><header><div class="oi-preview-title"><strong></strong><small></small></div><div class="oi-preview-actions"><button type="button" data-oi-reload><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M21 12a9 9 0 1 1-3-6.7"/><path d="M21 4v5h-5"/></svg>Muat ulang</button><a href="#" target="_blank" rel="noopener" data-oi-newtab><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M14 4h6v6M20 4l-9 9M18 14v5a1 1 0 0 1-1 1H5a1 1 0 0 1-1-1V7a1 1 0 0 1 1-1h5"/></svg>Buka di tab baru</a><button type="button" class="oi-preview-close" data-oi-close aria-label="Tutup pratinjau">\u00d7</button></div></header><iframe title="Pratinjau tur" allow="autoplay; fullscreen; gyroscope; accelerometer; magnetometer" allowfullscreen></iframe></div>';
             document.body.append(modal);
-            frame = modal.querySelector('iframe'); titleBox = modal.querySelector('.oi-preview-title strong'); noteBox = modal.querySelector('.oi-preview-title small');
+            frame = modal.querySelector('iframe'); titleBox = modal.querySelector('.oi-preview-title strong'); noteBox = modal.querySelector('.oi-preview-title small'); window.cmsSkipTourIntro?.(frame);
             modal.addEventListener('click', event => { if (event.target === modal || event.target.closest('[data-oi-close]')) close(); });
             modal.querySelector('[data-oi-reload]').addEventListener('click', () => { const next = buildUrl(); openUrl = next.href; frame.src = next.href; modal.querySelector('[data-oi-newtab]').href = next.href; });
             document.addEventListener('keydown', event => { if (event.key === 'Escape' && modal.classList.contains('open')) close(); });

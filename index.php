@@ -545,7 +545,9 @@ function matchObjectForElement(array $objects, array $element): array
     $active = null; $inactive = false; $matches = 0;
     foreach ($objects as $object) {
         $objectNode = trim((string) ($object['nodeID'] ?? ''), '{} ');
-        if (strcasecmp($objectNode, (string) $element['nodeID']) !== 0 || strcasecmp((string) ($object['targetID'] ?? ''), (string) $element['targetID']) !== 0) continue;
+        // node OI boleh ditulis sebagai customnodeid ("Restoran") maupun id panorama asli ("{node2}"), sama seperti tur (oi-config.js)
+        $sameNode = strcasecmp($objectNode, (string) $element['nodeID']) === 0 || strcasecmp($objectNode, (string) ($element['panoNodeId'] ?? '')) === 0;
+        if (!$sameNode || strcasecmp((string) ($object['targetID'] ?? ''), (string) $element['targetID']) !== 0) continue;
         $matches++;
         if (array_key_exists('isActive', $object) && !$object['isActive']) { $inactive = true; continue; }
         if ($active === null) $active = $object;
@@ -1299,9 +1301,21 @@ $inventoryObjects = [];
 $inventoryVideos = [];
 if (in_array($activeTab, ['dashboard', 'inventaris'], true)) {
   foreach ($detectedTours as $id => $tour) {
+    // posisi WebElement tiap OI (untuk pratinjau di tab Inventaris): dicari lewat customnodeid maupun id panorama asli
+    $inventoryPos = [];
+    if ($activeTab === 'inventaris' && !empty($oiDatabase[$id])) {
+      foreach (readTourWebElements($projectRoot, $tour) as $element) {
+        foreach ([$element['nodeID'], $element['panoNodeId']] as $nodeKey) $inventoryPos[strtolower($nodeKey . '|' . $element['targetID'])] ??= $element;
+      }
+    }
+    $inventoryTourUrl = projectUrl(trim((string) $tour['path'], '/') . '/');
     foreach (array_values($oiDatabase[$id] ?? []) as $index => $record) {
       if (!is_array($record)) continue;
+      $posKey = strtolower(trim(str_replace(['{', '}'], '', (string) ($record['nodeID'] ?? ''))) . '|' . trim((string) ($record['targetID'] ?? '')));
+      $pos = $inventoryPos[$posKey] ?? null;
       $inventoryObjects[] = [
+        'url' => $inventoryTourUrl,
+        'pos' => $pos ? ['node' => $pos['nodeID'], 'pano' => $pos['panoNodeId'], 'pan' => $pos['pan'], 'tilt' => $pos['tilt']] : null,
         'tour' => $id,
         'tour_name' => humanizeLocationId($id),
         'no' => $index + 1,

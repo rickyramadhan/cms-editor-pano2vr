@@ -1781,3 +1781,41 @@ body.hl-open .pts-preview { z-index:11610; }
 .hs-load-pos b { color:var(--ui-text);font-weight:700; }
 .hs-load-tag-alt { background:#eef2ff;color:#3b4a9a; }
 .hs-load-mono { font:600 12px/1.4 ui-monospace,Consolas,monospace;overflow-wrap:anywhere; }
+
+/* Inventaris OI: daftar OI per lokasi di kiri, pratinjau panorama di kanan */
+.inv-layout { display:grid;grid-template-columns:minmax(260px,340px) minmax(0,1fr);gap:14px;align-items:stretch; }
+.inv-side { display:flex;flex-direction:column;min-height:0;height:clamp(420px,calc(100vh - 290px),760px);border:1px solid var(--ui-line,#e3e8ee);border-radius:16px;overflow:hidden;background:#fff; }
+.inv-loc { display:block;padding:12px;border-bottom:1px solid var(--ui-line,#e3e8ee);background:#f8fafb; }
+.inv-loc span { display:block;margin-bottom:5px;color:#6b7686;font-size:10px;font-weight:700;text-transform:uppercase;letter-spacing:.04em; }
+.inv-loc select { width:100%;min-height:38px;padding:0 10px;border:1px solid var(--ui-line,#d8dee6);border-radius:10px;background:#fff;font:inherit;font-size:13px;font-weight:650;color:#1b2a3a; }
+.inv-list { flex:1;min-height:0;overflow:auto;padding:6px; }
+.inv-item { display:flex;align-items:center;gap:10px;width:100%;padding:9px 10px;border:0;border-radius:10px;background:none;text-align:left;font:inherit;color:inherit;cursor:pointer; }
+.inv-item[hidden] { display:none; }
+.inv-item:hover { background:#f3f6f8; }
+.inv-item:focus-visible { outline:2px solid var(--ui-accent,#2f7f74);outline-offset:-2px; }
+.inv-item.is-selected { background:#e6f3f0;box-shadow:inset 3px 0 0 var(--ui-accent,#2f7f74); }
+.inv-item__no { flex:none;display:grid;place-items:center;width:24px;height:24px;border-radius:7px;background:#eef1f4;color:#4b5666;font-size:11px;font-weight:800;font-variant-numeric:tabular-nums; }
+.inv-item.is-selected .inv-item__no { background:var(--ui-accent,#2f7f74);color:#fff; }
+.inv-item__body { flex:1;min-width:0; }
+.inv-item__body b { display:block;font-size:12.5px;font-weight:650;color:#1b2a3a;line-height:1.3; }
+.inv-item__body small { display:block;margin-top:2px;font-size:10.5px;color:#8a94a3;white-space:nowrap;overflow:hidden;text-overflow:ellipsis; }
+.inv-item.no-pos .inv-item__body small { color:#b45309; }
+.inv-item.is-off .inv-item__body b { color:#8a94a3; }
+.inv-preview { display:flex;flex-direction:column;min-width:0;height:clamp(420px,calc(100vh - 290px),760px);border:1px solid var(--ui-line,#e3e8ee);border-radius:16px;overflow:hidden;background:#0f1720; }
+.inv-preview header { display:flex;align-items:center;justify-content:space-between;gap:12px;padding:10px 14px;background:#fff;border-bottom:1px solid var(--ui-line,#e3e8ee); }
+.inv-preview header strong { display:block;font-size:13px;color:#1b2a3a; }
+.inv-preview header small { display:block;margin-top:2px;font-size:11px;color:#6b7686; }
+.inv-preview header small.is-warn { color:#b45309; }
+.inv-preview header a { flex:none;font-size:12px;font-weight:650;color:var(--ui-accent,#2f7f74);text-decoration:none; }
+.inv-preview-stage { position:relative;flex:1;min-height:0; }
+.inv-preview-stage iframe { display:block;width:100%;height:100%;border:0; }
+.inv-preview-cross { position:absolute;left:50%;top:50%;width:26px;height:26px;margin:-13px 0 0 -13px;pointer-events:none;opacity:.85;
+  background:linear-gradient(#ff3b3b,#ff3b3b) center/2px 100% no-repeat,linear-gradient(#ff3b3b,#ff3b3b) center/100% 2px no-repeat;filter:drop-shadow(0 0 2px rgba(0,0,0,.6)); }
+.inv-preview-empty { position:absolute;inset:0;display:grid;place-items:center;color:#cbd5e1;font-size:13px;background:#0f1720; }
+.inv-preview-empty[hidden] { display:none; }
+.inv-preview-stage:has(.inv-preview-empty:not([hidden])) .inv-preview-cross { display:none; }
+@media (max-width:900px) {
+  .inv-layout { grid-template-columns:1fr; }
+  .inv-preview { order:-1;height:56vh; }
+  .inv-side { height:auto;max-height:50vh; }
+}
