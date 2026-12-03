@@ -1492,7 +1492,7 @@ body.oi-preview-open { overflow:hidden; }
 .lku .object-head-actions .object-save:disabled kbd { opacity:.6; }
 .lku-hs { display:grid;grid-template-columns:minmax(0,1fr) 340px;gap:16px;align-items:start; }
 .lku-stage { position:relative;height:clamp(420px,calc(100vh - 340px),720px);border:1px solid var(--ui-line);border-radius:var(--ui-radius);overflow:hidden;background:#0d1b2a; }
-.lku-pano { position:absolute;inset:0;--lk:1;cursor:grab; }
+.lku-pano { position:absolute;inset:0;--lk:.65;cursor:grab; }   /* skala kartu lokasi terdekat = .bdg-loc-root di badung-nearby.css tur (dikecilkan 35%, 3 Des 2026) */
 .lku-pano:active { cursor:grabbing; }
 .lku-loading,.lku-empty { position:absolute;inset:0;display:grid;place-items:center;padding:24px;text-align:center;color:#e8eef7;font-size:14px;line-height:1.55;background:rgba(13,27,42,.78); }
 .lku-empty { background:var(--ui-bg);color:var(--ui-muted); }
@@ -1502,6 +1502,29 @@ body.oi-preview-open { overflow:hidden; }
 .lku-hs-root .bdg-loc > * { pointer-events:auto;cursor:grab; }
 .lku-hs-root.is-off { opacity:.4; }
 .lku-hs-root.is-selected .bdg-loc__ph { box-shadow:0 0 0 3px #ffd34d,0 10px 26px rgba(0,0,0,.3); }
+/* hotspot tur (pano.xml) di panorama drone tab URL Lokasi: tampilan .bdg-hs diambil dari badung-theme.css project (lokasi-url.js › loadSkinCss) */
+.lku-tour-root { position:absolute;left:0;top:0;width:0;height:0; }
+.lku-tour-root .bdg-hs > :not(.bq) { cursor:grab; }
+.lku-tour-root.is-selected .bdg-hs .bc { outline:2.5px solid #ffd34d;outline-offset:4px;border-radius:10px; }
+.lku-tour-root.is-selected .bdg-hs.t-air .bc { border-radius:50%; }
+.lku-tour-pill { position:absolute;left:0;bottom:6px;transform:translateX(-50%);padding:4px 10px;border:1.5px solid #fff;border-radius:999px;background:rgba(12,24,44,.78);color:#fff;font:700 12px/1.3 system-ui,sans-serif;white-space:nowrap;cursor:grab;pointer-events:auto; }
+.lku-tour-root.is-selected .lku-tour-pill { border-color:#ffd34d;box-shadow:0 0 0 3px rgba(255,211,77,.45); }
+.lku-tour { margin-top:12px;padding:10px 12px;border:1px solid var(--ui-line);border-radius:var(--ui-radius);background:var(--ui-surface); }
+.lku-tour[hidden] { display:none; }
+.lku-tour-head { display:flex;flex-wrap:wrap;align-items:baseline;gap:4px 10px;margin-bottom:8px; }
+.lku-tour-head b { font-size:13.5px; }
+.lku-tour-count { color:var(--ui-muted);font-size:12px;font-weight:700; }
+.lku-tour-head small { flex:1 1 260px;color:var(--ui-muted);font-size:12px; }
+.lku-tour-toggle { display:inline-flex;align-items:center;gap:6px;margin-left:auto;color:var(--ui-text,#344054);font-size:12.5px;font-weight:600;cursor:pointer; }
+.lku-tour-list { display:grid;grid-template-columns:repeat(auto-fill,minmax(230px,1fr));gap:6px; }
+.lku-tour-item { display:flex;flex-wrap:wrap;align-items:center;gap:3px 8px;min-width:0;padding:7px 9px;border:1px solid var(--ui-line);border-radius:8px;background:var(--ui-bg);cursor:pointer; }
+.lku-tour-item b { flex:1 1 60%;min-width:0;font-size:12.5px;line-height:1.3;white-space:nowrap;overflow:hidden;text-overflow:ellipsis; }   /* baris 1: jenis + judul; baris 2: posisi + Kembalikan */
+.lku-tour-item .lku-pos { flex:1 1 auto;order:3;font-size:11px; }
+.lku-tour-item .lku-text { order:4;padding:0;font-size:12px; }
+.lku-tour-item.is-selected { border-color:var(--ui-accent);box-shadow:0 0 0 2px var(--ui-accent-soft); }
+.lku-tour-item.is-moved { background:#fff8e6;border-color:#f2d28b; }
+.lku-tour-kind { flex:none;padding:1px 7px;border-radius:999px;font-size:10.5px;font-weight:700;color:#1d4e89;background:#e3edfa; }
+.lku-tour-kind.k-dg { color:#7a4a14;background:#fbeedd; }
 .lku-pin-no { position:absolute;left:calc(-30px * var(--lk));top:calc(-8px * var(--lk));min-width:18px;height:18px;padding:0 5px;border-radius:9px;background:#ffd34d;color:#3b2a00;font:800 11px/18px system-ui,sans-serif;text-align:center;pointer-events:none !important; }
 .lku-side { display:flex;flex-direction:column;gap:12px;min-width:0; }
 .lku-side h3 { margin:0;font-size:15px; }
@@ -1727,12 +1750,47 @@ body.hl-open { overflow:hidden; }
 .hl-item input:focus,.hl-add input:focus,.hl-item select:focus,.hl-add select:focus { outline:2px solid var(--ui-accent,#1d6f5a);outline-offset:-1px; }
 .hl-item input:disabled,.hl-item select:disabled { background:#f6f7f9;color:#98a2b3; }
 .hl-pos { color:#98a2b3;font-size:11px;font-variant-numeric:tabular-nums; }
-.hl-add { display:flex;flex-direction:column;gap:8px;padding:10px 12px 12px;border-top:1px solid var(--ui-line,#e3e6eb);background:#f9fafb; }
+/* Tambah hotspot: di ATAS daftar (2 Des 2026), jenis = ubin bergambar yang meniru skin di tur */
+.hl-add { flex:none;display:flex;flex-direction:column;gap:8px;padding:10px 12px 12px;border-bottom:1px solid var(--ui-line,#e3e6eb);background:#f9fafb; }
 .hl-add h4 { margin:0;font-size:13px; }
 .hl-add h4 small { margin-left:6px;color:#98a2b3;font-size:11px;font-weight:500; }
 .hl-add-grid { display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:6px 8px;align-items:end; }
 .hl-add-grid .hl-btn { height:34px;padding:0 12px; }
 .hl-add[hidden] { display:none; }
+.hl-add.is-kinds .hl-add-skin { display:none; }
+/* hotspot tersalin (Salin di kartu / Ctrl+C), siap ditempel di panorama ini */
+.hl-clip { display:flex;align-items:center;gap:8px;padding:7px 6px 7px 10px;border:1px dashed var(--ui-accent,#1d6f5a);border-radius:10px;background:#f3faf7; }
+.hl-clip[hidden] { display:none; }
+.hl-clip-tx { flex:1;min-width:0;display:flex;flex-direction:column;gap:1px; }
+.hl-clip-tx small { color:#667085;font-size:10.5px;line-height:1.3;white-space:nowrap;overflow:hidden;text-overflow:ellipsis; }
+.hl-clip-tx b { color:#1d2939;font-size:12.5px;line-height:1.3;white-space:nowrap;overflow:hidden;text-overflow:ellipsis; }
+.hl-clip-tx span { color:#475467;font-size:11px;line-height:1.3;white-space:nowrap;overflow:hidden;text-overflow:ellipsis; }
+.hl-clip-tx span.is-note { color:#b54708; }
+.hl-clip .hl-btn { flex:none;height:32px;padding:0 12px;white-space:nowrap; }
+.hl-clip-x { flex:none;width:28px;height:28px;padding:0;border:0;border-radius:6px;background:transparent;color:#667085;font:inherit;font-size:18px;line-height:1;cursor:pointer; }
+.hl-clip-x:hover { background:#e4efe9;color:#1d2939; }
+.hl-add.is-kinds .hl-add-target { grid-column:1 / -1; }
+.hl-kinds { display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px; }
+.hl-kinds[hidden] { display:none; }
+.hl-kt { display:flex;align-items:center;gap:10px;min-width:0;padding:6px 10px 6px 6px;border:1.5px solid var(--ui-line,#d0d5dd);border-radius:10px;background:#fff;color:#344054;font:inherit;text-align:left;cursor:pointer;transition:border-color .15s ease,box-shadow .15s ease,background-color .15s ease; }
+.hl-kt:hover:not(:disabled) { border-color:#98a2b3; }
+.hl-kt[aria-checked="true"] { border-color:var(--ui-accent,#1d6f5a);background:#f3faf7;box-shadow:0 0 0 3px rgba(29,111,90,.14); }
+.hl-kt:focus-visible { outline:2px solid var(--ui-accent,#1d6f5a);outline-offset:2px; }
+.hl-kt:disabled { opacity:.5;cursor:not-allowed; }
+.hl-kt-tx { display:flex;flex-direction:column;gap:1px;min-width:0; }
+.hl-kt-tx b { font-size:12.5px;line-height:1.25;color:#1d2939; }
+.hl-kt-tx small { font-size:10.5px;line-height:1.3;color:#667085;white-space:nowrap;overflow:hidden;text-overflow:ellipsis; }
+/* gambar mini skin di atas "langit" gelap, seperti hotspot di panorama; --t = foto panorama tujuan */
+.hl-kt-ill { position:relative;flex:none;width:56px;height:52px;border-radius:8px;overflow:hidden;background:linear-gradient(180deg,#7d97ad,#3c5266 62%,#2e3f33); }
+.hl-kt-ill i { position:absolute;display:block; }
+.hl-kt-ill .ph { inset:0;background:#cfd8e3 var(--t,none) center / cover no-repeat; }
+.hl-kt-ill .fr { left:12px;top:7px;width:32px;height:23px;border:2px solid #fff;border-radius:5px;overflow:hidden;box-shadow:0 2px 5px rgba(0,0,0,.35); }
+.hl-kt-ill .ln { left:27px;top:33px;width:2px;height:13px;background:#fff;border-radius:1px; }
+.hl-kt-ill .rg { left:13px;top:5px;width:30px;height:30px;border:2px solid #fff;border-radius:50%;overflow:hidden;box-shadow:0 0 0 3px rgba(255,255,255,.32),0 0 0 6px rgba(255,255,255,.14); }
+.hl-kt-ill .dr { left:24px;top:31px;width:9px;height:9px;border-radius:50%;background:#1a5cff;border:1.5px solid #fff; }
+.hl-kt-ill .cn { inset:2px;background:linear-gradient(#fff,#fff) left top / 7px 2px no-repeat,linear-gradient(#fff,#fff) left top / 2px 6px no-repeat,linear-gradient(#fff,#fff) right top / 7px 2px no-repeat,linear-gradient(#fff,#fff) right top / 2px 6px no-repeat,linear-gradient(#fff,#fff) left bottom / 7px 2px no-repeat,linear-gradient(#fff,#fff) left bottom / 2px 6px no-repeat,linear-gradient(#fff,#fff) right bottom / 7px 2px no-repeat,linear-gradient(#fff,#fff) right bottom / 2px 6px no-repeat; }   /* siku di keempat sudut */
+.hl-kt-ill .cv { left:24px;top:33px;width:8px;height:8px;border-right:2.5px solid #fff;border-bottom:2.5px solid #fff;transform:rotate(45deg); }
+.hl-kt.k-dg .hl-kt-ill .fr { border-radius:3px; }
 .hl-modal .pts { width:100%; }
 body.hl-open .pts-list { z-index:11600; }
 body.hl-open .pts-preview { z-index:11610; }
@@ -1743,6 +1801,7 @@ body.hl-open .pts-preview { z-index:11610; }
   .hl-body { display:block;overflow:auto; }
   .hl-stage-col { overflow:visible;padding:10px 10px 4px; }
   .hl-side { display:block;border-left:0;border-top:1px solid var(--ui-line,#e3e6eb); }
+  .hl-kinds { grid-template-columns:minmax(0,1fr); }
   .hl-list { overflow:visible; }
   .hl-head { flex-wrap:wrap; }
 }
@@ -1858,3 +1917,87 @@ body.hl-open .pts-preview { z-index:11610; }
 .object-head-actions .oi-safe-toggle .toggle-control input:checked + i::after { transform:translateX(16px); }
 .object-head-actions .oi-safe-toggle.is-safe { border-color:#1f8f6b;background:#eaf7f1;color:#146c50; }
 .object-head-actions .oi-safe-toggle.is-safe .oi-safe-label::before { content:"\2713\00a0"; }
+
+/* ---- Voice Over: pilihan mesin (ElevenLabs / RTX), catatan sumber audio, panel kemajuan live ---- */
+.voice-editor .voice-language-actions { flex-wrap:wrap;align-items:center;justify-content:space-between;gap:10px; }
+.voice-editor .voice-language-actions>.translate { margin-left:auto; }
+.vo-engines { display:flex;gap:8px;margin-left:auto; }
+.vo-engine { min-width:0;padding:8px 14px;border:1px solid transparent;border-radius:8px;font:700 11px/1.2 inherit;cursor:pointer;transition:transform .16s ease,box-shadow .16s ease,background .16s ease; }
+.voice-editor .vo-engine { min-width:0;padding:8px 14px;border:1px solid transparent;border-radius:8px;font-size:11px;font-weight:700; }
+.voice-editor .vo-engine.is-eleven { border-color:#cfd6e1; }
+.voice-editor .vo-engine.is-rtx { min-width:74px; }
+.voice-editor .vo-all-actions .vo-engine { padding:9px 15px;font-size:11.5px; }
+.vo-engine.is-eleven { color:#1f2937;background:#fff;border-color:#cfd6e1; }
+.vo-engine.is-eleven:hover:not(:disabled) { border-color:#1f2937; }
+.vo-engine.is-rtx { min-width:74px;color:#fff;background:var(--ui-accent,#2f8f83);box-shadow:0 4px 12px rgba(35,118,109,.22); }
+.vo-engine.is-rtx:hover:not(:disabled) { background:var(--ui-accent-strong,#23766d); }
+.vo-engine:hover:not(:disabled) { transform:translateY(-1px); }
+.vo-engine:disabled { cursor:not-allowed;opacity:.5;transform:none;box-shadow:none; }
+.vo-engine.is-working { opacity:1;cursor:progress; }
+.vo-engine.is-working::after { content:"";display:inline-block;width:8px;height:8px;margin-left:7px;border:2px solid currentColor;border-right-color:transparent;border-radius:50%;vertical-align:-1px;animation:voSpin .8s linear infinite; }
+.vo-source { display:flex;align-items:center;gap:7px;min-width:0;margin:0;color:var(--ui-muted,#6b7280);font-size:10.5px;line-height:1.35; }
+.vo-source b { flex:none;padding:2px 6px;border-radius:5px;font-size:9.5px;letter-spacing:.02em; }
+.vo-source.is-rtx b { color:#fff;background:var(--ui-accent-strong,#23766d); }
+.vo-source.is-eleven b { color:#1f2937;background:#eceff4; }
+.vo-job { margin-top:12px;padding:10px 12px 9px;border:1px solid #dfe7ee;border-radius:10px;background:#f7fafb; }
+.vo-job-head { display:flex;align-items:center;gap:8px;font-size:11.5px; }
+.vo-job-engine { flex:none;padding:2px 6px;border-radius:5px;color:#fff;background:var(--ui-accent-strong,#23766d);font-size:9.5px; }
+.vo-job.is-elevenlabs .vo-job-engine { color:#1f2937;background:#e4e8ee; }
+.vo-job-stage { flex:1;min-width:0;overflow:hidden;color:#334155;font-weight:600;text-overflow:ellipsis;white-space:nowrap; }
+.vo-job-pct { flex:none;color:#0f172a;font-variant-numeric:tabular-nums; }
+.vo-job-bar { position:relative;height:7px;margin:8px 0 6px;overflow:hidden;border-radius:99px;background:#e3eaf0; }
+.vo-job-bar i { position:absolute;inset:0 auto 0 0;width:0;border-radius:inherit;background:var(--ui-accent,#2f8f83);transition:width .45s ease; }
+.vo-job.is-elevenlabs .vo-job-bar i { background:#334155; }
+.vo-job.is-running .vo-job-bar i { background-image:linear-gradient(110deg,transparent 0 35%,rgba(255,255,255,.32) 50%,transparent 65% 100%);background-size:220% 100%;animation:voSheen 1.4s linear infinite; }
+.vo-job.is-queued .vo-job-bar i { width:100%!important;opacity:.28;animation:voPulse 1.6s ease-in-out infinite; }
+.vo-job.is-done .vo-job-bar i { background:#1f8f6b; }
+.vo-job.is-failed { border-color:#f5c2c7;background:#fff6f6; }
+.vo-job.is-failed .vo-job-stage { color:#b42318;white-space:normal; }
+.vo-job.is-failed .vo-job-bar i { background:#e5484d; }
+.vo-job.is-cancelled .vo-job-bar i { background:#94a3b8; }
+.vo-job-foot { display:flex;align-items:center;justify-content:space-between;gap:10px;min-height:18px;color:var(--ui-muted,#6b7280);font-size:10.5px; }
+.vo-job-cancel { padding:3px 9px;border:1px solid #d6dde6;border-radius:6px;color:#475569;background:#fff;font-size:10.5px;font-weight:650;cursor:pointer; }
+.vo-job-cancel:hover:not(:disabled) { border-color:#e5484d;color:#b42318; }
+.voice-language.is-generating .vo-player { opacity:.55; }
+.vo-all-actions { display:flex;flex-wrap:wrap;align-items:center;justify-content:flex-end;gap:8px; }
+.vo-all-actions>span { margin-right:4px;color:var(--ui-muted,#6b7280);font-size:11.5px; }
+.vo-all-actions .vo-engine { padding:9px 15px;font-size:11.5px; }
+@keyframes voSheen { from { background-position:120% 0; } to { background-position:-120% 0; } }
+@keyframes voPulse { 50% { opacity:.12; } }
+@keyframes voSpin { to { transform:rotate(360deg); } }
+@media (prefers-reduced-motion:reduce) { .vo-job .vo-job-bar i, .vo-engine.is-working::after { animation:none!important; } }
+@media (max-width:600px) { .vo-engines { width:100%;margin-left:0; } .vo-engines .vo-engine { flex:1; } .vo-all-actions>span { width:100%; } }
+.vo-rtx-setup { display:flex;flex-wrap:wrap;align-items:center;gap:8px 10px;margin:14px 0 0;padding:10px 12px;border:1px dashed #c9d6df;border-radius:10px;background:#f7fafb;color:#475569;font-size:11.5px;line-height:1.45; }
+.vo-rtx-setup b { flex:none;padding:2px 6px;border-radius:5px;color:#fff;background:#94a3b8;font-size:9.5px; }
+.vo-rtx-setup span { flex:1 1 260px; }
+
+/* Inventaris › Video 360: satu kartu per lokasi (nama lokasi di kepala kartu, video + panoramanya di bawahnya) */
+.inventaris-editor .language-section-tabs a { gap:6px; }
+.inventaris-editor .language-section-tabs a span { font-variant-numeric:tabular-nums; }
+.inv360 { display:grid;grid-template-columns:repeat(auto-fill,minmax(min(100%,440px),1fr));gap:14px;align-items:start; }
+.inv360-loc { overflow:hidden;border:1px solid var(--ui-line,#e6e8ed);border-radius:14px;background:#fff; }
+.inv360-loc > header { display:flex;align-items:center;justify-content:space-between;gap:12px;padding:12px 16px;border-bottom:1px solid var(--ui-line,#e6e8ed);background:#f8f9fb; }
+.inv360-loc h3 { margin:0;font-size:15px;font-weight:700;line-height:1.3; }
+.inv360-loc h3 a { color:#1f2937;text-decoration:none; }
+.inv360-loc h3 a:hover { color:var(--ui-accent,#2f7f74);text-decoration:underline; }
+.inv360-loc header small { display:block;margin-top:2px;color:#6b7686;font-size:11.5px; }
+.inv360-manage { flex:none;padding:6px 11px;border:1px solid #cfd6e1;border-radius:8px;color:#334155;background:#fff;font-size:12px;font-weight:650;text-decoration:none; }
+.inv360-manage:hover { border-color:var(--ui-accent,#2f7f74);color:var(--ui-accent,#2f7f74); }
+.inv360-manage:focus-visible, .inv360-loc h3 a:focus-visible { outline:2px solid var(--ui-accent,#2f7f74);outline-offset:2px; }
+.inv360-loc ul { margin:0;padding:0;list-style:none; }
+.inv360-loc li { display:flex;align-items:center;gap:12px;padding:10px 16px; }
+.inv360-loc li + li { border-top:1px solid #f0f1f4; }
+.inv360-thumb { position:relative;flex:none;width:96px;aspect-ratio:16/10;overflow:hidden;border-radius:8px;background:#e9edf2; }
+.inv360-thumb img { display:block;width:100%;height:100%;object-fit:cover; }
+.inv360-thumb b { position:absolute;right:4px;bottom:4px;padding:1px 5px;border-radius:4px;color:#fff;background:rgba(15,23,42,.75);font-size:10.5px;font-weight:650;font-variant-numeric:tabular-nums; }
+.inv360-meta { flex:1;min-width:0; }
+.inv360-meta strong { display:block;color:#1f2937;font-size:13.5px;font-weight:650;overflow-wrap:anywhere; }
+.inv360-meta small { display:block;margin-top:2px;color:#6b7686;font-size:11.5px;overflow-wrap:anywhere; }
+.inv360-meta code { padding:0 4px;border-radius:4px;background:#f1f3f6;font-size:11px; }
+.inv360-miss { flex:none;padding:3px 8px;border-radius:6px;color:#9f1d1d;background:#fdecec;font-size:11.5px;font-weight:650; }
+.inv360-empty { margin:4px 0 0;padding:18px;border:1px dashed #cfd6e1;border-radius:12px;color:#536078;background:#f8f9fb;font-size:13px; }
+@media (max-width:640px) {
+  .inv360-loc > header { flex-wrap:wrap; }
+  .inv360-loc li { align-items:flex-start;flex-wrap:wrap;padding:10px 12px; }
+  .inv360-thumb { width:80px; }
+}

@@ -4,6 +4,7 @@ declare(strict_types=1);
 require_once __DIR__ . '/includes/bootstrap.php';   // sesi aman + login
 header('Content-Type: application/json; charset=utf-8');
 require_once __DIR__ . '/project-manager.php';
+require_once __DIR__ . '/includes/voice-rtx.php';   // vo-info.json (sumber audio) + folder cadangan
 
 /** Kunci ElevenLabs TIDAK disimpan di kode. Isi lewat variabel lingkungan ELEVENLABS_API_KEY, atau data/secrets.json: {"elevenlabs_api_key":"..."} (folder data/ diblokir dari web dan tidak masuk git). */
 function elevenLabsApiKey(): string
@@ -96,6 +97,8 @@ try {
     if (!hash_equals((string) ($_SESSION['cms_csrf'] ?? ''), (string) ($input['csrf'] ?? ''))) {
         respond(403, false, 'Sesi CMS tidak valid. Muat ulang halaman.');
     }
+    activeProject();
+    session_write_close();   // permintaan ElevenLabs bisa lama: jangan menahan sesi (pemantau kemajuan RTX tetap jalan)
 
     $locationId = strtolower((string) preg_replace('/[^a-z0-9_-]/i', '', trim((string) ($input['id_lokasi'] ?? ''))));
     $language = (string) ($input['language'] ?? '');
@@ -122,8 +125,15 @@ try {
     $directory = $assetBaseRoot . '/audio/' . $locationId;
     if (!is_dir($directory) && !mkdir($directory, 0775, true) && !is_dir($directory)) respond(500, false, 'Folder audio gagal dibuat.');
     $filename = $audioCodes[$language] . '.mp3';
+    if (is_file($directory . '/' . $filename)) {   // audio lama disimpan dulu di folder cadangan pusat (bisa dikembalikan)
+        $oldEngine = (string) (vrReadMeta($assetBaseRoot, $locationId)[$audioCodes[$language]]['engine'] ?? 'lama');
+        $backupDir = cmsBackupEnsure($directory, 'voice');
+        @copy($directory . '/' . $filename, $backupDir . '/' . $audioCodes[$language] . '-' . date('Ymd-His') . '-' . preg_replace('/[^a-z0-9]/', '', $oldEngine) . '.mp3');
+    }
     if (file_put_contents($directory . '/' . $filename, $audio, LOCK_EX) === false) respond(500, false, 'File audio gagal disimpan.');
-    respond(200, true, 'Audio berhasil dibuat.', ['file' => basename($assetBaseRoot) . '/audio/' . $locationId . '/' . $filename, 'parts' => count($textChunks)]);
+    $meta = ['engine' => 'elevenlabs', 'label' => 'ElevenLabs', 'model' => ELEVENLABS_MODEL_ID, 'created' => date(DATE_ATOM), 'textHash' => substr(sha1($text), 0, 12)];
+    try { vrWriteMetaEntry($assetBaseRoot, $locationId, $audioCodes[$language], $meta); } catch (Throwable $e) { /* catatan sumber gagal ditulis: audio tetap tersimpan */ }
+    respond(200, true, 'Audio berhasil dibuat.', ['file' => basename($assetBaseRoot) . '/audio/' . $locationId . '/' . $filename, 'parts' => count($textChunks), 'meta' => $meta]);
 } catch (Throwable $error) {
     respond(500, false, $error->getMessage());
 }

@@ -21,7 +21,34 @@
   const skinLabel = (skin) => (/drone/i.test(skin) ? 'Drone' : /darat/i.test(skin) ? 'Hotspot darat' : /360_?video/i.test(skin) ? 'Video 360' : skin);
   const panoOf = (url) => S.panoramas.find((p) => url === '{' + p.value + '}' || url === '{' + p.nodeId + '}') || null;
 
-  let modal = null, els = {}, win = null, engineSrc = '', agentSrc = '', node = '', items = new Map(), order = [], selected = null, nextNew = 1, savedOnce = false, busy = false, seq = 0, addTitleTouched = false;
+  /* Format hotspot proyek (skin Badung, shell.html › tagHS): jenis TIDAK ditentukan skin saja, tetapi oleh panorama tujuan dan panorama asal.
+       menuju panorama drone                   = "Drone"          skin drone_icon_project   (foto bulat + cincin radar)
+       dari panorama drone ke panorama darat   = "Drone ke darat" skin hotspot_darat_project (kartu bersiku + panah turun)
+       darat ke darat                          = "Hotspot darat"  skin hotspot_darat_project (bingkai berukir + garis)
+     Panorama drone = S.panoramas[].air (index.php, aturan sama dengan isAirScene di tur). Skin dipilih otomatis dari jenis, tujuan disaring per jenis:
+     skin drone ke panorama darat membuat tur menganggap panorama darat itu panorama drone (semua hotspotnya ikut salah gaya).
+     Tur tanpa kedua skin itu (mis. Jakarta) memakai pilihan skin seperti dulu. */
+  const SK = S.skins || [];
+  const SKIN_AIR = SK.find((s) => s.skin === 'drone_icon_project') || SK.find((s) => /drone/i.test(s.skin)) || null;
+  const SKIN_GROUND = SK.find((s) => s.skin === 'hotspot_darat_project') || SK.find((s) => /darat/i.test(s.skin)) || null;
+  const KINDMODE = !!(SKIN_AIR && SKIN_GROUND && S.panoramas.some((p) => 'air' in p));
+  const KIND_SUB = { land: 'ke panorama darat', air: 'ke panorama drone', dg: 'dari drone ke darat' };
+  const isAirNode = (nodeId) => !!(S.panoramas.find((p) => p.nodeId === nodeId) || {}).air;
+  const kindsHere = () => (isAirNode(node) ? ['dg', 'air'] : ['land', 'air']);
+  const targetsFor = (kind) => S.panoramas.filter((p) => p.nodeId !== node && !!p.air === (kind === 'air'));
+  const skinOfKind = (kind) => (kind === 'air' ? SKIN_AIR : SKIN_GROUND).skin;
+  const targetsForItem = (it) => {   // tujuan hotspot yang sudah ada: hanya panorama segolongan dengan skinnya (format tetap benar saat tujuan diganti)
+    if (!KINDMODE) return S.panoramas;
+    if (it.skin === SKIN_AIR.skin) return S.panoramas.filter((p) => p.air);
+    if (it.skin === SKIN_GROUND.skin) return S.panoramas.filter((p) => !p.air);
+    return S.panoramas;
+  };
+
+  let modal = null, els = {}, win = null, engineSrc = '', agentSrc = '', node = '', items = new Map(), order = [], selected = null, nextNew = 1, savedOnce = false, busy = false, seq = 0, addTitleTouched = false, addKind = 'land';
+  /* hotspot tersalin (tombol Salin / Ctrl+C) untuk ditempel di panorama lain: disimpan di localStorage supaya tetap ada saat panorama lain dibuka,
+     halaman dimuat ulang (setelah Simpan), atau di tab CMS lain. Hanya bisa ditempel di lokasi yang sama (tujuan {node} milik tur itu). */
+  const CLIP_KEY = 'cmsHotspotClipboard';
+  let clip = null;
 
   /* ---------- modal ---------- */
   function ensureModal() {
@@ -32,38 +59,98 @@
       + '<div class="hl-actions"><span class="hl-dirty" id="hlDirty" hidden></span><button type="button" class="hl-btn" id="hlReset" disabled>Batalkan perubahan</button><button type="button" class="hl-btn is-primary" id="hlSave" disabled>Simpan</button><button type="button" class="hl-close" id="hlClose" aria-label="Tutup">×</button></div></header>'
       + '<div class="hl-body"><div class="hl-stage-col"><div class="hl-stage"><div class="hl-frame-wrap" id="hlWrap"><iframe id="hlFrame" title="Tur untuk edit hotspot" allow="autoplay; fullscreen" src="about:blank"></iframe></div><div class="hl-loading" id="hlLoading" hidden></div></div>'
       + '<p class="hl-hint">Hotspot yang tampil memakai HUD asli Smart Kit; header, dock, dan panel lain disembunyikan agar tidak menutupi. <b>Klik</b> hotspot untuk memilih, <b>tarik</b> untuk memindahkan; geser atau zoom panorama seperti biasa. Perubahan baru tersimpan setelah menekan Simpan.</p></div>'
-      + '<aside class="hl-side"><div class="hl-list" id="hlList" aria-label="Hotspot di panorama ini"></div>'
-      + '<form class="hl-add" id="hlAdd" autocomplete="off"><h4>Tambah hotspot <small>dipasang di tengah pandangan, lalu tarik ke posisinya</small></h4><div class="hl-add-grid"><label><span>Jenis</span><select id="hlAddSkin"></select></label><label><span>Panorama tujuan</span><select id="hlAddTarget" data-pano-thumbs></select></label>'
-      + '<label><span>Judul hotspot</span><input type="text" id="hlAddTitle" maxlength="120" placeholder="mis. Menuju area parkir"></label><button type="submit" class="hl-btn is-primary" id="hlAddBtn">Tambah</button></div></form></aside></div></div>';
+      // Tambah hotspot di ATAS daftar (permintaan 2 Des 2026): urutan kerja = pilih jenis -> tujuan -> judul -> Tambah, lalu sunting di daftar di bawahnya
+      + '<aside class="hl-side"><form class="hl-add" id="hlAdd" autocomplete="off"><h4>Tambah hotspot <small>dipasang di tengah pandangan, lalu tarik ke posisinya</small></h4>'
+      + '<div class="hl-clip" id="hlClip" hidden></div>'
+      + '<div class="hl-kinds" id="hlAddKinds" role="radiogroup" aria-label="Jenis hotspot" hidden></div>'
+      + '<div class="hl-add-grid"><label class="hl-add-skin"><span>Jenis</span><select id="hlAddSkin"></select></label><label class="hl-add-target"><span>Panorama tujuan</span><select id="hlAddTarget" data-pano-thumbs></select></label>'
+      + '<label><span>Judul hotspot</span><input type="text" id="hlAddTitle" maxlength="120" placeholder="mis. Menuju area parkir"></label><button type="submit" class="hl-btn is-primary" id="hlAddBtn">Tambah</button></div></form>'
+      + '<div class="hl-list" id="hlList" aria-label="Hotspot di panorama ini"></div></aside></div></div>';
     document.body.append(modal);
-    for (const id of ['hlTitle', 'hlSub', 'hlDirty', 'hlReset', 'hlSave', 'hlClose', 'hlWrap', 'hlFrame', 'hlLoading', 'hlList', 'hlAdd', 'hlAddSkin', 'hlAddTarget', 'hlAddTitle', 'hlAddBtn']) els[id] = modal.querySelector('#' + id);
+    for (const id of ['hlTitle', 'hlSub', 'hlDirty', 'hlReset', 'hlSave', 'hlClose', 'hlWrap', 'hlFrame', 'hlLoading', 'hlList', 'hlAdd', 'hlClip', 'hlAddKinds', 'hlAddSkin', 'hlAddTarget', 'hlAddTitle', 'hlAddBtn']) els[id] = modal.querySelector('#' + id);
+    els.hlClip.addEventListener('click', (e) => { const b = e.target.closest('button[data-clip]'); if (!b) return; e.preventDefault(); if (b.dataset.clip === 'paste') pasteClip(); else { clip = null; clipSave(); renderClip(); } });
+    window.addEventListener('storage', (e) => { if (e.key === CLIP_KEY) { clipLoad(); renderClip(); } });   // disalin di tab CMS lain
+    clipLoad();
     els.hlClose.addEventListener('click', close);
     els.hlSave.addEventListener('click', save);
     els.hlReset.addEventListener('click', revertAll);
     els.hlAdd.addEventListener('submit', (e) => { e.preventDefault(); addHotspot(); });
     els.hlAddTitle.addEventListener('input', () => { addTitleTouched = true; });
-    els.hlAddTarget.addEventListener('change', () => { if (!addTitleTouched) els.hlAddTitle.value = (panoOf(els.hlAddTarget.value)?.name) || ''; });
-    document.addEventListener('keydown', (e) => { if (e.key === 'Escape' && modal.classList.contains('open')) { e.preventDefault(); close(); } });
+    els.hlAddKinds.addEventListener('click', (e) => { const b = e.target.closest('.hl-kt'); if (b && !b.disabled) setAddKind(b.dataset.kind); });
+    els.hlAddKinds.addEventListener('keydown', (e) => {   // radiogroup: panah kiri/kanan berpindah jenis
+      if (!['ArrowLeft', 'ArrowRight', 'ArrowUp', 'ArrowDown'].includes(e.key)) return; e.preventDefault();
+      const bs = [...els.hlAddKinds.querySelectorAll('.hl-kt:not(:disabled)')], i = bs.findIndex((b) => b.dataset.kind === addKind);
+      const n = bs[(i + (e.key === 'ArrowLeft' || e.key === 'ArrowUp' ? -1 : 1) + bs.length) % bs.length]; if (n) { setAddKind(n.dataset.kind); n.focus(); }
+    });
+    document.addEventListener('keydown', (e) => { if (e.key === 'Escape' && modal.classList.contains('open')) { e.preventDefault(); close(); return; } onClipKeys(e); });
     const fit = () => els.hlWrap.style.setProperty('--s', String((els.hlWrap.clientWidth || 700) / VIEW.w));
     if ('ResizeObserver' in window) new ResizeObserver(fit).observe(els.hlWrap); window.addEventListener('resize', fit); fit();
-    // pilihan jenis + tujuan untuk form tambah
-    for (const s of S.skins || []) { const o = el('option', '', skinLabel(s.skin)); o.value = s.skin; els.hlAddSkin.append(o); }
-    fillTargetOptions(els.hlAddTarget, '');
-    if (window.enhancePanoThumbSelect) window.enhancePanoThumbSelect(els.hlAddTarget);
-    if (!(S.skins || []).length) els.hlAdd.hidden = true;
+    // pilihan jenis: KINDMODE = ubin bergambar (renderKinds, tiap kali panorama dibuka); selain itu daftar skin seperti dulu
+    for (const s of SK) { const o = el('option', '', skinLabel(s.skin)); o.value = s.skin; els.hlAddSkin.append(o); }
+    els.hlAdd.classList.toggle('is-kinds', KINDMODE);
+    if (!KINDMODE) { fillTargetOptions(els.hlAddTarget, ''); els.hlAddTarget.addEventListener('change', onAddTargetChange); if (window.enhancePanoThumbSelect) window.enhancePanoThumbSelect(els.hlAddTarget); }
+    if (!SK.length) els.hlAdd.hidden = true;
     return modal;
   }
 
-  function fillTargetOptions(select, current) {
+  /* list = panorama yang boleh dipilih (disaring per jenis). Tujuan sekarang di luar daftar itu tetap ditampilkan dengan namanya supaya tidak berubah diam-diam. */
+  function fillTargetOptions(select, current, list = S.panoramas, noBlank = false) {
     select.replaceChildren();
-    if (current === '' || current === undefined) { const o = el('option', '', '— belum ada tujuan —'); o.value = ''; select.append(o); }
+    const opt = (p) => { const o = el('option', '', p.name || ('Panorama ' + p.nodeId)); o.value = '{' + p.value + '}'; o.dataset.thumb = p.thumb || ''; o.dataset.sub = p.nodeId; return o; };
+    if (!noBlank && (current === '' || current === undefined)) { const o = el('option', '', '— belum ada tujuan —'); o.value = ''; select.append(o); }
     let found = current === '' || current === undefined;
-    for (const p of S.panoramas) {
-      const o = el('option', '', p.name || ('Panorama ' + p.nodeId)); o.value = '{' + p.value + '}'; o.dataset.thumb = p.thumb || ''; o.dataset.sub = p.nodeId; select.append(o);
-      if (o.value === current) found = true;
-    }
-    if (!found && current) { const o = el('option', '', current + ' (tidak dikenal)'); o.value = current; select.prepend(o); }
+    for (const p of list) { const o = opt(p); select.append(o); if (o.value === current) found = true; }
+    if (!found && current) { const known = panoOf(current); const o = known ? opt(known) : el('option', '', current + ' (tidak dikenal)'); o.value = current; select.prepend(o); }
     select.value = current || (select.options[0] ? select.options[0].value : '');
+  }
+
+  /* ---------- jenis hotspot baru (ubin bergambar meniru skin di tur) ---------- */
+  const ILL = {   // bentuk mini: land = bingkai foto + garis, air = foto bulat dalam cincin + ikon drone, dg = kartu bersiku + panah turun
+    land: '<i class="fr"><i class="ph"></i></i><i class="ln"></i>',
+    air: '<i class="rg"><i class="ph"></i></i><i class="dr"></i>',
+    dg: '<i class="fr"><i class="ph"></i><i class="cn"></i></i><i class="cv"></i>',
+  };
+  function renderKinds() {
+    const box = els.hlAddKinds; box.replaceChildren(); box.hidden = !KINDMODE;
+    if (!KINDMODE) return;
+    const kinds = kindsHere();
+    if (!kinds.includes(addKind) || !targetsFor(addKind).length) addKind = kinds.find((k) => targetsFor(k).length) || kinds[0];
+    for (const k of kinds) {
+      const n = targetsFor(k).length;
+      const b = el('button', 'hl-kt k-' + k); b.type = 'button'; b.dataset.kind = k; b.setAttribute('role', 'radio'); b.disabled = !n;
+      const ill = el('span', 'hl-kt-ill'); ill.innerHTML = ILL[k]; ill.setAttribute('aria-hidden', 'true');
+      const tx = el('span', 'hl-kt-tx'); tx.append(el('b', '', KIND[k]), el('small', '', n ? KIND_SUB[k] : 'belum ada panorama ' + (k === 'air' ? 'drone' : 'darat')));
+      b.append(ill, tx); box.append(b);
+    }
+    setAddKind(addKind, true);
+  }
+  function setAddKind(kind, force) {
+    if (!force && kind === addKind) return;
+    addKind = kind;
+    els.hlAddKinds.querySelectorAll('.hl-kt').forEach((b) => { const on = b.dataset.kind === kind; b.setAttribute('aria-checked', String(on)); b.tabIndex = on ? 0 : -1; });
+    rebuildAddTarget();
+  }
+  /* <select data-pano-thumbs> menyalin opsinya sekali saat dipercantik, jadi saat jenis berganti dibuat select baru (tampilan kustom lama dibuang) */
+  function rebuildAddTarget() {
+    const old = els.hlAddTarget, root = old.previousElementSibling;
+    if (root && root.classList.contains('pts')) {
+      const lid = root.querySelector('.pts-btn')?.getAttribute('aria-controls'), list = lid && document.getElementById(lid);
+      if (list) { const card = list.nextElementSibling; if (card && card.classList.contains('pts-preview')) card.remove(); list.remove(); }
+      root.remove();
+    }
+    const se = el('select'); se.id = 'hlAddTarget'; se.dataset.panoThumbs = ''; se.setAttribute('aria-label', 'Panorama tujuan');
+    old.replaceWith(se); els.hlAddTarget = se;
+    const list = targetsFor(addKind);
+    fillTargetOptions(se, list.length ? '{' + list[0].value + '}' : '', list, true);
+    se.addEventListener('change', onAddTargetChange);
+    if (window.enhancePanoThumbSelect) window.enhancePanoThumbSelect(se);
+    onAddTargetChange();
+  }
+  function onAddTargetChange() {
+    if (!addTitleTouched) els.hlAddTitle.value = (panoOf(els.hlAddTarget.value)?.name) || '';
+    if (!KINDMODE) return;
+    const pick = panoOf(els.hlAddTarget.value);   // foto di ubin = panorama tujuan yang dipilih (ubin lain: tujuan pertama jenisnya)
+    els.hlAddKinds.querySelectorAll('.hl-kt').forEach((b) => { const p = b.dataset.kind === addKind ? pick : targetsFor(b.dataset.kind)[0]; b.style.setProperty('--t', p && p.thumb ? 'url("' + String(p.thumb).replace(/"/g, '%22') + '")' : 'none'); });
   }
 
   function setLoading(text, bad, retry) {   // retry=true: tombol "Coba lagi" (pemuatan gagal) supaya overlay tidak pernah jadi jalan buntu
@@ -145,8 +232,9 @@
   async function open(nodeId) {
     ensureModal();
     node = nodeId; const p = S.panoramas.find((x) => x.nodeId === nodeId) || { nodeId, name: nodeId };
-    els.hlTitle.textContent = 'Edit hotspot · ' + (p.name || nodeId); els.hlSub.textContent = nodeId;
+    els.hlTitle.textContent = 'Edit hotspot · ' + (p.name || nodeId); els.hlSub.textContent = nodeId + (KINDMODE ? (isAirNode(nodeId) ? ' · panorama drone' : ' · panorama darat') : '');
     modal.classList.add('open'); modal.setAttribute('aria-hidden', 'false'); document.body.classList.add('hl-open'); frameFit();
+    addKind = ''; renderKinds();   // jenis yang tersedia bergantung pada panorama ini (darat: Hotspot darat + Drone, drone: Drone ke darat + Drone); bawaan = jenis pertama
     await reload();
   }
 
@@ -156,6 +244,7 @@
     progress('Menyiapkan tampilan tur');
     await soft('Menyiapkan tampilan tur', 40000, () => w.__HSCAL.prepare(), warn); alive();   // lambat/gagal: lanjut dengan keadaan tur sekarang
     w.__HSLIVE.start({ select: onAgentSelect, move: onAgentMove, drop: onAgentDrop, sceneLost: onSceneLost });
+    try { w.addEventListener('keydown', onClipKeys, true); } catch (e) { /* Ctrl+C/V di dalam tur opsional */ }   // fokus di tur (setelah klik hotspot): tombol pintas tetap jalan
     progress('Membuka panorama');
     let list;
     try { list = await guard(w.__HSLIVE.openScene(node), 25000, 'Membuka panorama'); }
@@ -169,7 +258,7 @@
   }
 
   async function reload() {
-    const mine = ++seq; items = new Map(); order = []; selected = null; win = null; refreshDirty(); els.hlAddTitle.value = ''; addTitleTouched = false;
+    const mine = ++seq; items = new Map(); order = []; selected = null; win = null; refreshDirty(); els.hlAddTitle.value = ''; addTitleTouched = false; onAddTargetChange();
     const alive = () => { if (mine !== seq) throw ABORT; if (win && !win.__HSLIVE) throw REPLACED; };   // dokumen tur diganti (tur memuat ulang sendiri) = agen hilang
     const warn = [];
     setBusy(true); progress('Memuat tur'); renderList();
@@ -199,20 +288,21 @@
     const head = el('header'); head.append(el('span', 'hl-kind k-' + it.kind, KIND[it.kind] || skinLabel(it.skin)));
     const [flagText, flagCls] = statusOf(it); const flag = el('span', 'hl-flag ' + flagCls, flagText); flag.hidden = !flagText; head.append(flag);
     head.append(el('small', 'hl-pos', posText(it)));
+    const copyBtn = el('button', 'hl-link', 'Salin'); copyBtn.type = 'button'; copyBtn.dataset.act = 'copy'; copyBtn.disabled = it.deleted; copyBtn.title = 'Salin hotspot ini untuk ditempel di panorama lain (Ctrl+C)';
     const focusBtn = el('button', 'hl-link', 'Fokus'); focusBtn.type = 'button'; focusBtn.dataset.act = 'focus'; focusBtn.disabled = it.deleted;
     const delBtn = el('button', 'hl-link is-danger', it.deleted ? 'Batal hapus' : 'Hapus'); delBtn.type = 'button'; delBtn.dataset.act = 'delete';
-    head.append(focusBtn, delBtn); a.append(head);
+    head.append(copyBtn, focusBtn, delBtn); a.append(head);
     const fields = el('div', 'hl-fields');   // judul dan tujuan berdampingan supaya satu kartu pendek
     const lt = el('label'); lt.title = 'Judul hotspot'; const ti = el('input'); ti.type = 'text'; ti.maxLength = 120; ti.value = it.cur.title; ti.dataset.field = 'title'; ti.placeholder = 'Judul hotspot'; ti.setAttribute('aria-label', 'Judul hotspot'); ti.disabled = it.deleted; lt.append(ti);
     const lu = el('label'); lu.title = 'Panorama tujuan';
-    if (it.cur.url === '' || it.cur.url.startsWith('{')) { const se = el('select'); se.dataset.field = 'url'; se.dataset.panoThumbs = ''; se.setAttribute('aria-label', 'Panorama tujuan'); se.disabled = it.deleted; fillTargetOptions(se, it.cur.url); lu.append(se); }
+    if (it.cur.url === '' || it.cur.url.startsWith('{')) { const se = el('select'); se.dataset.field = 'url'; se.dataset.panoThumbs = ''; se.setAttribute('aria-label', 'Panorama tujuan'); se.disabled = it.deleted; fillTargetOptions(se, it.cur.url, targetsForItem(it)); lu.append(se); }
     else { const ui = el('input'); ui.type = 'text'; ui.value = it.cur.url; ui.dataset.field = 'url'; ui.placeholder = 'https://… (tujuan)'; ui.setAttribute('aria-label', 'URL tujuan'); ui.disabled = it.deleted; lu.append(ui); }
     fields.append(lt, lu); a.append(fields);
     return a;
   }
   function renderList() {
     els.hlList.replaceChildren();
-    if (!order.length) { els.hlList.append(el('p', 'hl-empty', els.hlLoading && !els.hlLoading.hidden ? '' : 'Panorama ini belum punya hotspot. Tambahkan di bawah.')); return; }
+    if (!order.length) { els.hlList.append(el('p', 'hl-empty', els.hlLoading && !els.hlLoading.hidden ? '' : 'Panorama ini belum punya hotspot. Tambahkan lewat formulir di atas.')); return; }
     for (const id of order) { const card = makeCard(items.get(id)); els.hlList.append(card); const se = card.querySelector('select[data-field="url"]'); if (se && window.enhancePanoThumbSelect) window.enhancePanoThumbSelect(se); }
   }
   const cardOf = (id) => els.hlList && els.hlList.querySelector('.hl-item[data-id="' + CSS.escape(id) + '"]');
@@ -233,7 +323,7 @@
     els.hlDirty.hidden = n === 0; els.hlDirty.textContent = n + ' perubahan belum disimpan';
     els.hlSave.disabled = busy || n === 0; els.hlReset.disabled = busy || n === 0;
   }
-  function setBusy(on) { busy = on; els.hlAddBtn.disabled = on; refreshDirty(); }
+  function setBusy(on) { busy = on; els.hlAddBtn.disabled = on; refreshDirty(); renderClip(); }
 
   /* ---------- panggilan balik dari agen (di dalam tur) ---------- */
   const onAgentSelect = (id) => highlight(id);
@@ -243,7 +333,7 @@
   function reapply() {   // agen mengembalikan tur ke panorama ini (hotspot kembali ke posisi pano.xml): pasang ulang keadaan yang sedang disunting
     try {
       for (const it of items.values()) {
-        if (it.isNew) { if (!it.deleted) win.__HSLIVE.addPreview(it.id, it.cur.pan, it.cur.tilt, it.cur.title, it.skin, thumbFor(it.cur.url)); continue; }
+        if (it.isNew) { if (!it.deleted) win.__HSLIVE.addPreview(it.id, it.cur.pan, it.cur.tilt, it.cur.title, it.skin, thumbFor(it.cur.url), { kind: it.kind, inAir: isAirNode(node) }); continue; }
         win.__HSLIVE.setPos(it.id, it.cur.pan, it.cur.tilt); win.__HSLIVE.setTitle(it.id, it.cur.title); win.__HSLIVE.setHidden(it.id, it.deleted);
         if (it.cur.url !== it.orig.url) win.__HSLIVE.setThumb(it.id, thumbFor(it.cur.url));
       }
@@ -282,6 +372,7 @@
   }
   function act(kind, id) {
     const it = items.get(id); if (!it || !win) return;
+    if (kind === 'copy') { copyItem(id); return; }
     if (kind === 'focus') { highlight(id); win.__HSLIVE.select(id); win.__HSLIVE.focus(id); return; }
     if (kind === 'delete') {
       if (it.isNew) { win.__HSLIVE.removePreview(id); items.delete(id); order = order.filter((x) => x !== id); renderList(); }
@@ -291,22 +382,75 @@
   }
   function enhanceCard(id) { const c = cardOf(id); const se = c && c.querySelector('select[data-field="url"]'); if (se && window.enhancePanoThumbSelect) window.enhancePanoThumbSelect(se); }
 
-  function addHotspot() {
-    if (!win || busy) return;
-    const skin = els.hlAddSkin.value, url = els.hlAddTarget.value, title = els.hlAddTitle.value.trim();
-    if (!title) { toast('Isi judul hotspot dulu.', 'warn'); els.hlAddTitle.focus(); return; }
+  /* hotspot baru di tengah pandangan (Tambah maupun Tempel): pratinjau HUD asli + kartu "Baru" */
+  function placeNew({ kind, skin, url, title, tpl, keepTarget }) {
     const c = win.__HSLIVE.viewCenter(), id = '__n' + (nextNew++);
     for (let k = 0; k < 12 && [...items.values()].some((x) => !x.deleted && Math.abs(x.cur.pan - c.pan) < 7 && Math.abs(x.cur.tilt - c.tilt) < 6); k++) c.pan += 9;   // jangan menumpuk di atas hotspot lain (mis. hotspot yang baru ditambahkan di titik yang sama)
-    const sameHere = [...items.values()].find((x) => !x.isNew && x.skin === skin);   // contoh terbaik = hotspot sejenis di panorama ini; kalau belum ada, contoh dari panorama lain
-    const tpl = sameHere ? { node, id: sameHere.id } : ((S.skins || []).find((s) => s.skin === skin) || {});
-    const kind = /drone/i.test(skin) ? 'air' : 'land';
-    items.set(id, { id, kind, skin, isNew: true, deleted: false, tpl, orig: { title: '', url: '', pan: c.pan, tilt: c.tilt }, cur: { title, url, pan: c.pan, tilt: c.tilt } });
+    items.set(id, { id, kind, skin, isNew: true, deleted: false, tpl, keepTarget: !!keepTarget, orig: { title: '', url: '', pan: c.pan, tilt: c.tilt }, cur: { title, url, pan: c.pan, tilt: c.tilt } });
     order.push(id);
-    win.__HSLIVE.addPreview(id, c.pan, c.tilt, title, skin, thumbFor(url));
+    const real = win.__HSLIVE.addPreview(id, c.pan, c.tilt, title, skin, thumbFor(url), { kind, inAir: isAirNode(node) });
     renderList(); highlight(id); win.__HSLIVE.select(id); refreshDirty();
-    els.hlAddTitle.value = ''; addTitleTouched = false;
-    const sameSkinHere = [...items.values()].some((x) => !x.isNew && x.skin === skin);
-    toast(sameSkinHere ? 'Hotspot ditambahkan di tengah pandangan. Tarik untuk memindahkannya, lalu Simpan.' : 'Hotspot ditambahkan. Panorama ini belum punya hotspot sejenis, jadi tampilan sementara; HUD asli muncul setelah Simpan.', 'info');
+    return real;
+  }
+
+  /* ---------- salin & tempel ---------- */
+  function clipLoad() { try { const v = JSON.parse(localStorage.getItem(CLIP_KEY) || 'null'); clip = v && typeof v.title === 'string' ? v : null; } catch (e) { clip = null; } }
+  function clipSave() { try { if (clip) localStorage.setItem(CLIP_KEY, JSON.stringify(clip)); else localStorage.removeItem(CLIP_KEY); } catch (e) { /* penyimpanan diblokir: tetap di memori halaman */ } }
+  /* jenis di panorama TUJUAN TEMPEL dihitung ulang dari tujuan hotspot: ke panorama drone = Drone, ke darat = Hotspot darat / Drone ke darat (bila ditempel di panorama drone) */
+  const clipKind = () => (KINDMODE ? (isAirNode((panoOf(clip.url) || {}).nodeId) ? 'air' : (isAirNode(node) ? 'dg' : 'land')) : (/drone/i.test(clip.skin) ? 'air' : 'land'));
+  function copyItem(id) {
+    const it = items.get(id); if (!it || it.deleted) return;
+    const from = S.panoramas.find((p) => p.nodeId === node);
+    // contoh atribut untuk Simpan = hotspot asli ini (gambar, ukuran, jarak 3D, arah tiba); hotspot yang belum disimpan memakai contohnya sendiri
+    clip = { location: S.location, fromNode: node, fromName: from ? from.name : node, fromId: it.isNew ? '' : it.id, title: it.cur.title, url: it.cur.url, skin: it.skin, tpl: it.isNew ? (it.tpl || {}) : { node, id: it.id }, at: Date.now() };
+    clipSave(); renderClip();
+    toast('Hotspot "' + (it.cur.title || it.id) + '" disalin. Buka panorama lain, lalu tekan Tempel di sini (atau Ctrl+V).', 'info');
+  }
+  function renderClip() {
+    const box = els.hlClip; if (!box) return;
+    box.replaceChildren(); box.hidden = !clip; if (!clip) return;
+    const same = clip.location === S.location, tgt = panoOf(clip.url), self = !!tgt && tgt.nodeId === node;
+    const tx = el('div', 'hl-clip-tx');
+    tx.append(el('small', '', 'Tersalin dari ' + (same ? clip.fromName : 'lokasi lain (' + clip.location + ')')), el('b', '', clip.title || '(tanpa judul)'));
+    const why = !same ? 'Hanya bisa ditempel di lokasi yang sama.' : self ? 'Tujuannya panorama ini sendiri, jadi tidak bisa ditempel di sini.' : '';
+    tx.append(el('span', why ? 'is-note' : '', why || ('ke ' + (tgt ? tgt.name : (clip.url || 'tanpa tujuan')) + (KINDMODE ? ' · jadi ' + KIND[clipKind()] : ''))));
+    const paste = el('button', 'hl-btn is-primary', 'Tempel di sini'); paste.type = 'button'; paste.dataset.clip = 'paste'; paste.disabled = !!why || busy || !win; paste.title = 'Tempel di tengah pandangan (Ctrl+V)';
+    const forget = el('button', 'hl-clip-x', '×'); forget.type = 'button'; forget.dataset.clip = 'forget'; forget.title = 'Lupakan hotspot tersalin'; forget.setAttribute('aria-label', 'Lupakan hotspot tersalin');
+    box.append(tx, paste, forget);
+  }
+  function pasteClip() {
+    if (!clip || !win || busy) return;
+    if (clip.location !== S.location) { toast('Hotspot tersalin berasal dari lokasi lain, jadi tidak bisa ditempel di sini.', 'warn'); return; }
+    const tgt = panoOf(clip.url); if (tgt && tgt.nodeId === node) { toast('Tujuan hotspot tersalin adalah panorama ini sendiri.', 'warn'); return; }
+    const kind = clipKind(), skin = KINDMODE ? skinOfKind(kind) : clip.skin;
+    const tpl = skin === clip.skin ? clip.tpl : (SK.find((s) => s.skin === skin) || {});   // format sumber tidak sesuai jenisnya (data lama): contoh dari skin yang benar
+    placeNew({ kind, skin, url: clip.url, title: clip.title, tpl, keepTarget: true });
+    toast('Hotspot "' + clip.title + '" ditempel di tengah pandangan' + (KINDMODE ? ' sebagai ' + KIND[kind] : '') + '. Tarik ke posisinya, lalu Simpan.', 'info');
+  }
+  /* Ctrl+C / Ctrl+V di modal maupun di dalam tur (iframe), selama fokus tidak di kolom isian */
+  function onClipKeys(e) {
+    if (!modal || !modal.classList.contains('open') || !(e.ctrlKey || e.metaKey) || e.altKey || e.shiftKey) return;
+    const k = String(e.key || '').toLowerCase(); if (k !== 'c' && k !== 'v') return;
+    const t = e.target; if (t && (t.isContentEditable || /^(INPUT|TEXTAREA|SELECT)$/.test(t.tagName || ''))) return;
+    try { const sel = (t && t.ownerDocument || document).getSelection(); if (k === 'c' && sel && String(sel).trim()) return; } catch (err) { /* abaikan */ }   // teks yang sedang diblok: salin teks biasa
+    if (k === 'c') { if (!selected || !items.get(selected) || items.get(selected).deleted) return; e.preventDefault(); copyItem(selected); }
+    else if (clip) { e.preventDefault(); pasteClip(); }
+  }
+
+  function addHotspot() {
+    if (!win || busy) return;
+    const url = els.hlAddTarget.value, title = els.hlAddTitle.value.trim();
+    // KINDMODE: skin mengikuti jenis (Drone = drone_icon_project, Hotspot darat / Drone ke darat = hotspot_darat_project), tujuan sudah disaring per jenis
+    const kind = KINDMODE ? addKind : (/drone/i.test(els.hlAddSkin.value) ? 'air' : 'land');
+    const skin = KINDMODE ? skinOfKind(kind) : els.hlAddSkin.value;
+    if (KINDMODE && !panoOf(url)) { toast('Pilih panorama tujuan dulu.', 'warn'); return; }
+    if (!title) { toast('Isi judul hotspot dulu.', 'warn'); els.hlAddTitle.focus(); return; }
+    // contoh atribut (gambar, ukuran, jarak 3D) = hotspot sejenis di panorama ini (jenis + skin sama, lalu skin sama); kalau belum ada, contoh dari panorama lain
+    const pool = [...items.values()].filter((x) => !x.isNew && x.skin === skin), sameHere = pool.find((x) => x.kind === kind) || pool[0];
+    const tpl = sameHere ? { node, id: sameHere.id } : (SK.find((s) => s.skin === skin) || {});
+    const real = placeNew({ kind, skin, url, title, tpl, keepTarget: false });
+    els.hlAddTitle.value = ''; addTitleTouched = false; onAddTargetChange();
+    toast(real ? 'Hotspot "' + KIND[kind] + '" ditambahkan di tengah pandangan, tampil seperti di tur. Tarik untuk memindahkannya, lalu Simpan.' : 'Hotspot ditambahkan. Tampilan sementara; HUD asli muncul setelah Simpan.', 'info');
   }
 
   function revertAll() {
@@ -328,7 +472,7 @@
       if (it.isNew) {
         if (it.deleted) continue;
         if (!it.cur.title.trim()) { toast('Hotspot baru belum diberi judul.', 'warn'); highlight(it.id); return; }
-        add.push({ title: it.cur.title.trim(), url: it.cur.url, pan: it.cur.pan, tilt: it.cur.tilt, skinid: it.skin, copyFromNode: it.tpl && it.tpl.node, copyFromId: it.tpl && it.tpl.id });
+        add.push({ title: it.cur.title.trim(), url: it.cur.url, pan: it.cur.pan, tilt: it.cur.tilt, skinid: it.skin, copyFromNode: it.tpl && it.tpl.node, copyFromId: it.tpl && it.tpl.id, keepTarget: !!it.keepTarget });   // keepTarget: hasil Tempel membawa arah tiba hotspot asal (server memakainya hanya bila tujuannya sama)
       } else if (it.deleted) del.push(it.id);
       else {
         const f = {};

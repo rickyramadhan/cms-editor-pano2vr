@@ -9,7 +9,7 @@
  * Tak ada yang ditulis ke berkas di sini: semua perubahan dikirim ke CMS lewat callback dan baru disimpan setelah pengguna menekan Simpan.
  *
  * API: window.__HSLIVE.start({ select(id), move(id, pan, tilt), drop(id, pan, tilt), sceneLost() }), openScene(id), list(), select(id), focus(id), setPos(id, pan, tilt),
- *      setTitle(id, text), setHidden(id, on), addPreview(tempId, pan, tilt, title, skin, thumb), removePreview(tempId), viewCenter(), stop()
+ *      setTitle(id, text), setHidden(id, on), addPreview(tempId, pan, tilt, title, skin, thumb, { kind: 'land'|'air'|'dg', inAir }), removePreview(tempId), viewCenter(), stop()
  */
 (function () {
   'use strict';
@@ -102,7 +102,7 @@
     const a = angles(e.clientX, e.clientY);
     const pan = drag.pan - norm(Number(a.pan) - Number(drag.first.pan)), tilt = clamp(Number(a.tilt) + drag.tiltOffset, -90, 90);
     drag.cur = { pan, tilt };
-    P().updateHotspot(drag.id, pan, tilt);
+    P().updateHotspot(drag.id, pan, tilt); syncLen(drag.id, tilt);
     if (cb.move) cb.move(drag.id, pan, tilt);
   }
   function onUp() {
@@ -165,27 +165,70 @@
     const h = P().getHotspot(id); if (!h) return;
     P().setPan(Number(h.pan)); P().setTilt(Number(h.tilt)); await frames(3);
   }
-  function setPos(id, pan, tilt) { P().updateHotspot(id, pan, tilt); }
+  function setPos(id, pan, tilt) { P().updateHotspot(id, pan, tilt); syncLen(id, tilt); }
   function setTitle(id, text) { setLabel(divOf(id), text); }
   function setHidden(id, on) { const d = divOf(id); if (d) d.dataset.hsliveHidden = on ? '1' : ''; }
 
-  /* pratinjau hotspot baru: salinan tampilan HUD asli sebuah hotspot sejenis di panorama ini (jenis = skin) */
-  function addPreview(tempId, pan, tilt, title, skin, thumb) {
-    let tpl = null;
-    for (const id of ids()) { if (previews.has(id)) continue; const h = P().getHotspot(id); if (h && h.div && String(h.skinid || '') === skin) { tpl = h.div; break; } }
-    if (!tpl) for (const id of ids()) { if (previews.has(id)) continue; const h = P().getHotspot(id); if (h && h.div) { tpl = h.div; break; } }
-    let node;
+  /* Pratinjau hotspot baru = tampilan HUD asli. Skin Badung (shell.html › tagHS) menggambar tiap hotspot sebagai .bdg-hs dengan kelas menurut JENIS,
+     bukan menurut skin: t-air = menuju panorama drone (foto bulat + cincin), t-dg = dari drone ke darat (kartu bersiku + panah turun), tanpa kelas = darat;
+     in-air = hotspot berada di panorama drone (diperkecil). Jadi salinan diambil dari hotspot sejenis bila ada, lalu kelasnya disetel ke jenis yang diminta
+     (opt.kind / opt.inAir dari editor) supaya bentuknya selalu benar walau panorama ini belum punya hotspot jenis itu. */
+  const LEN_MIN = 26, LEN_MAX = 74;   // sama dengan shell.html: panjang garis hotspot darat menurut tilt
+  const lenFor = (tilt) => (LEN_MIN + (LEN_MAX - LEN_MIN) * clamp((-Number(tilt) - 4) / 10, 0, 1)).toFixed(0) + 'px';
+  const tagOf = (div) => (div && div.querySelector ? div.querySelector(':scope > .bdg-hs') : null);
+  const kindClass = (div) => { const t = tagOf(div); return t ? (t.classList.contains('t-air') ? 'air' : t.classList.contains('t-dg') ? 'dg' : 'land') : null; };
+  function scratchBadung() {   // panorama tanpa hotspot sama sekali: bangun kerangka .bdg-hs yang sama dengan buatan tagHS
+    const r = document.createElement('div'); r.className = 'ggskin ggskin_hotspot'; r.dataset.bdgHs = '1';
+    const b = document.createElement('div'); b.className = 'bdg-hs';
+    b.innerHTML = '<span class="bl"></span><span class="bn"></span><span class="bc"><i class="bi"></i><i class="bk"></i><i class="bt"></i><i class="tt"></i></span><span class="bq"></span><i class="bp"></i>';
+    const css = [...document.querySelectorAll('link[rel="stylesheet"][href*="badung-ui/"]')].map((l) => l.href)[0];
+    if (css) b.style.setProperty('--drone', 'url("' + css.replace(/badung-ui\/.*$/, 'badung-ui/img/drone.png') + '")');
+    r.append(b); return r;
+  }
+  function addPreview(tempId, pan, tilt, title, skin, thumb, opt) {
+    const want = opt && opt.kind;
+    const pool = ids().filter((id) => !previews.has(id)).map((id) => P().getHotspot(id)).filter((h) => h && h.div);
+    const hit = (want && pool.find((h) => kindClass(h.div) === want)) || pool.find((h) => String(h.skinid || '') === skin && (!want || tagOf(h.div))) || pool.find((h) => tagOf(h.div)) || pool[0] || null;
+    const tpl = hit ? hit.div : null;
+    let node, real = !!tpl;
     if (tpl) {
       node = tpl.cloneNode(true); node.removeAttribute('id'); node.querySelectorAll('[id]').forEach((n) => n.removeAttribute('id')); node.dataset.hsliveHidden = '';
       // gaya posisi akar hotspot contoh ikut tersalin (mis. left:-1000px; visibility:hidden saat contohnya sedang di luar layar): atur ulang agar tampil tepat di titik hotspot baru
       node.style.cssText = 'position:absolute;left:0;top:0;width:1px;height:1px;visibility:visible;z-index:1;pointer-events:auto';
-      setLabel(node, title); setThumb(node, thumb);
     }
+    else if (document.documentElement.classList.contains('bdg-ui')) { node = scratchBadung(); real = true; }
     else { node = document.createElement('div'); node.style.cssText = 'width:44px;height:44px;margin:-22px 0 0 -22px;border-radius:50%;background:#1a5cff;border:3px solid #fff;box-shadow:0 4px 12px rgba(0,0,0,.4)'; node.title = title; }
+    const tag = tagOf(node);
+    if (tag && want) {
+      tag.classList.toggle('t-air', want === 'air'); tag.classList.toggle('t-dg', want === 'dg');
+      if (opt.inAir != null) tag.classList.toggle('in-air', !!opt.inAir);
+      tag.style.setProperty('--len', lenFor(tilt));
+    }
+    setLabel(node, title); setThumb(node, thumb);
     previews.add(tempId);
     P().addHotspot(tempId, pan, tilt, node);
-    return !!tpl;
+    // 3D distort seperti hotspot asli: skin.js memasang ggUse3d/gg3dDistance dari use3D/distance3D pano.xml, lalu pemutar menggambar hotspot dengan
+    // perspective + rotateY/rotateX + translate3d sehingga menempel ke bola panorama. pano.addHotspot() tidak pernah menyetelnya (hasilnya datar),
+    // jadi disetel di objek hotspot internal pemutar. Jarak 3D = contoh sejenis (drone 571.5, darat 475.7 di proyek Badung).
+    const d3 = Number(hit && hit.use3D && hit.distance3D) || (want === 'air' ? 571.503 : want ? 475.718 : 0);
+    if (d3 > 0 && (!hit || hit.use3D || !tpl)) use3d(tempId, d3);
+    return real;
   }
+  /* objek hotspot internal pemutar (nama properti diperkecil per versi): dicari dari bentuknya, bukan dari namanya */
+  function internalHotspot(id) {
+    const p = P();
+    for (const k of Object.keys(p)) { const v = p[k]; if (!Array.isArray(v) || !v.length) continue; const h = v.find((x) => x && x.id === id && x.type === 'point' && x.j && x.j.__div); if (h) return h; }
+    return null;
+  }
+  function use3d(id, dist) {
+    try {
+      const h = internalHotspot(id); if (!h) return false;
+      h.j.ggUse3d = true; h.j.gg3dDistance = dist; h.use3D = true; h.distance3D = dist;
+      const c = P().getHotspot(id); if (c) P().updateHotspot(id, Number(c.pan), Number(c.tilt));   // gambar ulang di bingkai berikutnya
+      return true;
+    } catch (e) { return false; }
+  }
+  function syncLen(id, tilt) { if (previews.has(id)) { const t = tagOf(divOf(id)); if (t) t.style.setProperty('--len', lenFor(tilt)); } }   // garis hotspot darat baru ikut tilt saat ditarik
   function removePreview(tempId) { previews.delete(tempId); try { P().removeHotspot(tempId); } catch (e) { /* sudah hilang */ } if (selected === tempId) selected = null; }
   function viewCenter() { return { pan: Number(P().getPan()), tilt: Number(P().getTilt()) }; }
 

@@ -2,8 +2,8 @@
    Project Badung memakai berkas aslinya supaya pratinjau selalu sama dengan tur. Bila tampilan hotspot di tur diubah, ubah salinan ini juga. */
 /* badung-nearby.css — hotspot "lokasi terdekat" di panorama drone (js/nearby-locs.js).
    Bentuk: titik kecil berbingkai siku di panorama, garis putih ke kartu foto bersiku, judul tebal + "est. N mnt | jarak" di atas kartu. */
-#bdg-locs { --lk: 1; position: absolute; left: 0; top: 0; width: 100%; height: 100%; overflow: hidden; pointer-events: none; z-index: 8; font-family: "Plus Jakarta Sans", system-ui, -apple-system, "Segoe UI", sans-serif; transition: opacity .3s; }
-@media (max-width: 1149px) { #bdg-locs { --lk: .78; } }
+#bdg-locs { --lk: .65; position: absolute; left: 0; top: 0; width: 100%; height: 100%; overflow: hidden; pointer-events: none; z-index: 8; font-family: "Plus Jakarta Sans", system-ui, -apple-system, "Segoe UI", sans-serif; transition: opacity .3s; }
+@media (max-width: 1149px) { #bdg-locs { --lk: .507; } }   /* dikecilkan 35% (3 Des 2026), sama dengan badung-nearby.css tur */
 /* ikut aturan lapisan pin: UI disembunyikan, mode fokus Objek Info, navigasi "Arahkan saya", pengalaman penuh */
 body.smt-ui-off #bdg-locs, body.smt-xp #bdg-locs, html.oi-fokus #bdg-locs, html.bdg-ui.bdg-nav #bdg-locs { opacity: 0 !important; pointer-events: none !important; }
 #bdg-locs .bdg-loc-root { position: absolute; left: 0; top: 0; width: 0; height: 0; pointer-events: none; will-change: transform; }
@@ -27,8 +27,8 @@ body.smt-ui-off #bdg-locs, body.smt-xp #bdg-locs, html.oi-fokus #bdg-locs, html.
 .bdg-loc__box { position: absolute; left: calc(40px * var(--lk)); bottom: calc(45px * var(--lk)); width: calc(148px * var(--lk)); transform-origin: 0 100%; transition: transform .35s cubic-bezier(.34, 1.56, .64, 1); animation: bdgLocIn .5s cubic-bezier(.34, 1.56, .64, 1) both; }
 @keyframes bdgLocIn { from { opacity: 0; transform: scale(.82) translateY(6px); } }
 .bdg-loc__t { position: absolute; left: 50%; bottom: calc(100% + 7px * var(--lk)); transform: translateX(-50%); width: max-content; max-width: calc(190px * var(--lk)); white-space: normal; overflow-wrap: anywhere; text-wrap: balance; text-align: center; text-shadow: 0 1px 9px rgba(0, 0, 0, .55), 0 0 2px rgba(0, 0, 0, .45); pointer-events: none; }
-.bdg-loc__t b { display: block; font-size: calc(17px * var(--lk)); line-height: 1.2; font-weight: 700; letter-spacing: .005em; }
-.bdg-loc__t small { display: flex; flex-wrap: wrap; justify-content: center; gap: .5em; margin-top: calc(2px * var(--lk)); font-size: calc(14px * var(--lk)); line-height: 1.25; font-weight: 600; opacity: .96; }
+.bdg-loc__t b { display: block; font-size: max(10.5px, calc(17px * var(--lk))); line-height: 1.2; font-weight: 700; letter-spacing: .005em; }
+.bdg-loc__t small { display: flex; flex-wrap: wrap; justify-content: center; gap: .5em; margin-top: calc(2px * var(--lk)); font-size: max(9px, calc(14px * var(--lk))); line-height: 1.25; font-weight: 600; opacity: .96; }
 .bdg-loc__t small i { font-style: normal; opacity: .7; }
 .bdg-loc__ph { position: relative; display: block; padding: calc(6px * var(--lk)); border-radius: calc(14px * var(--lk)); background: rgba(255, 255, 255, .2); -webkit-backdrop-filter: blur(6px); backdrop-filter: blur(6px); box-shadow: 0 10px 26px rgba(0, 0, 0, .3); }
 .bdg-loc__ph::before { z-index: 1; border-width: calc(3px * var(--lk)); border-radius: calc(14px * var(--lk)); }

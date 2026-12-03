@@ -792,10 +792,11 @@
     <?php elseif ($activeTab === 'voice'): ?>
         <section class="card section voice-editor">
             <div class="section-heading"><div><span class="step">VO</span><h2>Generate Voice Over</h2></div><p>Hasil otomatis disimpan ke assets/audio/{id_lokasi}/</p></div>
+            <?php if (!$voiceRtxState['available']): ?><div class="vo-rtx-setup" role="note"><b>RTX</b><span><?= e($voiceRtxState['reason'] ?: 'Mesin RTX belum siap di komputer ini.') ?> Tombol ElevenLabs VO tetap bisa dipakai.</span><?php if (!empty($voiceRtxState['canInstall'])): ?><button type="button" class="vo-engine is-rtx" id="voiceRtxInstall">Pasang mesin RTX</button><?php endif; ?></div><?php endif; ?>
             <select id="voiceLocation" hidden><option value="<?= e($selectedId) ?>" selected><?= e($selectedId) ?></option></select>
             <div id="voiceLanguages" class="voice-languages"></div>
             <div class="voice-progress" id="voiceProgress" data-cms-toast>Siap membuat audio.</div>
-            <div class="actions"><button type="button" class="save" id="generateVoice">Generate Semua Audio</button></div>
+            <div class="actions vo-all-actions"><span>Buat semua bahasa sekaligus:</span><button type="button" class="vo-engine is-eleven" data-generate-all="elevenlabs">Semua via ElevenLabs</button><button type="button" class="vo-engine is-rtx" data-generate-all="rtx"<?= $voiceRtxState["available"] ? "" : " disabled title=\"" . e($voiceRtxState["reason"]) . "\"" ?>>Semua via RTX</button></div>
         </section>
     <?php elseif ($activeTab === 'video'):
         // dua sub-tab: Video Intro (video pembuka mobile/desktop) dan Video 360 (ikon video 360 di panorama lokasi ini, bisa digeser)
@@ -855,7 +856,7 @@
         $invTour = isset($invTours[$_GET['lokasi'] ?? '']) ? (string) $_GET['lokasi'] : (string) (array_key_first($invTours) ?? '');
         $invLoc = $invTour !== '' ? '&lokasi=' . rawurlencode($invTour) : ''; ?>
         <section class="card section inventaris-editor">
-            <div class="section-heading"><div><span class="step">IV</span><div><h2>Inventaris OI & Video 360</h2><p>Daftar semua Object Informasi dan Video 360 beserta tur dan nomornya. Video 360 dibaca dari panorama tur yang memuat video pada <code>pano.xml</code>.</p></div></div><div class="config-heading-actions"><span><?= $oiActiveTotal ?> OI aktif · <?= $oiOffTotal ?> tidak aktif · <?= count($inventoryVideos) ?> video</span></div></div>
+            <div class="section-heading"><div><span class="step">IV</span><div><h2>Inventaris OI & Video 360</h2><p>Daftar semua Object Informasi dan Video 360 per lokasi. Video 360 diambil dari hotspot di tab Video 360 (<code>assets/360/hotspots.json</code>) dan dari video di <code>pano.xml</code>.</p></div></div><div class="config-heading-actions"><span><?= $oiActiveTotal ?> OI aktif · <?= $oiOffTotal ?> tidak aktif · <?= count($inventoryVideos) ?> video</span></div></div>
             <nav class="language-section-tabs" aria-label="Jenis inventaris">
                 <a class="<?= $jenis === 'oi' ? 'active' : '' ?>" href="?tab=inventaris&jenis=oi">Object Informasi <span><?= $oiActiveTotal ?></span></a>
                 <a class="<?= $jenis === 'video360' ? 'active' : '' ?>" href="?tab=inventaris&jenis=video360">Video 360 <span><?= count($inventoryVideos) ?></span></a>
@@ -932,12 +933,35 @@
             })();
             </script>
             <?php else: ?>
-            <div class="dashboard-table-wrap"><table class="dashboard-table"><thead><tr><th>#</th><th>Tur</th><th>Panorama</th><th>Berkas video</th><th>Status</th></tr></thead><tbody>
-                <?php foreach ($inventoryVideos as $row): ?>
-                <tr><td><?= (int) $row['no'] ?></td><td><a class="dashboard-tour-link" href="?tab=lokasi&lokasi=<?= e($row['tour']) ?>"><strong><?= e($row['tour_name']) ?></strong><small><?= e($row['tour']) ?></small></a></td><td><code><?= e($row['node']) ?></code></td><td><small><?= e($row['video']) ?></small></td><td><?= !empty($row['exists']) ? 'Berkas ada' : 'Berkas tidak ditemukan' ?></td></tr>
+            <?php // Video 360 dikelompokkan per lokasi: satu kartu per lokasi, isinya video beserta panorama tempatnya dipasang.
+            $invGroups = []; foreach ($inventoryVideos as $row) $invGroups[$row['tour']][] = $row; ?>
+            <?php if ($invGroups === []): ?>
+            <p class="inv360-empty">Belum ada Video 360. Pasang hotspotnya di <a href="?tab=video360">tab Video 360</a>.</p>
+            <?php else: ?>
+            <div class="inv360">
+                <?php foreach ($invGroups as $invTourId => $invRows): $invHasSpots = (bool) array_filter($invRows, static fn(array $r): bool => ($r['source'] ?? '') === 'hotspot'); ?>
+                <section class="inv360-loc" aria-labelledby="inv360-<?= e($invTourId) ?>">
+                    <header>
+                        <div><h3 id="inv360-<?= e($invTourId) ?>"><a href="?tab=lokasi&amp;lokasi=<?= e($invTourId) ?>"><?= e($invRows[0]['tour_name']) ?></a></h3><small><?= e($invTourId) ?> · <?= count($invRows) ?> video</small></div>
+                        <?php if ($invHasSpots): ?><a class="inv360-manage" href="?tab=video360&amp;lokasi=<?= e($invTourId) ?>">Atur hotspot</a><?php endif; ?>
+                    </header>
+                    <ul>
+                        <?php foreach ($invRows as $row): $invSec = (int) ($row['duration'] ?? 0); $invPano = trim((string) ($row['pano_name'] ?? '')); ?>
+                        <li>
+                            <span class="inv360-thumb"><?php if (($row['thumb'] ?? '') !== ''): ?><img src="<?= e($row['thumb']) ?>" alt="" loading="lazy"><?php endif; ?><?php if ($invSec > 0): ?><b><?= intdiv($invSec, 60) ?>:<?= str_pad((string) ($invSec % 60), 2, '0', STR_PAD_LEFT) ?></b><?php endif; ?></span>
+                            <div class="inv360-meta">
+                                <strong><?= e(($row['title'] ?? '') !== '' ? $row['title'] : $row['video']) ?></strong>
+                                <small>Panorama <?= $invPano !== '' ? e($invPano) . ' · ' : '' ?><code><?= e($row['node']) ?></code></small>
+                                <small><?= e($row['video']) ?> · <?= ($row['source'] ?? '') === 'hotspot' ? 'hotspot Video 360' : 'video di pano.xml' ?></small>
+                            </div>
+                            <?php if (empty($row['exists'])): ?><span class="inv360-miss">Berkas video tidak ditemukan</span><?php endif; ?>
+                        </li>
+                        <?php endforeach; ?>
+                    </ul>
+                </section>
                 <?php endforeach; ?>
-                <?php if ($inventoryVideos === []): ?><tr><td colspan="5" class="dashboard-empty">Belum ada panorama ber-video.</td></tr><?php endif; ?>
-            </tbody></table></div>
+            </div>
+            <?php endif; ?>
             <?php endif; ?>
         </section>
     <?php elseif ($activeTab === 'video360'): ?>
@@ -1653,6 +1677,33 @@ if (bulkLocationCheckboxes.length) {
     auditModal.querySelectorAll('[data-close-audit-all]').forEach(button=>button.addEventListener('click',()=>{auditModal.classList.remove('open');auditModal.setAttribute('aria-hidden','true');document.body.classList.remove('modal-open');}));
 }
 
+// Terjemahan dari browser (tab Data dan Audit): Google gratis kadang menolak sementara dengan HTTP 429 ("Sorry...", IP dibatasi),
+// yang di browser hanya terbaca "Failed to fetch" karena jawabannya tanpa header CORS. Seperti translatePanoTextRaw di language-manager.php,
+// bila Google gagal dicoba MyMemory. Bila keduanya gagal, galat berisi alasan keduanya (ditampilkan ke pengguna).
+window.cmsTranslateRemote = async (text, target) => {
+    let googleWhy = '';
+    try {
+        const response = await fetch('https://translate.googleapis.com/translate_a/single?client=gtx&sl=id&tl=' + encodeURIComponent(target) + '&dt=t&q=' + encodeURIComponent(text));
+        if (response.ok) {
+            const data = await response.json(), out = (data[0] || []).map(part => part[0] || '').join('').trim();
+            if (out) return out;
+            googleWhy = 'hasil kosong';
+        } else googleWhy = 'HTTP ' + response.status;
+    } catch (_) { googleWhy = 'dibatasi sementara'; }
+    let memoryWhy = '';
+    try {
+        const response = await fetch('https://api.mymemory.translated.net/get?q=' + encodeURIComponent(text) + '&langpair=id|' + encodeURIComponent(target));
+        const data = await response.json().catch(() => null);
+        let out = String(data?.responseData?.translatedText || '').trim();
+        if (response.ok && Number(data?.responseStatus) === 200 && out && !/MYMEMORY WARNING|QUERY LENGTH LIMIT/i.test(out)) {
+            if (/&(#\d+|#x[0-9a-f]+|[a-z]+);/i.test(out)) { const decode = document.createElement('textarea'); decode.innerHTML = out; out = decode.value; }
+            return out;
+        }
+        memoryWhy = String(data?.responseDetails || '') || 'HTTP ' + response.status;
+    } catch (_) { memoryWhy = 'tidak terjangkau'; }
+    throw new Error('Google ' + googleWhy + ', MyMemory ' + memoryWhy);
+};
+
 // Dipakai tab Data (Auto Translate), Audit (Terjemahan), dan Object Info: HARUS di level atas skrip, bukan di dalam blok khusus Audit.
 // Link tidak pernah diterjemahkan: diganti token sebelum dikirim, lalu dikembalikan persis sama di semua bahasa.
 window.cmsTranslateKeepingLinks = async (text, translate) => {
@@ -2207,11 +2258,7 @@ if (panoSaveButton) {
         for (const field of row.querySelectorAll('[data-translation-index]')) {
             if (field.value.trim()) continue;
             const language = translateLanguages[Number(field.dataset.translationIndex)], target = translateTargets[language] || language;
-            field.value = await cmsTranslateKeepingLinks(source, async text => {
-                const response = await fetch('https://translate.googleapis.com/translate_a/single?client=gtx&sl=id&tl=' + encodeURIComponent(target) + '&dt=t&q=' + encodeURIComponent(text));
-                if (!response.ok) throw new Error('Terjemahan ' + (language || '') + ' gagal.');
-                const data = await response.json(); return (data[0] || []).map(part => part[0] || '').join('');
-            });
+            field.value = await cmsTranslateKeepingLinks(source, text => cmsTranslateRemote(text, target));
             filled++;
         }
         refreshTranslationRow(row); return filled;
@@ -2248,12 +2295,12 @@ if (panoSaveButton) {
         if (translateAllRunning) return;
         const queue = pendingTranslationRows(), total = queue.length; if (!total) return;
         translateAllRunning = true; translateAllButton.disabled = true; translateAllButton.dataset.state = 'running';
-        let finished = 0, failed = 0; setTranslateAllProgress(0, total);
+        let finished = 0, failed = 0, failReason = ''; setTranslateAllProgress(0, total);
         const worker = async () => {
             while (queue.length) {
                 const row = queue.shift(), rowButton = row.querySelector('[data-translate-pano]');
                 rowButton?.classList.add('is-loading'); row.classList.add('is-translating');
-                try { await translateRowFields(row); } catch (_) { failed++; }
+                try { await translateRowFields(row); } catch (error) { failed++; failReason ||= String(error?.message || ''); }
                 rowButton?.classList.remove('is-loading'); row.classList.remove('is-translating');
                 finished++; setTranslateAllProgress(finished, total); refreshDirty();
             }
@@ -2263,7 +2310,7 @@ if (panoSaveButton) {
         translateAllButton.style.setProperty('--p', '100%');
         translateAllButton.dataset.state = failed ? 'partial' : 'finished';
         translateAllLabel.textContent = failed ? 'Selesai, ' + failed + ' gagal \u2014 klik untuk ulangi' : '\u2713 Selesai \u00b7 ' + total + ' teks diterjemahkan';
-        flash(failed ? failed + ' teks gagal diterjemahkan. Klik tombol lagi untuk mengulang yang kosong.' : '\u2713 Terjemahan selesai. Tekan Simpan pano.xml untuk menyimpan.', failed ? 'error' : 'success');
+        flash(failed ? failed + ' teks gagal diterjemahkan' + (failReason ? ' (' + failReason + ')' : '') + '. Klik tombol lagi untuk mengulang yang kosong.' :'\u2713 Terjemahan selesai. Tekan Simpan pano.xml untuk menyimpan.', failed ? 'error' : 'success');
         if (!failed) celebrateStars(translateAllButton);
         translateAllReset = setTimeout(refreshTranslateAll, 5000);
     });
@@ -2409,14 +2456,7 @@ if (translateButton) {
         }
         const targets = <?= json_encode(array_map(static fn(array $language): string => $language['translate'], array_filter($languageRegistry, static fn(string $code): bool => $code !== 'id', ARRAY_FILTER_USE_KEY)), JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES) ?>;
         const originalText = translateButton.textContent;
-        const translateText = async (text, targetLanguage) => {
-            const response = await fetch('https://translate.googleapis.com/translate_a/single?client=gtx&sl=id&tl=' + encodeURIComponent(targetLanguage) + '&dt=t&q=' + encodeURIComponent(text));
-            if (!response.ok) throw new Error('Layanan terjemahan tidak merespons.');
-            const result = await response.json();
-            const translated = (result[0] || []).map(part => part[0] || '').join('');
-            if (!translated) throw new Error('Hasil terjemahan tidak tersedia.');
-            return translated;
-        };
+        const translateText = (text, targetLanguage) => cmsTranslateRemote(text, targetLanguage);
         translateButton.disabled = true;
         try {
             for (const [fieldCode, apiCode] of Object.entries(targets)) {
@@ -2580,6 +2620,8 @@ if (video360Form) {
 const voiceCodes = <?= json_encode(array_map(static fn(array $language): string => $language['audio'], $languageRegistry), JSON_UNESCAPED_UNICODE) ?>;
 const voiceLabels = <?= json_encode(cmsLanguages(), JSON_UNESCAPED_UNICODE) ?>;
 const voiceAudioFiles = <?= json_encode($voiceAudioAvailability) ?>;
+const voiceAudioMeta = <?= json_encode((object) $voiceAudioMeta, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES) ?>;   // sumber tiap audio (vo-info.json): engine rtx / elevenlabs
+const voiceRtx = <?= json_encode($voiceRtxState, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES) ?>;
 
 const objectList = document.getElementById('objectList');
 if (objectList) {
@@ -3382,43 +3424,194 @@ function mountVoicePlayer(root, url, textarea) {
     voPlayers.add(stop);
 }
 
+// ---- Voice Over: dua mesin per bahasa (ElevenLabs = layanan online, RTX = OmniVoice di GPU komputer server) dengan panel kemajuan live
+const voiceJobs = {};               // bahasa → pekerjaan terakhir {engine, state, stage, pct, eta, elapsed, ...}
+const voiceHideTimers = {};
+let voicePollTimer = 0;
+const voiceSecs = value => { const s = Math.max(0, Math.round(Number(value) || 0)); return s >= 60 ? Math.floor(s / 60) + ' mnt ' + (s % 60) + ' dtk' : s + ' dtk'; };
+const voiceDate = iso => { try { return new Date(iso).toLocaleString('id-ID', {day:'numeric', month:'short', year:'numeric', hour:'2-digit', minute:'2-digit'}); } catch (_) { return ''; } };
+const voiceBusy = language => ['queued', 'running'].includes(voiceJobs[language]?.state);
+const voicePost = async (url, body) => {
+    const response = await fetch(url, {method:'POST', headers:{'Content-Type':'application/json'}, body:JSON.stringify(Object.assign({csrf:voiceCsrf}, body))});
+    let result; try { result = await response.json(); } catch (_) { throw new Error('Respons server tidak valid (HTTP ' + response.status + ').'); }
+    if (!response.ok || !result.success) throw new Error(result.message || 'Permintaan gagal.');
+    return result;
+};
+
+function voiceSourceNote(code) {
+    const meta = voiceAudioMeta[voiceCodes[code]];
+    if (!voiceAudioFiles[code] || !meta) return '';
+    const when = meta.created ? ' · ' + escapeHtml(voiceDate(meta.created)) : '';
+    if (meta.engine === 'rtx') return '<p class="vo-source is-rtx"><b>RTX</b><span>VO ini dibuat dengan RTX (OmniVoice, suara narator' + (meta.gpu ? ', GPU ' + escapeHtml(meta.gpu.replace(/^NVIDIA\s+(GeForce\s+)?/i, '')) : '') + ')' + when + '</span></p>';
+    if (meta.engine === 'elevenlabs') return '<p class="vo-source is-eleven"><b>ElevenLabs</b><span>VO ini dibuat dengan ElevenLabs' + when + '</span></p>';
+    return '';
+}
+
 function renderVoiceTexts() {
     if (!voiceLocation) return;
     const data = voiceDatabase[voiceLocation.value];
     const container = document.getElementById('voiceLanguages');
+    const drafts = {};   // teks yang sedang disunting tidak hilang saat kartu dibuat ulang
+    container.querySelectorAll('[data-voice-code]').forEach(textarea => { drafts[textarea.dataset.voiceCode] = textarea.value; });
     voPlayers.forEach(function (stop) { stop(); }); voPlayers.clear();   // hentikan pemutar lama sebelum kartu dibuat ulang
     container.innerHTML = '';
     Object.entries(voiceCodes).forEach(function ([code, fileCode]) {
         const item = document.createElement('article');
         item.className = 'voice-language';
+        item.dataset.voiceCard = code;
         const exists = Boolean(voiceAudioFiles[code]);
-        const text = String(data?.bahasa?.[code]?.welcomeText || '');
-        const hasText = Boolean(text.trim());
+        const text = drafts[code] ?? String(data?.bahasa?.[code]?.welcomeText || '');
+        const hasText = Boolean(String(data?.bahasa?.[code]?.welcomeText || '').trim() || text.trim());
         const audioUrl = activeProjectBaseUrl + encodeURIComponent(activeAssetsDirectory) + '/audio/' + encodeURIComponent(voiceLocation.value) + '/' + fileCode + '.mp3?v=' + Date.now();
+        const rtxTitle = voiceRtx.available ? 'Dibuat di GPU komputer server dengan OmniVoice, suara narator yang sama dengan Map Explorer. Gratis, tanpa kredit.' : voiceRtx.reason;
         item.innerHTML = '<div class="voice-language-head"><span>' + voiceLabels[code] + ' → ' + fileCode + '.mp3</span><em class="voice-audio-status '+(exists?'exists':'')+'">'+(exists?'Tersedia':'Belum ada')+'</em></div>' +
             '<div class="vo-text-wrap"><textarea rows="4" data-voice-code="' + code + '"></textarea></div>' +
-            '<div class="voice-language-actions">'+(!hasText?'<button type="button" class="translate" data-add-welcome="'+code+'" '+(code==='id'?'disabled title="Isi melalui editor lokasi"':'')+'>Tambah Welcome Text</button>':'<button type="button" class="save" data-generate-voice="'+code+'">'+(exists?'Generate Ulang':'Generate VO')+'</button>')+'</div>' +
-            '<div class="vo-player'+(exists?'':' is-empty')+'">'+(exists?'':'<div class="vo-pill"><span class="vo-empty">Belum ada audio — buat dengan tombol Generate</span></div>')+'</div>';
+            '<div class="voice-language-actions">' + voiceSourceNote(code) + (!hasText
+                ? '<button type="button" class="translate" data-add-welcome="'+code+'" '+(code==='id'?'disabled title="Isi melalui editor lokasi"':'')+'>Tambah Welcome Text</button>'
+                : '<div class="vo-engines" role="group" aria-label="Pilih mesin pembuat VO ' + voiceLabels[code] + '">' +
+                    '<button type="button" class="vo-engine is-eleven" data-generate-voice="'+code+'" data-engine="elevenlabs" title="Layanan online ElevenLabs (memakai kredit akun)">ElevenLabs VO</button>' +
+                    '<button type="button" class="vo-engine is-rtx" data-generate-voice="'+code+'" data-engine="rtx" title="' + escapeHtml(rtxTitle) + '"' + (voiceRtx.available ? '' : ' disabled') + '>RTX</button>' +
+                  '</div>') + '</div>' +
+            '<div class="vo-job" hidden><div class="vo-job-head"><b class="vo-job-engine"></b><span class="vo-job-stage"></span><strong class="vo-job-pct"></strong></div>' +
+                '<div class="vo-job-bar" role="progressbar" aria-valuemin="0" aria-valuemax="100" aria-label="Kemajuan VO ' + voiceLabels[code] + '"><i></i></div>' +
+                '<div class="vo-job-foot"><span class="vo-job-time" aria-live="polite"></span><button type="button" class="vo-job-cancel" data-cancel-voice="' + code + '">Batalkan</button></div></div>' +
+            '<div class="vo-player'+(exists?'':' is-empty')+'">'+(exists?'':'<div class="vo-pill"><span class="vo-empty">Belum ada audio — buat dengan tombol ElevenLabs VO atau RTX</span></div>')+'</div>';
         item.querySelector('textarea').value = text;
         container.appendChild(item);
         if (exists) mountVoicePlayer(item.querySelector('.vo-player'), audioUrl, item.querySelector('textarea'));
+        paintVoiceJob(code);
     });
 }
 
-async function generateOneVoice(language) {
+function paintVoiceJob(language) {
+    const card = document.querySelector('[data-voice-card="' + CSS.escape(language) + '"]');
+    if (!card) return;
+    const job = voiceJobs[language], panel = card.querySelector('.vo-job');
+    const busy = voiceBusy(language);
+    card.querySelectorAll('[data-generate-voice]').forEach(button => { button.disabled = busy || (button.dataset.engine === 'rtx' && !voiceRtx.available); button.classList.toggle('is-working', busy && job?.engine === button.dataset.engine); });
+    card.classList.toggle('is-generating', busy);
+    if (!job) { panel.hidden = true; return; }
+    panel.hidden = false;
+    panel.className = 'vo-job is-' + job.state + ' is-' + job.engine;
+    const pct = job.state === 'done' ? 100 : Math.max(0, Math.min(99, Number(job.pct) || 0));
+    let stage = job.stage || '';
+    if (job.state === 'queued') stage = 'Menunggu antrean GPU' + (job.ahead ? ' · ' + job.ahead + ' audio di depan' : '');
+    if (job.state === 'running' && job.steps && job.step && /GPU/.test(stage)) stage += ' · langkah ' + Math.min(job.step, job.steps) + '/' + job.steps;
+    if (job.state === 'failed') stage = 'Gagal: ' + (job.error || 'audio tidak dibuat');
+    if (job.state === 'done') stage = 'Selesai' + (job.result?.duration ? ' · audio ' + String(job.result.duration).replace('.', ',') + ' dtk' : '') + (job.result?.asr ? ' · pengucapan cocok ' + Math.round(job.result.asr * 100) + '%' : '');
+    panel.querySelector('.vo-job-engine').textContent = job.engine === 'rtx' ? 'RTX' : 'ElevenLabs';
+    panel.querySelector('.vo-job-stage').textContent = stage;
+    panel.querySelector('.vo-job-pct').textContent = job.state === 'queued' ? '' : Math.floor(pct) + '%';
+    const bar = panel.querySelector('.vo-job-bar');
+    bar.setAttribute('aria-valuenow', String(Math.floor(pct)));
+    bar.querySelector('i').style.width = pct + '%';
+    const time = [];
+    if (job.state === 'running') {
+        if (job.elapsed != null) time.push('berjalan ' + voiceSecs(job.elapsed));
+        if (job.eta != null && job.eta > 0) time.push('± ' + voiceSecs(job.eta) + ' lagi');
+    }
+    if (job.state === 'queued') time.push(job.engine === 'rtx' ? 'GPU mengerjakan satu audio dalam satu waktu' : '');
+    panel.querySelector('.vo-job-time').textContent = time.filter(Boolean).join(' · ');
+    panel.querySelector('.vo-job-cancel').hidden = !(job.engine === 'rtx' && busy);
+}
+
+function voiceJobFinished(language, job) {
+    voiceJobs[language] = job;
+    paintVoiceJob(language);
+    clearTimeout(voiceHideTimers[language]);
+    if (job.state === 'done' || job.state === 'cancelled') voiceHideTimers[language] = setTimeout(() => { if (voiceJobs[language] === job) { delete voiceJobs[language]; paintVoiceJob(language); } }, job.state === 'done' ? 8000 : 3000);
+}
+
+async function generateElevenVoice(language) {
     const textarea = document.querySelector('[data-voice-code="' + CSS.escape(language) + '"]');
     const text = textarea?.value.trim() || '';
     if (!text) throw new Error('Welcome text ' + (voiceLabels[language] || language) + ' masih kosong.');
-    const response = await fetch('generate-voice.php', {method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({csrf:voiceCsrf,id_lokasi:voiceLocation.value,language,text})});
-    const result = await response.json();
-    if (!response.ok || !result.success) throw new Error(result.message || 'Gagal membuat audio.');
-    voiceAudioFiles[language] = true;
+    const t0 = Date.now(), expected = 5 + text.length / 45;   // perkiraan lama ElevenLabs; bar mendekati 95% sampai jawaban datang
+    const job = voiceJobs[language] = {engine:'elevenlabs', state:'running', stage:'Mengirim teks ke ElevenLabs', pct:2, elapsed:0};
+    clearTimeout(voiceHideTimers[language]);
+    paintVoiceJob(language);
+    const timer = setInterval(() => { const elapsed = (Date.now() - t0) / 1000; job.elapsed = elapsed; job.pct = 2 + 93 * (1 - Math.exp(-elapsed / expected)); job.stage = elapsed > 3 ? 'ElevenLabs membuat suara' : job.stage; paintVoiceJob(language); }, 250);
+    try {
+        const result = await voicePost('generate-voice.php', {id_lokasi:voiceLocation.value, language, text});
+        voiceAudioFiles[language] = true;
+        if (result.meta) voiceAudioMeta[voiceCodes[language]] = result.meta;
+        voiceJobFinished(language, {engine:'elevenlabs', state:'done', stage:'Selesai', pct:100});
+    } catch (error) {
+        voiceJobFinished(language, {engine:'elevenlabs', state:'failed', error:error.message, pct:job.pct});
+        throw error;
+    } finally { clearInterval(timer); }
+}
+
+async function queueRtxVoice(language) {
+    const textarea = document.querySelector('[data-voice-code="' + CSS.escape(language) + '"]');
+    const text = textarea?.value.trim() || '';
+    if (!text) throw new Error('Welcome text ' + (voiceLabels[language] || language) + ' masih kosong.');
+    clearTimeout(voiceHideTimers[language]);
+    voiceJobs[language] = {engine:'rtx', state:'queued', stage:'Menyiapkan', pct:0};
+    paintVoiceJob(language);
+    try {
+        const result = await voicePost('voice-rtx.php', {action:'enqueue', id_lokasi:voiceLocation.value, language, text});
+        voiceJobs[language] = Object.assign({engine:'rtx'}, result.job);
+        paintVoiceJob(language);
+        pollVoiceRtx();
+        return result;
+    } catch (error) {
+        voiceJobFinished(language, {engine:'rtx', state:'failed', error:error.message, pct:0});
+        throw error;
+    }
+}
+
+async function pollVoiceRtx(initial) {
+    clearTimeout(voicePollTimer);
+    let active = false;
+    try {
+        const result = await voicePost('voice-rtx.php', {action:'status', id_lokasi:voiceLocation.value});
+        voiceRtx.available = result.available; voiceRtx.reason = result.reason || '';
+        const latest = {};
+        result.jobs.forEach(job => { if (!latest[job.language] || job.created > latest[job.language].created) latest[job.language] = job; });
+        let reload = false;
+        Object.entries(latest).forEach(([language, job]) => {
+            const mine = voiceJobs[language];
+            if (mine && mine.engine === 'elevenlabs' && mine.state === 'running') return;
+            const finished = !['queued', 'running'].includes(job.state);
+            if (finished && (initial || !mine || mine.id !== job.id || !['queued', 'running'].includes(mine.state))) return;   // hasil lama: tidak ditampilkan ulang
+            job = Object.assign({engine:'rtx'}, job);
+            if (finished) {
+                if (job.state === 'done') { voiceAudioFiles[language] = true; reload = true; }
+                voiceJobFinished(language, job);
+            } else { voiceJobs[language] = job; active = true; paintVoiceJob(language); }
+        });
+        if (result.meta && !Array.isArray(result.meta)) Object.keys(voiceAudioMeta).forEach(key => delete voiceAudioMeta[key]), Object.assign(voiceAudioMeta, result.meta);
+        if (reload) {
+            const progress = document.getElementById('voiceProgress');
+            renderVoiceTexts();
+            progress.textContent = 'VO RTX selesai dibuat dan sudah tersimpan.';
+        }
+    } catch (error) {
+        active = Object.keys(voiceJobs).some(language => voiceJobs[language].engine === 'rtx' && voiceBusy(language));   // gangguan jaringan sesaat: coba lagi
+    }
+    if (active) voicePollTimer = setTimeout(() => pollVoiceRtx(false), 1000);
 }
 
 if (voiceLocation) {
     voiceLocation.addEventListener('change', renderVoiceTexts);
     renderVoiceTexts();
+    pollVoiceRtx(true);   // lanjutkan menampilkan pekerjaan RTX yang masih berjalan (mis. setelah halaman dimuat ulang)
+    document.getElementById('voiceRtxInstall')?.addEventListener('click', async function () {   // buka jendela pemasang setup-rtx.bat di komputer server
+        this.disabled = true;
+        try { const result = await voicePost('voice-rtx.php', {action:'install'}); document.getElementById('voiceProgress').textContent = result.message; this.textContent = 'Pemasang dibuka'; }
+        catch (error) { document.getElementById('voiceProgress').textContent = 'Gagal: ' + error.message; this.disabled = false; }
+    });
     document.getElementById('voiceLanguages').addEventListener('click', async function (event) {
+        const cancelButton = event.target.closest('[data-cancel-voice]');
+        if (cancelButton) {
+            const job = voiceJobs[cancelButton.dataset.cancelVoice];
+            if (!job?.id) return;
+            cancelButton.disabled = true; cancelButton.textContent = 'Membatalkan…';
+            try { await voicePost('voice-rtx.php', {action:'cancel', id:job.id}); pollVoiceRtx(false); } catch (error) { cmsToast(error.message, 'error'); }
+            finally { cancelButton.disabled = false; cancelButton.textContent = 'Batalkan'; }
+            return;
+        }
         const addButton = event.target.closest('[data-add-welcome]');
         const generateButton = event.target.closest('[data-generate-voice]');
         const button = addButton || generateButton;
@@ -3429,43 +3622,44 @@ if (voiceLocation) {
             if (addButton) {
                 const language = addButton.dataset.addWelcome;
                 progress.textContent = 'Menerjemahkan welcome text ke ' + voiceLabels[language] + '…';
-                const response = await fetch('add-welcome-text.php', {method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({csrf:voiceCsrf,id_lokasi:voiceLocation.value,language})});
-                const result = await response.json();
-                if (!response.ok || !result.success) throw new Error(result.message || 'Terjemahan gagal.');
+                const result = await voicePost('add-welcome-text.php', {id_lokasi:voiceLocation.value, language});
                 voiceDatabase[voiceLocation.value].bahasa[language] = voiceDatabase[voiceLocation.value].bahasa[language] || {lokasi:'',welcomeText:''};
                 voiceDatabase[voiceLocation.value].bahasa[language].welcomeText = result.text;
+                const textarea = document.querySelector('[data-voice-code="' + CSS.escape(language) + '"]'); if (textarea) textarea.value = result.text;
                 progress.textContent = result.message + ' Sekarang audio dapat dibuat.';
+                renderVoiceTexts();
+            } else if (generateButton.dataset.engine === 'rtx') {
+                const language = generateButton.dataset.generateVoice;
+                const result = await queueRtxVoice(language);
+                progress.textContent = voiceCodes[language] + '.mp3 ' + (result.job.duplicate ? 'sudah ada di antrean RTX.' : 'masuk antrean RTX.');
             } else {
                 const language = generateButton.dataset.generateVoice;
-                progress.textContent = 'Membuat ' + voiceCodes[language] + '.mp3…';
-                await generateOneVoice(language);
-                progress.textContent = voiceCodes[language] + '.mp3 berhasil dibuat.';
+                await generateElevenVoice(language);
+                progress.textContent = voiceCodes[language] + '.mp3 berhasil dibuat dengan ElevenLabs.';
+                renderVoiceTexts();
             }
-            renderVoiceTexts();
-        } catch (error) { progress.textContent = 'Gagal: ' + error.message; button.disabled = false; }
+        } catch (error) { progress.textContent = 'Gagal: ' + error.message; }
+        finally { if (addButton) button.disabled = false; else paintVoiceJob(generateButton.dataset.generateVoice); }
     });
-    document.getElementById('generateVoice').addEventListener('click', async function () {
-        const button = this;
+    document.querySelectorAll('[data-generate-all]').forEach(allButton => allButton.addEventListener('click', async function () {
+        const engine = allButton.dataset.generateAll;
         const progress = document.getElementById('voiceProgress');
-        const textareas = document.querySelectorAll('[data-voice-code]');
-        button.disabled = true;
+        const languages = [...document.querySelectorAll('[data-voice-code]')].filter(textarea => textarea.value.trim()).map(textarea => textarea.dataset.voiceCode).filter(language => !voiceBusy(language));
+        const skipped = document.querySelectorAll('[data-voice-code]').length - languages.length;
+        if (!languages.length) { progress.textContent = 'Tidak ada teks yang bisa dibuat audionya (kosong atau sedang diproses).'; return; }
+        document.querySelectorAll('[data-generate-all]').forEach(button => { button.disabled = true; });
+        let completed = 0, failed = 0;
         try {
-            let completed = 0, skipped = 0, failed = 0;
-            for (const textarea of textareas) {
-                const language = textarea.dataset.voiceCode;
-                const text = textarea.value.trim();
-                if (!text) { skipped += 1; continue; }
-                progress.textContent = 'Membuat ' + voiceCodes[language] + '.mp3…';
-                try { await generateOneVoice(language); completed += 1; } catch (error) { failed += 1; }
+            if (engine === 'rtx') {
+                for (const language of languages) { try { await queueRtxVoice(language); completed++; } catch (error) { failed++; } }
+                progress.textContent = completed + ' audio masuk antrean RTX' + (skipped ? ' · ' + skipped + ' dilewati' : '') + (failed ? ' · ' + failed + ' gagal' : '') + '. Kemajuan tampil di tiap kartu.';
+            } else {
+                for (const language of languages) { try { await generateElevenVoice(language); completed++; } catch (error) { failed++; } }
+                progress.textContent = completed + ' audio dibuat dengan ElevenLabs' + (skipped ? ' · ' + skipped + ' dilewati' : '') + (failed ? ' · ' + failed + ' gagal' : '') + '.';
+                renderVoiceTexts();
             }
-            progress.textContent = completed + ' audio berhasil dibuat · ' + skipped + ' dilewati karena teks kosong' + (failed ? ' · ' + failed + ' gagal' : '') + '.';
-            renderVoiceTexts();
-        } catch (error) {
-            progress.textContent = 'Gagal: ' + error.message;
-        } finally {
-            button.disabled = false;
-        }
-    });
+        } finally { document.querySelectorAll('[data-generate-all]').forEach(button => { button.disabled = false; }); }
+    }));
 }
 
 // ---- Pemutar video gaya YouTube berwarna hijau: tombol play besar, bilah kontrol (progres, volume, kecepatan, layar penuh), kontrol menyembunyi otomatis

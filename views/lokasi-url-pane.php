@@ -24,6 +24,10 @@ $lkuTotal = count((array) ($lku['db']['locations'] ?? []));
                     <div class="lku-loading" id="lkuLoading">Memuat panorama drone…</div>
                 </div>
                 <p class="lku-hint" id="lkuHint">Seret hotspot untuk memindahkannya di panorama drone, lalu tekan Simpan.</p>
+                <section class="lku-tour" id="lkuTour" hidden aria-label="Hotspot tur di panorama drone ini">
+                    <div class="lku-tour-head"><b>Hotspot tur di panorama ini</b><span class="lku-tour-count" id="lkuTourCount"></span><small>tampil seperti di tur; seret untuk memindahkan, posisinya tersimpan ke pano.xml saat Simpan</small><label class="lku-tour-toggle"><input type="checkbox" id="lkuTourShow" checked> Tampilkan</label></div>
+                    <div class="lku-tour-list" id="lkuTourList"></div>
+                </section>
             </div>
             <aside class="lku-side" aria-label="Hotspot lokasi terdekat">
                 <h3 id="lkuSideTitle">Hotspot lokasi terdekat</h3>

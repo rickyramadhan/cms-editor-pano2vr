@@ -18,6 +18,7 @@
     const baseUrl = S0.tourBase ? new URL(S0.tourBase, document.baseURI) : null;
     const saveButton = $('#lkuSave'), saveLabel = $('.oi-save-label', saveButton);
     let saved = JSON.stringify(db), dirty = false, selLink = 0, rescanBadge = () => {};
+    let tourHs = [], selTour = '', skinOk = false, showTour = true;   // hotspot tur (pano.xml) di panorama drone; lihat blok "hotspot tur" di bawah
 
     /* ---------- posisi awal (sama dengan nearby-locs.js) ---------- */
     const DEF_SPREAD = 42, DEF_TILT = -12;
@@ -31,7 +32,7 @@
     const fmtDist = (km) => String(km || '').trim();
 
     function setDirty() {
-        dirty = JSON.stringify(db) !== saved;
+        dirty = JSON.stringify(db) !== saved || tourDirty();   // + hotspot tur yang digeser (ditulis ke pano.xml)
         saveButton.disabled = !dirty;
         saveButton.classList.toggle('is-dirty', dirty);   // titik kuning di tombol, sama dengan tombol Simpan di tab Object Informasi
         saveLabel.textContent = 'Simpan';
@@ -155,7 +156,7 @@
 
     /* ---------- panorama drone + penanda yang bisa digeser ---------- */
     const stage = $('#lkuStage'), host = $('#lkuPano'), loading = $('#lkuLoading'), empty = $('#lkuEmpty'), hint = $('#lkuHint');
-    let player = null, ready = false, dragging = false;
+    let player = null, ready = false, dragging = false, locD = 0;   // locD = jarak 3D kartu lokasi = jarak fokus pada pandangan awal drone (sama dengan nearby-locs.js › measure3d)
     const showEmpty = (message) => { loading.hidden = true; host.hidden = true; empty.hidden = false; empty.textContent = message; hint.hidden = true; };
     const markerText = (lk) => [Number(lk.min) > 0 ? 'est. ' + lk.min + ' mnt' : '', fmtDist(lk.km)].filter(Boolean).join(' | ');   // sama dengan runtime: yang belum diisi tidak ditampilkan
     function buildMarker(lk, i) {
@@ -172,7 +173,117 @@
     function renderMarkers() {
         if (!player || !ready || dragging) return;
         player.removeHotspots();
-        myLinks().forEach((lk, i) => { const p = posOf(i); player.addHotspot('lku_' + i, p.pan, p.tilt, buildMarker(lk, i)); });
+        myLinks().forEach((lk, i) => { const p = posOf(i); player.addHotspot('lku_' + i, p.pan, p.tilt, buildMarker(lk, i)); if (locD > 0) use3d('lku_' + i, locD); });   // 3D menempel seperti di tur
+        // hotspot tur ditambahkan SESUDAH penanda lokasi: pemutar menyisipkan hotspot baru paling depan di DOM (= paling bawah), jadi penanda lokasi tetap di atasnya
+        if (showTour) tourHs.forEach((h) => { player.addHotspot('lkt_' + h.id, h.pan, h.tilt, buildTourMarker(h)); if (h.d3 > 0) use3d('lkt_' + h.id, h.d3); });
+    }
+
+    /* ---------- hotspot tur (pano.xml) di panorama drone ini: tampil seperti di tur, bisa digeser, disimpan ke pano.xml ----------
+       Tampilan = aturan .bdg-hs dari badung-theme.css milik project (diambil dari berkasnya, bukan salinan) dengan kelas yang sama seperti shell.html › tagHS:
+       t-air = menuju panorama drone, t-dg = ke panorama darat, in-air = hotspot di panorama drone. 3D distort sama dengan tur (use3D/distance3D pano.xml).
+       Simpan mengirim posisi yang berubah ke hotspot-editor-save.php (sama dengan editor Audit: cadangan + memori pano.xml). */
+    const tourBox = $('#lkuTour'), tourList = $('#lkuTourList');
+    const themeHref = (() => { const link = document.querySelector('link[href*="badung-ui/css/badung-nearby.css"]'); return link ? link.href.replace(/badung-nearby\.css(\?.*)?$/, 'badung-theme.css') : ''; })();
+    async function loadSkinCss() {   // hanya aturan hotspot (.bdg-hs) + animasinya; aturan HUD lain dari tema tur tidak boleh masuk ke halaman CMS
+        if (!themeHref || !('replaceSync' in CSSStyleSheet.prototype)) return false;
+        try {
+            const response = await fetch(themeHref, { cache: 'no-cache' }); if (!response.ok) return false;
+            const sheet = new CSSStyleSheet(); sheet.replaceSync(await response.text());
+            const keep = (rule) => {
+                if (rule instanceof CSSStyleRule) return /\.bdg-hs\b/.test(rule.selectorText) && !/\b(html|body)\b|\.smt-|\[data-/.test(rule.selectorText) ? rule.cssText : '';
+                if (rule instanceof CSSKeyframesRule) return /^bdg-(hs-|gpulse|chev|radar|beat)/.test(rule.name) ? rule.cssText : '';
+                if (rule instanceof CSSMediaRule) { const inner = [...rule.cssRules].map(keep).filter(Boolean).join('\n'); return inner ? '@media ' + rule.conditionText + ' {\n' + inner + '\n}' : ''; }
+                return '';
+            };
+            const css = [...sheet.cssRules].map(keep).filter(Boolean).join('\n')
+                .replace(/url\((["']?)([^"')]+)\1\)/g, (match, quote, url) => (/^(data:|https?:|\/)/i.test(url) ? match : 'url("' + new URL(url, themeHref).href + '")'));   // bingkai ../img/*.png relatif terhadap berkas tema
+            if (!css) return false;
+            let style = document.getElementById('lkuSkinCss'); if (!style) { style = document.createElement('style'); style.id = 'lkuSkinCss'; document.head.append(style); }
+            style.textContent = css; return true;
+        } catch (e) { return false; }
+    }
+    function readTourHotspots() {
+        const keep = new Map(tourHs.map((h) => [h.id, h])); tourHs = [];
+        const pano = panoXml && drone.node ? panoXml.querySelector('panorama[id="' + CSS.escape(drone.node) + '"]') : null; if (!pano) return;
+        const byRef = {}, air = new Set([drone.node]);
+        panoXml.querySelectorAll('panorama').forEach((p) => { const ud = p.querySelector(':scope > userdata'), custom = (ud?.getAttribute('customnodeid') || '').trim(); byRef[p.id] = p; if (custom) byRef[custom] = p; if (/^\s*(drone|udara)\b/i.test(ud?.getAttribute('title') || '')) air.add(p.id); });
+        const target = (h) => { const m = /^\{(.+)\}$/.exec((h.getAttribute('url') || '').trim()); return m && byRef[m[1]] ? byRef[m[1]] : null; };
+        panoXml.querySelectorAll('hotspot[skinid="drone_icon_project"]').forEach((h) => { const t = target(h); if (t) air.add(t.id); });
+        const thumbOf = (p) => { const tpl = p?.querySelector(':scope > input')?.getAttribute('leveltileurl'); return tpl && baseUrl ? new URL(tpl.replace('%c', '0').replace('%l', '0').replace('%x', '0').replace('%y', '0'), baseUrl).href : ''; };   // tile tingkat 0 sisi depan = foto mini (sama dengan index.php)
+        pano.querySelectorAll(':scope > hotspots > hotspot').forEach((h) => {
+            const id = h.getAttribute('id') || '', t = target(h); if (!id || !t) return;   // hanya hotspot pindah panorama (punya tujuan {node})
+            const skin = h.getAttribute('skinid') || '', pan = Number(h.getAttribute('pan')) || 0, tilt = Number(h.getAttribute('tilt')) || 0, prev = keep.get(id);
+            tourHs.push({ id, skin, kind: air.has(t.id) ? 'air' : 'dg', label: (h.getAttribute('title') || '').trim() || (t.querySelector(':scope > userdata')?.getAttribute('title') || t.id), toName: t.querySelector(':scope > userdata')?.getAttribute('title') || t.id,
+                thumb: thumbOf(t), d3: h.getAttribute('use3D') === '1' ? Number(h.getAttribute('distance3D')) || 0 : 0, pan0: pan, tilt0: tilt, pan: prev && moved(prev) ? prev.pan : pan, tilt: prev && moved(prev) ? prev.tilt : tilt });
+        });
+    }
+    function moved(h) { return Math.abs(normPan(h.pan - h.pan0)) > 0.005 || Math.abs(h.tilt - h.tilt0) > 0.005; }   // deklarasi fungsi (ter-hoist): setDirty bisa dipanggil sebelum blok ini dievaluasi
+    function tourDirty() { return tourHs.some(moved); }
+    const TOUR_KIND = { air: 'Drone', dg: 'Drone ke darat' };
+    function buildTourMarker(h) {
+        const wrap = el('div', 'lku-tour-root' + (h.id === selTour ? ' is-selected' : '') + (moved(h) ? ' is-moved' : '')); wrap.dataset.hid = h.id;
+        if (skinOk && /^(drone_icon_project|hotspot_darat_project)$/.test(h.skin)) {
+            const b = el('div', 'bdg-hs in-air ' + (h.kind === 'air' ? 't-air' : 't-dg'));
+            b.innerHTML = '<span class="bl"></span><span class="bn"></span><span class="bc"><i class="bi"></i><i class="bk"></i><i class="bt"></i><i class="tt"></i></span><span class="bq"></span><i class="bp"></i>';   // kerangka sama dengan shell.html › tagHS
+            b.style.setProperty('--drone', 'url("' + new URL('../img/drone.png', themeHref).href + '")');
+            $('.bl', b).textContent = h.label; if (h.thumb) $('.bi', b).style.backgroundImage = 'url("' + h.thumb + '")';
+            wrap.append(b);
+        } else wrap.append(el('span', 'lku-tour-pill', h.label));   // project tanpa skin Badung: label sederhana
+        wrap.title = TOUR_KIND[h.kind] + ' · ' + h.label + ' → ' + h.toName;
+        wrap.addEventListener('pointerdown', (event) => beginTourDrag(event, h));
+        return wrap;
+    }
+    /* objek hotspot internal pemutar (nama properti diperkecil): dicari dari bentuknya. addHotspot() tidak menyetel 3D, jadi disetel di sini seperti skin.js (ggUse3d = use3D) */
+    function use3d(hid, dist) {
+        try {
+            for (const key of Object.keys(player)) { const list = player[key]; if (!Array.isArray(list) || !list.length) continue; const h = list.find((x) => x && x.id === hid && x.type === 'point' && x.j && x.j.__div); if (h) { h.j.ggUse3d = true; h.j.gg3dDistance = dist; return true; } }
+        } catch (e) { /* tetap tampil datar */ }
+        return false;
+    }
+    function chooseTour(id) {
+        selTour = id;
+        $$('.lku-tour-root').forEach((node) => node.classList.toggle('is-selected', node.dataset.hid === id));
+        $$('.lku-tour-item', tourList).forEach((node) => node.classList.toggle('is-selected', node.dataset.hid === id));
+    }
+    function renderTourList() {
+        tourBox.hidden = !tourHs.length; if (!tourHs.length) return;
+        $('#lkuTourCount').textContent = String(tourHs.length) + (tourDirty() ? ' · ' + tourHs.filter(moved).length + ' digeser' : '');
+        tourList.replaceChildren(...tourHs.map((h) => {
+            const item = el('div', 'lku-tour-item' + (h.id === selTour ? ' is-selected' : '') + (moved(h) ? ' is-moved' : '')); item.dataset.hid = h.id;
+            item.append(el('span', 'lku-tour-kind k-' + h.kind, TOUR_KIND[h.kind]), el('b', null, h.label), el('span', 'lku-pos', 'Pan ' + normPan(h.pan).toFixed(1) + '° · Tilt ' + h.tilt.toFixed(1) + '°'));
+            if (moved(h)) { const reset = el('button', 'lku-text', 'Kembalikan'); reset.type = 'button'; reset.dataset.tourReset = h.id; reset.title = 'Kembalikan ke posisi di pano.xml'; item.append(reset); }
+            return item;
+        }));
+    }
+    tourList.addEventListener('click', (event) => {
+        const reset = event.target.closest('[data-tour-reset]'), item = event.target.closest('.lku-tour-item'); if (!item) return;
+        const h = tourHs.find((x) => x.id === item.dataset.hid); if (!h) return;
+        if (reset) { h.pan = h.pan0; h.tilt = h.tilt0; if (player && ready) player.updateHotspot('lkt_' + h.id, h.pan, h.tilt); setDirty(); renderTourList(); renderMarkers(); return; }
+        chooseTour(h.id);
+        if (player && ready && showTour) { try { player.moveTo ? player.moveTo(h.pan, h.tilt, player.getFov(), 1.2) : (player.setPan(h.pan), player.setTilt(h.tilt)); } catch (e) { /* abaikan */ } }   // arahkan kamera ke hotspot itu
+    });
+    $('#lkuTourShow').addEventListener('change', (event) => { showTour = event.target.checked; renderMarkers(); });
+    function beginTourDrag(event, h) {
+        if (event.button !== 0 || !ready || dragging) return;
+        event.preventDefault(); event.stopPropagation(); chooseTour(h.id);
+        const rect = host.getBoundingClientRect(), first = player.getPositionAngles(event.clientX - rect.left, event.clientY - rect.top);
+        const startPan = h.pan, tiltOffset = h.tilt - Number(first.tilt); let didMove = false;
+        dragging = true; player.stopAutorotate?.(); player.setLocked(true);
+        const move = (ev) => {
+            ev.preventDefault(); didMove = true;
+            const area = host.getBoundingClientRect(), angle = player.getPositionAngles(ev.clientX - area.left, ev.clientY - area.top);
+            h.pan = normPan(startPan - normPan(Number(angle.pan) - Number(first.pan)));   // konvensi pan sama dengan penanda lokasi (pan pemutar terbalik)
+            h.tilt = Math.round(Math.max(-90, Math.min(90, Number(angle.tilt) + tiltOffset)) * 100) / 100;
+            player.updateHotspot('lkt_' + h.id, h.pan, h.tilt);
+            hint.textContent = h.label + ' (hotspot tur) · Pan ' + h.pan.toFixed(1) + '° · Tilt ' + h.tilt.toFixed(1) + '°';
+        };
+        const end = () => {
+            window.removeEventListener('pointermove', move); window.removeEventListener('pointerup', end); window.removeEventListener('pointercancel', end);
+            dragging = false; player.setLocked(false); setDirty(); renderTourList();
+            $$('.lku-tour-root').forEach((node) => { const x = tourHs.find((t) => t.id === node.dataset.hid); if (x) node.classList.toggle('is-moved', moved(x)); });
+            if (didMove) hint.textContent = 'Posisi hotspot tur "' + h.label + '" diperbarui. Tekan Simpan untuk menuliskannya ke pano.xml.';
+        };
+        window.addEventListener('pointermove', move, { passive: false }); window.addEventListener('pointerup', end); window.addEventListener('pointercancel', end);
     }
     function beginDrag(event, i) {
         if (event.button !== 0 || !ready || dragging) return;
@@ -205,6 +316,7 @@
             panoXml = new DOMParser().parseFromString(await response.text(), 'application/xml'); if (panoXml.querySelector('parsererror')) throw new Error('pano.xml tidak valid.');
             readTranslations(); renderLinks();
             if (!panoXml.querySelector('panorama[id="' + drone.node + '"]')) throw new Error('Node drone ' + drone.node + ' tidak ada di pano.xml.');
+            readTourHotspots(); skinOk = await loadSkinCss(); renderTourList();   // hotspot tur ikut tampil (gaya skin asli bila project memakai badung-ui)
             const config = panoXml.cloneNode(true); config.documentElement.setAttribute('start', drone.node);
             config.querySelectorAll('hotspots,media,animation,autorotate').forEach((node) => node.remove());
             config.querySelectorAll('input[leveltileurl],input[previewurl]').forEach((input) => ['leveltileurl', 'previewurl'].forEach((attribute) => { const value = input.getAttribute(attribute); if (value) input.setAttribute(attribute, new URL(value.replace(/^\.\//, ''), baseUrl).href); }));
@@ -212,6 +324,7 @@
             player = new window.pano2vrPlayer('lkuPano'); player.readConfigString(new XMLSerializer().serializeToString(config));
             window.setTimeout(() => {
                 try { player.setPan(Number(drone.pan) || 0); player.setTilt(Number(drone.tilt) || 0); if (Number(drone.fov) > 0) player.setFov(Number(drone.fov)); } catch (e) { /* tampilan awal bawaan */ }
+                try { locD = Number(player.getCurrentPerspective?.()) || 0; } catch (e) { locD = 0; }   // diukur di pandangan awal drone, sebelum digeser/di-zoom
                 ready = true; loading.hidden = true; renderMarkers();
             }, 450);
         } catch (error) { showEmpty('Panorama drone tidak dapat ditampilkan: ' + error.message); }
@@ -289,17 +402,29 @@
     /* ---------- simpan ---------- */
     async function save() {
         if (!dirty) return;
-        const blank = Object.entries(db.locations).find(([, l]) => !String(l.name || '').trim());
+        const dbChanged = JSON.stringify(db) !== saved, moves = tourHs.filter(moved);
+        const blank = dbChanged && Object.entries(db.locations).find(([, l]) => !String(l.name || '').trim());
         if (blank) { $('#lkuTabUrl').click(); const row = $('.lku-row[data-id="' + blank[0] + '"]'); row?.classList.add('is-flash'); row?.scrollIntoView({ block: 'center' }); $('input', row)?.focus(); toast('Judul lokasi tidak boleh kosong. Isi judulnya atau hapus barisnya.', 'error'); return; }
         saveButton.disabled = true; saveButton.classList.add('is-saving'); saveLabel.textContent = 'Menyimpan…';
+        const notes = [];
         try {
-            const response = await fetch('lokasi-url-save.php', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ csrf: S0.csrf, data: { base: db.base, locations: db.locations, links: db.links } }) });
-            const result = await response.json().catch(() => ({ success: false, message: 'Respons server tidak valid.' }));
-            if (!response.ok || !result.success) throw new Error(result.message || 'Gagal menyimpan.');
-            db.locations = asMap(result.data.locations); db.links = asMap(result.data.links); db.base = String(result.data.base || ''); saved = JSON.stringify(db); fresh.clear();
-            if (baseUrl) { try { const r = await fetch(new URL('pano.xml?v=' + Date.now(), baseUrl), { cache: 'no-store' }); panoXml = new DOMParser().parseFromString(await r.text(), 'application/xml'); readTranslations(); } catch (e) { /* chip terjemahan tetap versi lama */ } }
-            setDirty(); renderLinks(); renderRows(); renderMarkers(); toast(result.message); rescanBadge();
-        } catch (error) { setDirty(); toast('Gagal menyimpan: ' + error.message, 'error'); }
+            if (dbChanged) {
+                const response = await fetch('lokasi-url-save.php', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ csrf: S0.csrf, data: { base: db.base, locations: db.locations, links: db.links } }) });
+                const result = await response.json().catch(() => ({ success: false, message: 'Respons server tidak valid.' }));
+                if (!response.ok || !result.success) throw new Error(result.message || 'Gagal menyimpan.');
+                db.locations = asMap(result.data.locations); db.links = asMap(result.data.links); db.base = String(result.data.base || ''); saved = JSON.stringify(db); fresh.clear();
+                notes.push(result.message);
+            }
+            if (moves.length) {   // posisi hotspot tur -> pano.xml (endpoint editor hotspot Audit: validasi, cadangan, memori pano.xml untuk export ulang)
+                const response = await fetch('hotspot-editor-save.php', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ csrf: S0.csrf, id_lokasi: selected, nodeId: drone.node, update: moves.map((h) => ({ id: h.id, pan: Math.round(h.pan * 1000) / 1000, tilt: Math.round(h.tilt * 1000) / 1000 })) }) });
+                const result = await response.json().catch(() => ({ success: false, message: 'Respons server tidak valid.' }));
+                if (!response.ok || !result.success) throw new Error('hotspot tur: ' + (result.message || 'gagal menyimpan.'));
+                moves.forEach((h) => { h.pan0 = h.pan; h.tilt0 = h.tilt; });
+                notes.push(result.message);
+            }
+            if (baseUrl) { try { const r = await fetch(new URL('pano.xml?v=' + Date.now(), baseUrl), { cache: 'no-store' }); panoXml = new DOMParser().parseFromString(await r.text(), 'application/xml'); readTranslations(); readTourHotspots(); } catch (e) { /* chip terjemahan tetap versi lama */ } }
+            setDirty(); renderLinks(); renderRows(); renderMarkers(); renderTourList(); toast(notes.join(' ')); rescanBadge();
+        } catch (error) { setDirty(); renderTourList(); toast('Gagal menyimpan: ' + error.message, 'error'); }
     }
     saveButton.addEventListener('click', save);
     document.addEventListener('keydown', (event) => { if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === 's' && root.isConnected) { event.preventDefault(); save(); } });

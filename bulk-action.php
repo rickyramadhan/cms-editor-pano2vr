@@ -75,11 +75,23 @@ function translateText(string $text, string $target): string
     $status = (int) curl_getinfo($curl, CURLINFO_HTTP_CODE);
     $error = curl_error($curl);
     curl_close($curl);
-    if ($response === false || $status < 200 || $status >= 300) throw new RuntimeException('Layanan terjemahan gagal: ' . ($error ?: 'HTTP ' . $status));
-    $data = json_decode($response, true, 512, JSON_THROW_ON_ERROR);
-    $translated = implode('', array_map(static fn(array $part): string => (string) ($part[0] ?? ''), (array) ($data[0] ?? [])));
-    if ($translated === '') throw new RuntimeException('Hasil terjemahan kosong.');
-    return $translated;
+    $translated = '';
+    if (is_string($response) && $status >= 200 && $status < 300) {
+        $data = json_decode($response, true);
+        $translated = is_array($data) ? implode('', array_map(static fn(array $part): string => (string) ($part[0] ?? ''), array_filter((array) ($data[0] ?? []), 'is_array'))) : '';
+        if ($translated !== '') return $translated;
+    }
+    // Google gratis kadang menolak sementara (HTTP 429, IP dibatasi): coba MyMemory, sama dengan translatePanoTextRaw di language-manager.php.
+    $googleWhy = $error ?: ($translated === '' && $status >= 200 && $status < 300 ? 'hasil kosong' : 'HTTP ' . $status);
+    $curl = curl_init('https://api.mymemory.translated.net/get?q=' . rawurlencode($text) . '&langpair=id|' . rawurlencode($target));
+    curl_setopt_array($curl, [CURLOPT_RETURNTRANSFER => true, CURLOPT_TIMEOUT => 45, CURLOPT_USERAGENT => 'JakartaTourCMS/1.0']);
+    $response = curl_exec($curl);
+    $status = (int) curl_getinfo($curl, CURLINFO_HTTP_CODE);
+    curl_close($curl);
+    $data = is_string($response) ? json_decode($response, true) : null;
+    $translated = trim(html_entity_decode((string) ($data['responseData']['translatedText'] ?? ''), ENT_QUOTES | ENT_HTML5, 'UTF-8'));
+    if ($status >= 200 && $status < 300 && (int) ($data['responseStatus'] ?? 0) === 200 && $translated !== '' && !preg_match('/MYMEMORY WARNING|QUERY LENGTH LIMIT/i', $translated)) return $translated;
+    throw new RuntimeException('Layanan terjemahan gagal: Google ' . $googleWhy . ', MyMemory ' . ((string) ($data['responseDetails'] ?? '') ?: 'HTTP ' . $status));
 }
 
 /** Terjemahkan, tetapi link di dalam teks dijaga persis sama (diganti token sebelum dikirim, dikembalikan sesudahnya). */

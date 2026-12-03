@@ -62,6 +62,42 @@ function heTemplate(DOMXPath $xpath, DOMElement $pano, string $skin, string $fro
     return null;
 }
 
+/**
+ * Format hotspot proyek (skin Badung): menuju panorama drone = skin drone_icon_project, menuju panorama darat = hotspot_darat_project
+ * (dari panorama drone pun tetap skin darat; tur menggambarnya sebagai "drone ke darat"). Skin tur mengenali panorama drone dari tujuan
+ * hotspot drone_icon_project, jadi skin drone yang menuju panorama darat membuat panorama darat itu ikut dianggap drone (gaya semua
+ * hotspotnya salah), dan skin darat yang menuju panorama drone tampil sebagai hotspot darat. Dua kesalahan itu ditolak di sini.
+ * Mengembalikan ['air' => [url-id => true], 'ground' => [url-id => true]]; kunci = isi {…} di url (node ID atau Custom Node ID).
+ */
+function heSceneKinds(DOMXPath $xpath): array
+{
+    $air = []; $ids = [];
+    foreach ($xpath->query('//panorama') ?: [] as $pano) {
+        if (!$pano instanceof DOMElement) continue;
+        $user = $xpath->query('./userdata', $pano)?->item(0);
+        $keys = array_filter([$pano->getAttribute('id'), $user instanceof DOMElement ? trim($user->getAttribute('customnodeid')) : '']);
+        foreach ($keys as $key) $ids[$key] = $keys;
+        if ($user instanceof DOMElement && preg_match('/^\s*(drone|udara)\b/iu', $user->getAttribute('title'))) foreach ($keys as $key) $air[$key] = true;
+    }
+    $target = static fn(DOMElement $h): string => preg_match('/^\{([^}]+)\}$/', trim($h->getAttribute('url')), $m) ? $m[1] : '';
+    foreach ($xpath->query('//hotspot[@skinid="drone_icon_project"]') ?: [] as $h) if ($h instanceof DOMElement && ($t = $target($h)) !== '') foreach ($ids[$t] ?? [$t] as $key) $air[$key] = true;
+    $ground = [];   // pasti darat = dituju hotspot darat dari panorama yang BUKAN drone
+    foreach ($xpath->query('//panorama[not(@id="")]/hotspots/hotspot[@skinid="hotspot_darat_project"]') ?: [] as $h) {
+        if (!$h instanceof DOMElement || ($t = $target($h)) === '' || isset($air[$t])) continue;
+        $src = $h->parentNode?->parentNode; if ($src instanceof DOMElement && isset($air[$src->getAttribute('id')])) continue;
+        foreach ($ids[$t] ?? [$t] as $key) $ground[$key] = true;
+    }
+    return ['air' => $air, 'ground' => $ground];
+}
+
+function heCheckFormat(array $kinds, string $skin, string $url, string $label): void
+{
+    if (!preg_match('/^\{([^}]+)\}$/', $url, $m)) return;
+    $t = $m[1];
+    if ($skin === 'hotspot_darat_project' && isset($kinds['air'][$t])) throw new RuntimeException($label . ': panorama tujuan ' . $t . ' adalah panorama drone, jadi jenisnya harus "Drone" (skin drone_icon_project). Tidak ada yang diubah.');
+    if ($skin === 'drone_icon_project' && !isset($kinds['air'][$t]) && isset($kinds['ground'][$t])) throw new RuntimeException($label . ': panorama tujuan ' . $t . ' adalah panorama darat, jadi jenisnya harus "Hotspot darat" atau "Drone ke darat" (skin hotspot_darat_project). Tidak ada yang diubah.');
+}
+
 /** Terapkan operasi ke satu panorama. Mengembalikan ['updated' => n, 'deleted' => n, 'added' => [id baru...], 'changed' => bool]. */
 function heApply(string $projectRoot, string $locationId, array $in): array
 {
@@ -86,13 +122,14 @@ function heApply(string $projectRoot, string $locationId, array $in): array
     // ---- validasi semua dulu (tidak ada yang ditulis sebelum semuanya lolos)
     $plan = ['update' => [], 'delete' => [], 'add' => []];
     $touched = [];
+    $kinds = heSceneKinds($xpath);   // format skin vs jenis panorama tujuan (heCheckFormat)
     foreach ($updates as $i => $u) {
         if (!is_array($u)) throw new RuntimeException('Perubahan hotspot #' . ($i + 1) . ' tidak valid.');
         $id = heId($u['id'] ?? '', 'ID hotspot');
         if ($find($id) === null) throw new RuntimeException('Hotspot ' . $id . ' tidak ditemukan di ' . $nodeId . ' (mungkin tur sudah di-export ulang). Tidak ada yang diubah.');
         $fields = [];
         if (array_key_exists('title', $u)) $fields['title'] = heTitle($u['title']);
-        if (array_key_exists('url', $u)) $fields['url'] = heUrl($u['url']);
+        if (array_key_exists('url', $u)) { $fields['url'] = heUrl($u['url']); heCheckFormat($kinds, $find($id)->getAttribute('skinid'), $fields['url'], 'Hotspot ' . $id); }
         if (array_key_exists('pan', $u)) $fields['pan'] = heAngle($u['pan'], 'Pan hotspot ' . $id, 3600);
         if (array_key_exists('tilt', $u)) $fields['tilt'] = heAngle($u['tilt'], 'Tilt hotspot ' . $id, 90);
         if ($fields !== []) { $plan['update'][$id] = $fields; $touched[$id] = true; }
@@ -108,8 +145,10 @@ function heApply(string $projectRoot, string $locationId, array $in): array
         $skin = trim((string) ($a['skinid'] ?? ''));
         if (!preg_match('/^[A-Za-z0-9_-]{1,80}$/D', $skin)) throw new RuntimeException('Jenis hotspot baru #' . ($i + 1) . ' tidak valid.');
         $row = ['skin' => $skin, 'title' => heTitle($a['title'] ?? ''), 'url' => heUrl($a['url'] ?? ''), 'pan' => heAngle($a['pan'] ?? null, 'Pan hotspot baru', 3600), 'tilt' => heAngle($a['tilt'] ?? null, 'Tilt hotspot baru', 90),
-            'fromNode' => preg_match('/^[A-Za-z][A-Za-z0-9_-]{0,63}$/D', (string) ($a['copyFromNode'] ?? '')) ? (string) $a['copyFromNode'] : '', 'fromId' => preg_match('/^[A-Za-z][A-Za-z0-9_-]{0,63}$/D', (string) ($a['copyFromId'] ?? '')) ? (string) $a['copyFromId'] : ''];
+            'fromNode' => preg_match('/^[A-Za-z][A-Za-z0-9_-]{0,63}$/D', (string) ($a['copyFromNode'] ?? '')) ? (string) $a['copyFromNode'] : '', 'fromId' => preg_match('/^[A-Za-z][A-Za-z0-9_-]{0,63}$/D', (string) ($a['copyFromId'] ?? '')) ? (string) $a['copyFromId'] : '',
+            'keepTarget' => !empty($a['keepTarget'])];   // hasil Salin-Tempel: arah tiba (target) hotspot asal ikut, bila tujuannya sama
         if ($row['title'] === '') throw new RuntimeException('Hotspot baru #' . ($i + 1) . ' belum diberi judul.');
+        heCheckFormat($kinds, $skin, $row['url'], 'Hotspot baru "' . $row['title'] . '"');
         $row['template'] = heTemplate($xpath, $pano, $skin, $row['fromNode'], $row['fromId']);
         if (!$row['template'] instanceof DOMElement) throw new RuntimeException('Belum ada hotspot contoh berjenis "' . $skin . '" di tur ini, jadi hotspot baru tidak bisa dibuat dari editor. Buat satu lewat Pano2VR dulu.');
         $plan['add'][] = $row;
@@ -155,7 +194,13 @@ function heApply(string $projectRoot, string $locationId, array $in): array
         $new->setAttribute('url', $row['url']);
         $new->setAttribute('pan', hcFmt($row['pan']));
         $new->setAttribute('tilt', hcFmt($row['tilt']));
-        $new->removeAttribute('target');   // hotspot baru memakai arah bawaan panorama tujuan; bisa diatur lewat kartu Audit
+        // 3D distort selalu aktif untuk skin hotspot proyek (skin.js: ggUse3d = use3D), supaya hotspot menempel ke panorama seperti hotspot lain di tur
+        if (in_array($row['skin'], ['drone_icon_project', 'hotspot_darat_project'], true)) {
+            $new->setAttribute('use3D', '1');
+            if ((float) $new->getAttribute('distance3D') <= 0) $new->setAttribute('distance3D', $row['skin'] === 'drone_icon_project' ? '571.503' : '475.718');
+        }
+        // hotspot baru memakai arah bawaan panorama tujuan (bisa diatur lewat kartu Audit); hasil Tempel dari hotspot yang tujuannya sama membawa arah tibanya
+        if (!($row['keepTarget'] && trim($row['template']->getAttribute('url')) === $row['url'])) $new->removeAttribute('target');
         $indent = ($last instanceof DOMElement && $last->previousSibling instanceof DOMText && trim($last->previousSibling->nodeValue ?? '') === '') ? $last->previousSibling->nodeValue : "\n      ";
         $anchor = $last instanceof DOMElement ? $last->nextSibling : null;
         $container->insertBefore($dom->createTextNode((string) $indent), $anchor);

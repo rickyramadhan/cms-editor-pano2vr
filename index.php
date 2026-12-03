@@ -1262,13 +1262,24 @@ if ($auditResult !== null && $selectedPanoramas !== []) {
         if ($hlSkin === '' || str_contains($hlKey, '360_video_experience') || str_starts_with($hlKey, 'box_ui_location')) continue;   // hanya hotspot ke-panorama
         if (!isset($hlSkins[$hlSkin]) || ($hlSkins[$hlSkin]['hasUrl'] === false && trim((string) $hlHotspot['url']) !== '')) $hlSkins[$hlSkin] = ['skin' => $hlSkin, 'node' => (string) $hlHotspot['nodeId'], 'id' => (string) $hlHotspot['id'], 'hasUrl' => trim((string) $hlHotspot['url']) !== ''];
     }
+    /* panorama udara (drone), dengan aturan yang sama seperti skin tur (shell.html › isAirScene): tujuan hotspot ber-skin drone_icon_project,
+       judul berawalan Drone/Udara, atau node drone yang dipilih di tab Data. Menentukan jenis hotspot: menuju drone = "Drone" (foto bulat),
+       dari drone ke darat = "Drone ke darat" (kartu + panah turun), selainnya "Hotspot darat". */
+    $hlAir = [];
+    foreach ($auditResult['hotspots'] as $hlHotspot) {
+        if (strtolower(trim((string) ($hlHotspot['skinId'] ?? ''))) !== 'drone_icon_project') continue;
+        if (preg_match('/^\{([^}]+)\}$/', trim((string) $hlHotspot['url']), $hlMatch)) $hlAir[$hlMatch[1]] = true;
+    }
+    $hlDroneRef = trim((string) (is_array($database[$auditId] ?? null) ? ($database[$auditId]['drone'] ?? '') : ''));
+    $hlIsAir = static fn(array $p): bool => isset($hlAir[$p['nodeId']]) || isset($hlAir[$p['value']]) || preg_match('/^\s*(drone|udara)\b/iu', (string) $p['title']) === 1
+        || ($hlDroneRef !== '' && ($hlDroneRef === $p['nodeId'] || $hlDroneRef === $p['value']));
     $hotspotLiveState = [
         'location' => $auditId,
         'tourBase' => projectUrl(trim((string) $detectedTours[$auditId]['path'], '/') . '/'),
         'csrf' => (string) ($_SESSION['cms_csrf'] ?? ''),
         'engineVer' => (string) @filemtime(__DIR__ . '/assets/js/hotspot-calibration-engine.js'),
         'agentVer' => (string) @filemtime(__DIR__ . '/assets/js/hotspot-live-agent.js'),
-        'panoramas' => array_map(static fn(array $p): array => ['nodeId' => $p['nodeId'], 'value' => $p['value'], 'name' => $p['title'] !== '' ? $p['title'] : 'Panorama ' . $p['nodeId'], 'thumb' => $p['thumbnail']], $selectedPanoramas),
+        'panoramas' => array_map(static fn(array $p): array => ['nodeId' => $p['nodeId'], 'value' => $p['value'], 'name' => $p['title'] !== '' ? $p['title'] : 'Panorama ' . $p['nodeId'], 'thumb' => $p['thumbnail'], 'air' => $hlIsAir($p)], $selectedPanoramas),
         'skins' => array_values(array_map(static fn(array $s): array => ['skin' => $s['skin'], 'node' => $s['node'], 'id' => $s['id']], $hlSkins)),
     ];
 }
@@ -1276,6 +1287,17 @@ $voiceAudioAvailability = [];
 foreach ($languageRegistry as $code => $language) {
     $fileCode = $language['audio'];
     $voiceAudioAvailability[$code] = is_file($assetsBaseRoot . '/audio/' . $selectedId . '/' . $fileCode . '.mp3');
+}
+// Voice Over: sumber tiap audio (vo-info.json, engine rtx/elevenlabs) + apakah tombol RTX (OmniVoice di GPU server) bisa dipakai
+require_once __DIR__ . '/includes/voice-rtx.php';
+$voiceAudioMeta = [];
+$voiceRtxState = ['available' => false, 'reason' => '', 'canInstall' => false];
+if ($activeTab === 'voice') {
+    try {
+        $voiceAudioMeta = vrReadMeta($assetsBaseRoot, (string) $selectedId);
+        [$voiceRtxOk, $voiceRtxWhy] = vrAvailability();
+        $voiceRtxState = ['available' => $voiceRtxOk, 'reason' => $voiceRtxWhy, 'canInstall' => !$voiceRtxOk && vrCanLaunchSetup()];
+    } catch (Throwable $e) { $voiceRtxState['reason'] = $e->getMessage(); }
 }
 $skinStatuses = [];
 $video360Items = [];
@@ -1394,9 +1416,64 @@ if (in_array($activeTab, ['dashboard', 'inventaris'], true)) {
           'node' => (string) $panoNode->getAttribute('id'),
           'video' => (string) preg_replace('/^videos\//i', '', $sourceUrl),
           'exists' => is_file($tourDir . '/' . str_replace('/', DIRECTORY_SEPARATOR, $sourceUrl)),
+          'source' => 'pano',
         ];
       }
     }
+  }
+  // Video 360 juga = hotspot Video 360 yang dipasang lewat tab Video 360 (assets/360/hotspots.json, di luar pano.xml).
+  // Dibaca ulang tiap halaman dimuat, jadi angkanya langsung ikut setelah hotspot disimpan.
+  require_once __DIR__ . '/includes/video360-hotspots.php';
+  $inventoryHs = v360HsRead(v360HsFile($assetsBaseRoot));
+  $inventoryNo = [];
+  foreach ($inventoryVideos as $row) $inventoryNo[$row['tour']] = max($inventoryNo[$row['tour']] ?? 0, (int) $row['no']);
+  foreach ($inventoryHs['spots'] as $tourId => $spots) {
+    $tourId = (string) $tourId;
+    if (!isset($detectedTours[$tourId]) || !is_array($spots)) continue;
+    foreach ($spots as $spot) {
+      $videoId = (string) ($spot['video'] ?? '');
+      if (!is_array($spot) || $videoId === '') continue;
+      $title = $inventoryHs['videos'][$videoId]['title'] ?? [];
+      $inventoryVideos[] = [
+        'tour' => $tourId,
+        'tour_name' => humanizeLocationId($tourId),
+        'no' => $inventoryNo[$tourId] = ($inventoryNo[$tourId] ?? 0) + 1,
+        'node' => (string) ($spot['node'] ?? ''),
+        'video' => $videoId,
+        'title' => is_array($title) ? trim((string) ($title['id'] ?? $title['en'] ?? '')) : '',
+        'exists' => is_file(v360VideosRoot($assetsBaseRoot) . '/' . $videoId . '/master.m3u8'),
+        'source' => 'hotspot',
+      ];
+    }
+  }
+  usort($inventoryVideos, static fn(array $a, array $b): int => strnatcasecmp($a['tour'], $b['tour']) ?: $a['no'] <=> $b['no']);
+  // Tab Inventaris › Video 360: dikelompokkan per lokasi, dengan nama lokasi, nama panorama, thumbnail, dan durasi.
+  if ($activeTab === 'inventaris' && $inventoryVideos !== []) {
+    $invKit = null;   // nama scene Smart Kit (content.json › SCENE_NAMES) untuk panorama berjudul kosong / "default1", sama dengan tab Video 360
+    try { if (!defined('SMART_HUB_INCLUDE_ONLY')) define('SMART_HUB_INCLUDE_ONLY', true); require_once __DIR__ . '/smart-hub.php'; $invKit = shSettings($activeProject); } catch (Throwable) { $invKit = null; }
+    $invClips = v360Videos($assetsBaseRoot);
+    $invPanos = [];
+    foreach (array_unique(array_column($inventoryVideos, 'tour')) as $tourId) {
+      $names = [];
+      $contentFile = $invKit ? $invKit['path'] . '/packs/' . $invKit['wilayah'] . '/' . $tourId . '/content.json' : '';
+      if ($contentFile !== '' && is_file($contentFile)) {
+        $contentJson = json_decode((string) file_get_contents($contentFile), true);
+        foreach ((array) (is_array($contentJson) ? ($contentJson['SCENE_NAMES'] ?? []) : []) as $key => $name) if (is_string($name) && trim($name) !== '') $names[(string) $key] = trim($name);
+      }
+      foreach (readPanoramaNodes($projectRoot, $detectedTours[$tourId]) as $pano) {
+        $title = trim((string) $pano['title']);
+        $invPanos[$tourId][$pano['nodeId']] = ['name' => ($title !== '' && !preg_match('/^default\d*$/i', $title)) ? $title : (string) ($names[$pano['nodeId']] ?? ''), 'thumb' => (string) $pano['thumbnail']];
+      }
+    }
+    foreach ($inventoryVideos as &$row) {
+      $pano = $invPanos[$row['tour']][$row['node']] ?? ['name' => '', 'thumb' => ''];
+      $clip = $row['source'] === 'hotspot' ? ($invClips[$row['video']] ?? null) : null;
+      $row['tour_name'] = trim((string) ($database[$row['tour']]['bahasa']['id']['lokasi'] ?? '')) ?: $row['tour_name'];
+      $row['pano_name'] = $pano['name'];
+      $row['duration'] = (int) ($clip['duration'] ?? 0);
+      $row['thumb'] = ($clip['thumb'] ?? '') !== '' ? projectUrl(basename($assetsBaseRoot) . '/360/videos/' . rawurlencode($row['video']) . '/' . $clip['thumb'] . '?v=' . (int) ($clip['thumbTime'] ?? 0)) : $pano['thumb'];
+    }
+    unset($row);
   }
 }
 if ($activeTab === 'skin') {

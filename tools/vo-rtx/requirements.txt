@@ -1,0 +1,14 @@
+# Paket mesin Voice Over RTX. Versi dikunci sama dengan komputer yang sudah teruji (Desember 2026).
+# Dipasang oleh setup-rtx.ps1 dengan indeks tambahan PyTorch CUDA 12.8:
+#   uv pip install --extra-index-url https://download.pytorch.org/whl/cu128 --index-strategy unsafe-best-match -r requirements.txt
+torch==2.8.0+cu128
+torchaudio==2.8.0+cu128
+omnivoice==0.2.1
+transformers==5.23.0
+accelerate==1.15.0
+huggingface-hub==2.4.0
+numpy==2.4.6
+soundfile==0.14.0
+lameenc==1.9.0
+num2words==0.5.14
+zhconv==1.4.3
