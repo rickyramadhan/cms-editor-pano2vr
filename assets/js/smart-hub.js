@@ -67,6 +67,7 @@
 
   function render() {
     document.getElementById('smartHub').classList.toggle('is-content-editor', tab === 'konten');
+    document.getElementById('smartHub').classList.toggle('is-no-preview', tab === 'lokasi');   // tab Lokasi: tabel memakai lebar penuh, pratinjau hanya di tab uji aksi/menu/data
     document.querySelectorAll('[data-sh-tab]').forEach((b) => b.setAttribute('aria-selected', String(b.dataset.shTab === tab)));
     document.getElementById('shWilayah').textContent = 'wilayah: ' + (S.settings?.wilayah || '—');
     document.getElementById('shHubFile').textContent = S.hubExists ? '_hub.json tersimpan' : '_hub.json belum ada (memakai bawaan)';
@@ -89,10 +90,12 @@
 
   function viewLokasi() {
     const chosen = new Set();
-    const rows = S.locations.map((l) => {
-      const cb = h('input', { type: 'checkbox', 'aria-label': 'Pilih ' + l.name, onchange: (e) => { e.target.checked ? chosen.add(l.id) : chosen.delete(l.id); } });
+    const unbuilt = S.locations.filter((l) => !l.pack.exists).length;
+    const sorted = [...S.locations].sort((a, b) => (a.pack.exists - b.pack.exists) || a.name.localeCompare(b.name, 'id', { numeric: true }));   // yang belum dibentuk di paling atas
+    const rows = sorted.map((l) => {
+      const cb = h('input', { type: 'checkbox', 'aria-label': 'Pilih ' + l.name, onchange: (e) => { e.target.checked ? chosen.add(l.id) : chosen.delete(l.id); const c = document.getElementById('shChosen'); if (c) c.textContent = chosen.size ? chosen.size + ' lokasi dipilih' : 'Centang lokasi di tabel'; } });
       const c = l.pack.counts;
-      return h('tr', null,
+      return h('tr', { class: l.pack.exists ? '' : 'is-unbuilt' },
         h('td', null, cb),
         h('td', null, h('b', null, l.name), h('small', null, l.id + ' · ' + l.path)),
         h('td', null, l.pack.exists ? h('span', { class: 'sh-badge is-ok' }, l.pack.scenes + ' scene') : h('span', { class: 'sh-badge' }, 'belum dibangun')),
@@ -100,7 +103,7 @@
         h('td', null, l.pack.exists ? h('span', { class: 'sh-badge ' + (l.ready.score >= 80 ? 'is-ok' : 'is-muted'), title: l.ready.todo.length ? 'Masih perlu:\n- ' + l.ready.todo.join('\n- ') : 'Lengkap' }, l.ready.score + '%') : h('span', { class: 'sh-mini is-muted' }, '—')),
         h('td', null, inspectorBadge(l.id)),
         h('td', null, h('span', { class: 'sh-statusline' }, h('small', null, 'Runtime'), l.runtimeReady ? h('span', { class: 'sh-badge is-ok' }, 'Terpasang') : h('span', { class: 'sh-badge is-muted' }, 'Belum dipasang')), h('span', { class: 'sh-statusline' }, h('small', null, 'HUD'), l.applied ? h('span', { class: 'sh-badge is-ok', title: l.appliedSrc }, 'Smart Kit') : h('span', { class: 'sh-badge is-muted' }, 'Skin bawaan'))),
-        h('td', { class: 'sh-actions sh-rowactions' }, h('button', { type: 'button', class: 'translate', disabled: !l.applied || null, title: l.applied ? 'Tampilkan di panel pratinjau' : 'Terapkan Smart Kit terlebih dahulu untuk mengaktifkan pratinjau', onclick: () => setPreview(l.id) }, ico('panel-right-open'), 'Pratinjau'), l.url ? h('a', { class: 'translate sh-iconbtn', href: l.url, target: '_blank', rel: 'noopener', title: 'Buka tur di tab baru', 'aria-label': 'Buka ' + l.name + ' di tab baru' }, ico('external-link')) : null));
+        h('td', { class: 'sh-actions sh-rowactions' }, l.url ? h('a', { class: 'translate', href: l.url, target: '_blank', rel: 'noopener', title: 'Buka tur di tab baru', 'aria-label': 'Buka ' + l.name + ' di tab baru' }, ico('external-link'), 'Buka tur') : null));
     });
     const run = async (op, label) => {
       if (job?.running) return toast(job.cfg.title + ' masih berjalan. Tunggu sampai selesai.', true);
@@ -109,17 +112,22 @@
       runJob(op, [...chosen]);   // semua tombol di bawah tabel memakai panel progres yang sama
     };
     main.append(h('div', { class: 'card sh-card' },
-      h('div', { class: 'sh-card__h' }, h('div', null, h('h3', null, 'Lokasi di project ini'), h('p', null, `${S.locations.length} tur terdeteksi di ${S.project.path}. Paket konten dibuat dari pano.xml (tur tidak diubah); "Terapkan" memasang HUD Smart Kit ke index.html.`)),
+      h('div', { class: 'sh-card__h' }, h('div', null, h('h3', null, 'Lokasi di project ini'), h('p', null, `${S.locations.length} tur terdeteksi di ${S.project.path}. Paket konten dibuat dari pano.xml (tur tidak diubah); "Terapkan" memasang HUD Smart Kit ke index.html.`), h('div', { class: 'sh-sumchips' }, h('span', { class: 'sh-badge ' + (unbuilt ? 'is-warn' : 'is-ok') }, unbuilt ? unbuilt + ' belum dibentuk (di atas)' : 'Semua paket sudah dibentuk'), h('span', { class: 'sh-badge is-muted' }, (S.locations.length - unbuilt) + ' sudah dibentuk'))),
         h('label', { class: 'sh-selall' }, h('input', { type: 'checkbox', onchange: (e) => { main.querySelectorAll('tbody input[type=checkbox]').forEach((x) => { x.checked = e.target.checked; x.dispatchEvent(new Event('change')); }); } }), 'Pilih semua')),
-      S.locations.length ? h('div', { class: 'sh-tablewrap' }, h('table', { class: 'sh-table' }, h('thead', null, h('tr', null, h('th', null, ''), h('th', null, 'Lokasi'), h('th', null, 'Paket'), h('th', null, 'Konten'), h('th', null, 'Kesiapan'), h('th', null, 'Inspector'), h('th', null, 'Tampilan'), h('th', null, ''))), h('tbody', null, rows)))
-        : h('div', { class: 'sh-empty' }, 'Belum ada folder tur (berisi pano.xml) di project ini.'),
       job ? jobPanel() : null,
       h('div', { class: 'sh-bar' },
-        h('button', { type: 'button', class: 'save', title: 'Terapkan template skin project (skin.js), bangun paket Smart Kit, terapkan, dan salin hasilnya ke smart-kit di folder proyek, sekaligus', onclick: () => run('update_skin_kit', 'Update Skin + Smart Kit (template skin, bangun paket, terapkan)') }, ico('refresh-cw'), 'Update Skin + Smart Kit (satu klik)'),
-        h('button', { type: 'button', class: 'save', onclick: () => run('activate', 'Aktifkan Smart Kit (bangun paket + terapkan)') }, ico('zap'), 'Aktifkan Smart Kit (satu klik)'),
-        h('button', { type: 'button', class: 'translate', onclick: () => run('build', 'Bangun paket') }, ico('package-cog'), 'Bangun / perbarui paket'),
-        h('button', { type: 'button', class: 'save', onclick: () => run('apply', 'Terapkan Smart Kit') }, ico('check'), 'Terapkan Smart Kit'),
-        h('button', { type: 'button', class: 'translate', onclick: () => run('unapply', 'Lepas Smart Kit') }, ico('undo-2'), 'Lepas Smart Kit')),
+        h('div', { class: 'sh-bargroup sh-barinfo' }, h('small', null, 'Terpilih'), h('b', { id: 'shChosen' }, 'Centang lokasi di tabel')),
+        h('div', { class: 'sh-bargroup' }, h('small', null, 'Sekali klik'),
+          h('div', null,
+            h('button', { type: 'button', class: 'save', title: 'Terapkan template skin project (skin.js), bangun paket Smart Kit, terapkan, dan salin hasilnya ke smart-kit di folder proyek, sekaligus', onclick: () => run('update_skin_kit', 'Update Skin + Smart Kit (template skin, bangun paket, terapkan)') }, ico('refresh-cw'), 'Update Skin + Smart Kit'),
+            h('button', { type: 'button', class: 'save', title: 'Bangun paket lalu terapkan HUD Smart Kit', onclick: () => run('activate', 'Aktifkan Smart Kit (bangun paket + terapkan)') }, ico('zap'), 'Aktifkan Smart Kit'))),
+        h('div', { class: 'sh-bargroup' }, h('small', null, 'Langkah terpisah'),
+          h('div', null,
+            h('button', { type: 'button', class: 'translate', onclick: () => run('build', 'Bangun paket') }, ico('package-cog'), 'Bangun / perbarui paket'),
+            h('button', { type: 'button', class: 'translate', onclick: () => run('apply', 'Terapkan Smart Kit') }, ico('check'), 'Terapkan'),
+            h('button', { type: 'button', class: 'translate sh-danger-soft', onclick: () => run('unapply', 'Lepas Smart Kit') }, ico('undo-2'), 'Lepas')))),
+      S.locations.length ? h('div', { class: 'sh-tablewrap' }, h('table', { class: 'sh-table' }, h('thead', null, h('tr', null, h('th', null, ''), h('th', null, 'Lokasi'), h('th', null, 'Paket'), h('th', null, 'Konten'), h('th', null, 'Kesiapan'), h('th', null, 'Inspector'), h('th', null, 'Tampilan'), h('th', null, ''))), h('tbody', null, rows)))
+        : h('div', { class: 'sh-empty' }, 'Belum ada folder tur (berisi pano.xml) di project ini.'),
       h('div', { class: 'sh-note' }, h('b', null, 'Alur per lokasi: '), '① Bangun paket (scenes, thumbnail, content.json, serta memasang custom.css + main-loader.js dengan preload teaser; skin.js tidak ditimpa) → ② isi konten di tab 2–3 → ③ atur aksi, menu & data di tab 4–6 → ④ Terapkan Smart Kit. Sebelum index.html diubah, backup otomatis dibuat di ', h('code', null, '.skin-backups'), '. Konten lokasi tetap di ', h('code', null, `smart-kit/packs/${S.settings.wilayah}/<lokasi>/content.json`), '.')));
     const res = h('div', { id: 'shResults' }); main.append(res);
     if (job?.running) main.querySelectorAll('.sh-bar button').forEach((b) => (b.disabled = true));

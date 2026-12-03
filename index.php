@@ -380,7 +380,31 @@ function oiRestoreScanTour(string $root, array $tour, array $project, string $lo
  * Status kelengkapan per topik (sesuai tab lokasi) untuk indikator berwarna di daftar Lokasi dan di bar tab.
  * state: ok = lengkap, miss = ada yang belum, na = tidak berlaku. tip = teks tooltip.
  */
-function locationTopicStatus(?array $status): array
+function oiSafeFile(): string { return __DIR__ . '/data/oi-safe.json'; }
+
+/** Daftar lokasi project aktif yang Object Informasinya ditandai "aman" secara manual (toggle di tab Object Informasi). */
+function oiSafeIds(): array
+{
+    $all = is_file(oiSafeFile()) ? json_decode((string) file_get_contents(oiSafeFile()), true) : [];
+    $mine = is_array($all) ? ($all[(string) (activeProject()['id'] ?? '')] ?? []) : [];
+    return is_array($mine) ? $mine : [];
+}
+
+function oiSafeIs(string $locationId): bool { return isset(oiSafeIds()[$locationId]); }
+
+function oiSafeSet(string $locationId, bool $safe): void
+{
+    $file = oiSafeFile();
+    $all = is_file($file) ? json_decode((string) file_get_contents($file), true) : [];
+    if (!is_array($all)) $all = [];
+    $project = (string) (activeProject()['id'] ?? '');
+    if ($safe) $all[$project][$locationId] = date('c'); else unset($all[$project][$locationId]);
+    if (($all[$project] ?? []) === []) unset($all[$project]);
+    if (!is_dir(dirname($file))) mkdir(dirname($file), 0775, true);
+    file_put_contents($file, json_encode($all, JSON_PRETTY_PRINT | JSON_UNESCAPED_UNICODE), LOCK_EX);
+}
+
+function locationTopicStatus(?array $status, bool $oiSafe = false): array
 {
     if ($status === null) return [];
     $topics = [
@@ -393,6 +417,7 @@ function locationTopicStatus(?array $status): array
     ];
     $out = [];
     foreach ($topics as $key => [$label, $parts, $pattern]) {
+        if ($key === 'object' && $oiSafe) { $out[$key] = ['label' => $label, 'state' => 'ok', 'safe' => true, 'hint' => '', 'tip' => $label . ' — ditandai aman ✓ (manual)']; continue; }
         $scores = [];
         foreach ($parts as $part) { $value = $status['scores'][$part] ?? null; if ($value !== null) $scores[] = (int) $value; }
         if ($scores === [] && $key === 'drone' && ($status['drone']['state'] ?? '') === 'idle') {
@@ -418,6 +443,26 @@ function locationTopicStatus(?array $status): array
                 : $label . ' belum lengkap (' . $percent . '%): ' . ($messages !== [] ? implode('; ', $messages) : 'masih ada yang kosong')];
     }
     return $out;
+}
+
+/** Status kelengkapan terbaru satu lokasi + chip sidebar, dikirim ke browser agar indikator diperbarui tanpa memuat ulang halaman. */
+function locationFreshStatus(string $projectRoot, string $locationId, array $tour, array $location, array $oiRecords): array
+{
+    $fresh = analyzeTourCompletion($projectRoot, $locationId, $tour, $location, $oiRecords, false);
+    $topics = locationTopicStatus($fresh, oiSafeIs($locationId));
+    $short = ['data' => 'Data', 'voice' => 'Voice Over', 'video' => 'Video', 'audit' => 'Audit', 'object' => 'Object Info', 'drone' => 'Drone'];
+    $tabsFor = ['data' => 'lokasi', 'voice' => 'voice', 'video' => 'video', 'audit' => 'audit', 'object' => 'object', 'drone' => 'lokasi'];
+    $chips = [];
+    foreach ($topics as $key => $topic) {
+        if (!in_array($topic['state'], ['miss', 'idle'], true)) continue;
+        $chips[] = ['key' => $key, 'label' => $short[$key] ?? $topic['label'], 'state' => $topic['state'], 'level' => $topic['level'] ?? 'partial', 'tip' => $topic['tip'], 'href' => '?tab=' . $tabsFor[$key] . '&lokasi=' . $locationId];
+    }
+    return [
+        'score' => (int) $fresh['score'], 'complete' => $fresh['score'] === 100, 'hints' => array_values((array) ($fresh['hints'] ?? [])),
+        'issues' => implode("
+", array_merge($fresh['missing'], translationSuspects($location))),
+        'chips' => $chips, 'object' => $topics['object'] ?? null, 'oiSafe' => oiSafeIs($locationId),
+    ];
 }
 
 /**
@@ -886,24 +931,7 @@ try {
         $message = count($cleanRecords) . ' object berhasil disimpan.' . ($webElementCount !== null ? ' ' . $webElementCount . ' WebElement dan ' . count($hotspots ?? []) . ' hotspot diperbarui di pano.xml.' : '');
         // status kelengkapan terbaru lokasi ini (indikator di sidebar & tab ikut diperbarui tanpa memuat ulang halaman)
         $freshStatus = null;
-        try {
-            if (isset($detectedTours[$locationId])) {
-                $fresh = analyzeTourCompletion($projectRoot, $locationId, $detectedTours[$locationId], (array) ($database[$locationId] ?? []), $cleanRecords, false);
-                $topics = locationTopicStatus($fresh);
-                $short = ['data' => 'Data', 'voice' => 'Voice Over', 'video' => 'Video', 'audit' => 'Audit', 'object' => 'Object Info', 'drone' => 'Drone'];
-                $tabsFor = ['data' => 'lokasi', 'voice' => 'voice', 'video' => 'video', 'audit' => 'audit', 'object' => 'object', 'drone' => 'lokasi'];
-                $chips = [];
-                foreach ($topics as $key => $topic) {
-                    if (!in_array($topic['state'], ['miss', 'idle'], true)) continue;
-                    $chips[] = ['key' => $key, 'label' => $short[$key] ?? $topic['label'], 'state' => $topic['state'], 'level' => $topic['level'] ?? 'partial', 'tip' => $topic['tip'], 'href' => '?tab=' . $tabsFor[$key] . '&lokasi=' . $locationId];
-                }
-                $freshStatus = [
-                    'score' => (int) $fresh['score'], 'complete' => $fresh['score'] === 100, 'hints' => array_values((array) ($fresh['hints'] ?? [])),
-                    'issues' => implode("\n", array_merge($fresh['missing'], translationSuspects((array) ($database[$locationId] ?? [])))),
-                    'chips' => $chips, 'object' => $topics['object'] ?? null,
-                ];
-            }
-        } catch (Throwable) { /* indikator tetap diperbarui saat halaman dimuat ulang */ }
+        try { if (isset($detectedTours[$locationId])) $freshStatus = locationFreshStatus($projectRoot, $locationId, $detectedTours[$locationId], (array) ($database[$locationId] ?? []), $cleanRecords); } catch (Throwable) { /* indikator tetap diperbarui saat halaman dimuat ulang */ }
         echo json_encode(['success' => true, 'message' => $message, 'status' => $freshStatus], JSON_UNESCAPED_UNICODE | JSON_INVALID_UTF8_SUBSTITUTE); exit;
     }
 
@@ -917,6 +945,14 @@ try {
         if (in_array($action, ['remove_language', 'add_language', 'update_skin_template', 'select_skin_template', 'sync_skin', 'save_custom_css', 'delete', 'save_config'], true)) cmsRequireAdmin('Tindakan "' . $action . '"');
         $originalId = cleanKey((string) ($_POST['original_id'] ?? ''));
 
+        if ($action === 'oi_safe') {
+            $locationId = cleanKey((string) ($_POST['id_lokasi'] ?? ''));
+            if (!isset($detectedTours[$locationId])) throw new RuntimeException('Lokasi tidak ditemukan.');
+            oiSafeSet($locationId, ($_POST['safe'] ?? '') === '1');
+            $status = locationFreshStatus($projectRoot, $locationId, $detectedTours[$locationId], (array) ($database[$locationId] ?? []), (array) ($oiDatabase[$locationId] ?? []));
+            header('Content-Type: application/json; charset=utf-8');
+            echo json_encode(['success' => true, 'message' => $status['oiSafe'] ? 'Object Informasi ditandai aman.' : 'Tanda aman dicabut.', 'status' => $status], JSON_UNESCAPED_UNICODE | JSON_INVALID_UTF8_SUBSTITUTE); exit;
+        }
         if ($action === 'remove_language') {
             $code = strtolower(cleanKey((string) ($_POST['language_code'] ?? '')));
             if ($code === 'id') throw new RuntimeException('Bahasa Indonesia adalah bahasa sumber dan tidak dapat dihapus.');
@@ -1092,6 +1128,16 @@ try {
     $customCss = $customCss ?? '';
 }
 
+// Lingkup lokasi: project yang punya "new_locations" (projects.json) bisa menampilkan semua lokasi atau hanya lokasi baru.
+// Pilihan disimpan per project di sesi (?scope=baru|semua) dan menyaring daftar Lokasi, Dashboard, dan Inventaris.
+$newLocationIds = array_values(array_filter(array_map(static fn($v) => cleanKey((string) $v), (array) ($activeProject['new_locations'] ?? []))));
+$locationScope = 'semua';
+if ($newLocationIds !== []) {
+    if (isset($_GET['scope']) && in_array($_GET['scope'], ['baru', 'semua'], true)) $_SESSION['cms_loc_scope'][(string) ($activeProject['id'] ?? '')] = $_GET['scope'];
+    $locationScope = (string) ($_SESSION['cms_loc_scope'][(string) ($activeProject['id'] ?? '')] ?? 'semua');
+    $totalToursAll = count($detectedTours);
+    if ($locationScope === 'baru') $detectedTours = array_intersect_key($detectedTours, array_flip($newLocationIds));
+}
 $selectedId = cleanKey((string) ($_GET['lokasi'] ?? array_key_first($detectedTours) ?? array_key_first($database) ?? ''));
 $requestedTab = (string) ($_GET['tab'] ?? 'dashboard');
 $activeTab = in_array($requestedTab, ['dashboard', 'inventaris', 'translations', 'lokasi', 'languages', 'custom', 'skin', 'object', 'urlloc', 'kalibrasi', 'voice', 'video', 'video360', 'audit', 'smart', 'aihub', 'inspector', 'loading'], true) ? $requestedTab : 'dashboard';
@@ -1377,6 +1423,7 @@ if ($activeTab === 'dashboard') {
     $dashboardStatuses = shStatus($dashboardSettings, shTours($projectRoot));
     foreach ($dashboardStatuses as $status) {
         $id = (string) $status['id'];
+        if ($locationScope === 'baru' && !isset($detectedTours[$id])) continue;
         $dashboardTours[] = smartKitDashboardTour($status, $detectedTours[$id] ?? [], $dashboardSettings);
     }
     // Jumlah Object Informasi & Video 360 per lokasi untuk kolom dashboard.

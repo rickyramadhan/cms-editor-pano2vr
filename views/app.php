@@ -99,6 +99,7 @@
         <aside class="sidebar card">
             <div class="sidebar-title"><div><h2>Lokasi</h2><small><?= count($detectedTours) ?> tur terdeteksi</small></div><span class="sidebar-title-actions"><button type="button" class="rail-toggle" id="railToggle" aria-pressed="false" aria-label="Lebarkan daftar lokasi" title="Lebarkan daftar lokasi"><svg class="rt-expand" viewBox="0 0 24 24" aria-hidden="true"><path d="M15 4h5v5"/><path d="m20 4-6 6"/><path d="M9 20H4v-5"/><path d="m4 20 6-6"/></svg><svg class="rt-shrink" viewBox="0 0 24 24" aria-hidden="true"><path d="M20 9h-5V4"/><path d="m15 9 6-6"/><path d="M4 15h5v5"/><path d="m9 15-6 6"/></svg></button><a href="?tab=lokasi&lokasi=baru" class="add">＋ Baru</a></span></div>
             <div class="sidebar-tools">
+                <?php if (!empty($newLocationIds)): $scopeQs = static fn(string $scope): string => '?' . http_build_query(array_merge($_GET, ['scope' => $scope])); ?><div class="loc-scope" role="group" aria-label="Lingkup lokasi" style="display:inline-flex;gap:2px;padding:2px;border-radius:999px;background:rgba(127,127,127,.15);font-size:12px"><a href="<?= e($scopeQs('semua')) ?>" style="padding:3px 10px;border-radius:999px;text-decoration:none;<?= $locationScope === 'semua' ? 'background:#6d3fc7;color:#fff' : 'color:inherit' ?>">Semua</a><a href="<?= e($scopeQs('baru')) ?>" style="padding:3px 10px;border-radius:999px;text-decoration:none;<?= $locationScope === 'baru' ? 'background:#6d3fc7;color:#fff' : 'color:inherit' ?>">Baru (<?= count($newLocationIds) ?>)</a></div><?php endif; ?>
                 <input type="search" id="locationSearch" placeholder="Cari lokasi…" aria-label="Cari lokasi">
                 <?php if ($sidebarTourStatus !== []): ?>
                 <div class="sidebar-sort">
@@ -142,7 +143,7 @@
                         $statusAttrs .= ' data-issues="' . e(implode("\n", $issues)) . '"';
                     }
                     if ($isUnsaved) $statusAttrs .= ' data-unsaved="1"';
-                    $topicStatus = array_filter(locationTopicStatus($tourStatus), static fn(array $topic): bool => in_array($topic['state'], ['miss', 'idle'], true)); // topik yang belum lengkap (+ penanda netral "Drone nonaktif") ?>
+                    $topicStatus = array_filter(locationTopicStatus($tourStatus, oiSafeIs((string) $id)), static fn(array $topic): bool => in_array($topic['state'], ['miss', 'idle'], true)); // topik yang belum lengkap (+ penanda netral "Drone nonaktif") ?>
                     <a class="location <?= $id === $selectedId ? 'active' : '' ?> <?= $isUnsaved ? 'unsaved' : '' ?> <?= $isComplete ? 'complete' : '' ?>" data-location-category="<?= e(tourCategory($id)) ?>" data-location-search="<?= e(strtolower($locationName . ' ' . $id)) ?>"<?= $statusAttrs ?> href="?tab=<?= e($activeTab) ?>&lokasi=<?= e($id) ?>">
                         <span class="location-title"><strong><?= e($locationName) ?></strong><?php foreach (($tourStatus['hints'] ?? []) as $hintText): ?><i class="hint-info" data-tip="<?= e((string) $hintText) ?>" data-state="hint">i</i><?php endforeach; ?><?php if ($isUnsaved): ?><i>Belum disimpan</i><?php elseif ($isComplete): ?><i class="complete-badge" title="Semua komponen lengkap">✓ Lengkap</i><?php elseif ($tourStatus !== null): ?><i class="progress-badge" title="<?= e(implode("\n", $issues ?? [])) ?>"><?= e($tourStatus['score']) ?>%</i><?php endif; ?></span>
                         <?php if ($topicStatus !== []): $topicShort = ['data' => 'Data', 'voice' => 'Voice Over', 'video' => 'Video', 'audit' => 'Audit', 'object' => 'Object Info', 'drone' => 'Drone']; ?><span class="loc-meta" aria-label="Topik yang belum lengkap"><?php $chipTabs = ['data' => 'lokasi', 'voice' => 'voice', 'video' => 'video', 'audit' => 'audit', 'object' => 'object', 'drone' => 'lokasi']; foreach ($topicStatus as $topicKey => $topic):
@@ -154,7 +155,7 @@
             </nav>
         </aside>
         <script src="assets/js/cms-shell.js?v=<?= e((string) filemtime(dirname(__DIR__) . '/assets/js/cms-shell.js')) ?>"></script>
-        <?php $selectedTopics = locationTopicStatus($sidebarTourStatus[$selectedId] ?? null); $tabTopic = static function (string $key) use ($selectedTopics): string { $topic = $selectedTopics[$key] ?? null; return $topic === null ? '' : ' data-topic="' . e($key) . '" data-state="' . e($topic['state']) . '" data-level="' . e((string) ($topic['level'] ?? '')) . '" data-tip="' . e($topic['tip']) . '" data-tip-pos="bottom"'; };
+        <?php $selectedTopics = locationTopicStatus($sidebarTourStatus[$selectedId] ?? null, oiSafeIs((string) $selectedId)); $tabTopic = static function (string $key) use ($selectedTopics): string { $topic = $selectedTopics[$key] ?? null; return $topic === null ? '' : ' data-topic="' . e($key) . '" data-state="' . e($topic['state']) . '" data-level="' . e((string) ($topic['level'] ?? '')) . '" data-tip="' . e($topic['tip']) . '" data-tip-pos="bottom"'; };
         $tabFlag = static function (string $key) use ($selectedTopics): string {
             if (($selectedTopics[$key]['level'] ?? '') === 'empty') return '<b class="tab-flag" aria-hidden="true">!</b>';
             if ($key === 'data' && ($selectedTopics['drone']['state'] ?? '') === 'miss') return '<b class="tab-flag" aria-hidden="true" title="' . e((string) ($selectedTopics['drone']['tip'] ?? 'Drone belum diatur')) . '">!</b>';
@@ -187,7 +188,7 @@
     <?php if ($activeTab === 'dashboard'): ?>
         <?php $completeTours = count(array_filter($dashboardTours, static fn(array $tour): bool => $tour['data_complete'])); $builtTours = count(array_filter($dashboardTours, static fn(array $tour): bool => $tour['bundle_built'])); $implementedTours = count(array_filter($dashboardTours, static fn(array $tour): bool => $tour['implemented'])); $totalPanorama = array_sum(array_map(static fn(array $tour): int => (int) ($tour['panoramas'] ?? 0), $dashboardTours)); $builtPanorama = array_sum(array_map(static fn(array $tour): int => $tour['bundle_built'] ? (int) ($tour['panoramas'] ?? 0) : 0, $dashboardTours)); ?>
         <section class="dashboard" aria-labelledby="dashboardTitle">
-            <div class="dashboard-intro"><div><span class="eyebrow">OVERVIEW</span><h2 id="dashboardTitle">Dashboard Produksi</h2><p>Pantau kesiapan konten dan kelola seluruh lokasi virtual tour dari satu tempat.</p></div><a href="?tab=lokasi&lokasi=baru"><span aria-hidden="true">＋</span> Buat Lokasi Baru</a></div>
+            <div class="dashboard-intro"><div><span class="eyebrow">OVERVIEW</span><h2 id="dashboardTitle">Dashboard Produksi</h2><p>Pantau kesiapan konten dan kelola seluruh lokasi virtual tour dari satu tempat.</p><?php if (!empty($newLocationIds)): $scopeQs = static fn(string $scope): string => '?' . http_build_query(array_merge($_GET, ['scope' => $scope])); ?><div class="loc-scope" role="group" aria-label="Lingkup lokasi" style="display:inline-flex;gap:2px;padding:2px;border-radius:999px;background:rgba(127,127,127,.15);font-size:12px"><a href="<?= e($scopeQs('semua')) ?>" style="padding:3px 10px;border-radius:999px;text-decoration:none;<?= $locationScope === 'semua' ? 'background:#6d3fc7;color:#fff' : 'color:inherit' ?>">Semua</a><a href="<?= e($scopeQs('baru')) ?>" style="padding:3px 10px;border-radius:999px;text-decoration:none;<?= $locationScope === 'baru' ? 'background:#6d3fc7;color:#fff' : 'color:inherit' ?>">Baru (<?= count($newLocationIds) ?>)</a></div><?php endif; ?></div><a href="?tab=lokasi&lokasi=baru"><span aria-hidden="true">＋</span> Buat Lokasi Baru</a></div>
             <div class="dashboard-summary">
                 <article class="card"><i aria-hidden="true"><span data-lucide="map-pin"></span></i><div><span>Total lokasi</span><strong><?= count($dashboardTours) ?></strong><small>Folder tur terdeteksi</small></div></article>
                 <article class="card"><i aria-hidden="true"><span data-lucide="image"></span></i><div><span>Total panorama</span><strong><?= $totalPanorama ?></strong><small><?= $builtPanorama ?> panorama sudah dibangun</small></div></article>
@@ -747,7 +748,7 @@
     <?php elseif ($activeTab === 'object'): ?>
         <?php $oiStudio = isset($detectedTours[$selectedId]) && $selectedPanoramas !== []; ?>
         <section class="card section object-editor<?= $oiStudio ? ' oi-studio' : '' ?>">
-            <div class="section-heading"><div><span class="step">OI</span><h2>Object Informasi</h2><?php if ($oiStudio): ?><div class="oi-stats" id="objectCount" aria-live="polite"></div><?php endif; ?></div><div class="object-head-actions"><?php if ($oiStudio): ?><button type="button" class="oi-load-btn" id="oiLoadBtn" title="Muat pin Objek Info yang hilang dari pano.xml (mis. setelah tur di-export ulang dari Pano2VR). Posisinya diambil dari memori CMS, cadangan pano.xml, atau pin Smart Kit."><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 4v10"/><path d="m7.5 10 4.5 4.5 4.5-4.5"/><path d="M5 19h14"/></svg><span class="oi-load-label">Load Objek Info</span><b class="oi-load-count" hidden></b></button><?php endif; ?><button type="button" class="save object-save" id="saveObjects" title="Simpan semua perubahan (Ctrl+S). Perubahan juga disimpan otomatis saat berpindah object."><span class="oi-save-label">Simpan</span><kbd>Ctrl+S</kbd></button></div></div>
+            <div class="section-heading"><div><span class="step">OI</span><h2>Object Informasi</h2><?php if ($oiStudio): ?><div class="oi-stats" id="objectCount" aria-live="polite"></div><?php endif; ?></div><div class="object-head-actions"><label class="oi-safe-toggle" id="oiSafeToggle" title="Tandai jika Object Informasi lokasi ini sudah dicek dan aman. Tanda merah di tab dan daftar Lokasi hilang."><span class="toggle-control"><input type="checkbox" id="oiSafeInput" aria-label="Tandai Object Informasi aman"<?= oiSafeIs((string) $selectedId) ? ' checked' : '' ?>><i aria-hidden="true"></i></span><span class="oi-safe-label">OI aman</span></label><?php if ($oiStudio): ?><button type="button" class="oi-load-btn" id="oiLoadBtn" title="Muat pin Objek Info yang hilang dari pano.xml (mis. setelah tur di-export ulang dari Pano2VR). Posisinya diambil dari memori CMS, cadangan pano.xml, atau pin Smart Kit."><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 4v10"/><path d="m7.5 10 4.5 4.5 4.5-4.5"/><path d="M5 19h14"/></svg><span class="oi-load-label">Load Objek Info</span><b class="oi-load-count" hidden></b></button><?php endif; ?><button type="button" class="save object-save" id="saveObjects" title="Simpan semua perubahan (Ctrl+S). Perubahan juga disimpan otomatis saat berpindah object."><span class="oi-save-label">Simpan</span><kbd>Ctrl+S</kbd></button></div></div>
             <?php
             require_once __DIR__ . '/../includes/oi-konten.php';
             $oiLangs = cmsLanguages();
@@ -2673,8 +2674,8 @@ if (objectList) {
     // Ikon & warna pin: Objek Info (biru), Hotspot darat (hijau), Drone (ungu).
     const objectPinIcons = {
         info: '<svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M12 11v5"/><circle cx="12" cy="7.8" r=".6" fill="currentColor"/></svg>',
-        land: '<svg viewBox="0 0 24 24"><path d="M12 3l7 17-7-4-7 4z" fill="currentColor" fill-opacity=".28"/></svg>',
-        drone: '<svg viewBox="0 0 24 24"><path d="M8 8l8 8M16 8l-8 8"/><circle cx="6" cy="6" r="2.6"/><circle cx="18" cy="6" r="2.6"/><circle cx="6" cy="18" r="2.6"/><circle cx="18" cy="18" r="2.6"/><rect x="9.5" y="9.5" width="5" height="5" rx="1.4"/></svg>'
+        land: '',
+        drone: '<svg viewBox="0 0 64 40" aria-hidden="true"><ellipse cx="12" cy="6" rx="11" ry="2"/><ellipse cx="52" cy="6" rx="11" ry="2"/><rect x="10.5" y="4" width="3" height="11" rx="1.5"/><rect x="50.5" y="4" width="3" height="11" rx="1.5"/><path d="M13 12h10l5 3h8l5-3h10v9h-9l-7 5h-6l-7-5h-9z"/><ellipse cx="32" cy="19" rx="11" ry="8"/><rect x="28" y="25" width="8" height="7" rx="2"/><path d="M23 23h4l-3 14c-.4 2-4 1.5-3.5-.7zm14 0h4l2.5 13.3c.5 2.2-3.1 2.7-3.5.7z"/></svg>'
     };
     const objectHotspotKind = hotspot => (/drone/i.test(String(hotspot.skin || '')) || /^\s*drone\b/i.test(String(hotspot.title || ''))) ? 'drone' : 'land';
     const normalizeObjectPan = value => ((Number(value) + 180) % 360 + 360) % 360 - 180;
@@ -2712,7 +2713,7 @@ if (objectList) {
         const element = editableWebElements[index];
         syncDeleteButton();
         if (element) {
-            const recordIndex = objectRecords.findIndex(record => String(record.nodeID || '').replace(/[{}]/g, '').toLowerCase() === String(element.nodeID).toLowerCase() && String(record.targetID || '').toLowerCase() === String(element.targetID).toLowerCase());
+            const recordIndex = objectRecords.findIndex(record => recordMatchesElement(record, element));
             if (recordIndex >= 0) { selectedObject = recordIndex; objectSearch.value = ''; renderObjectList(); }
             else { selectedObject = -1; renderObjectList(); }   // pin belum punya data: panel kanan menawarkan "Buat data" (bukan menampilkan form object lain)
             revealObjectForm();
@@ -2754,7 +2755,7 @@ if (objectList) {
         editableObjectHotspots.forEach((hotspot,index)=>{if(String(hotspot.panoNodeId).toLowerCase()!==panoramaSelect.value.toLowerCase())return;const marker=document.createElement('button');marker.type='button';const kind=objectHotspotKind(hotspot);marker.className='object-web-pin object-hotspot-pin pin-'+kind;marker.title=(kind==='drone'?'Drone ':'Hotspot ')+hotspot.id;marker.innerHTML='<i>'+objectPinIcons[kind]+'</i><span>'+escapeObjectHtml(hotspot.title||hotspot.id)+'</span>';attachObjectHotspotDrag(marker,hotspot,index);objectPanoPlayer.addHotspot('cms_hs_'+index,normalizeObjectPan(hotspot.pan),Number(hotspot.tilt),marker);});
         editableWebElements.forEach((element, index) => {
             if (String(element.panoNodeId).toLowerCase() !== panoramaSelect.value.toLowerCase()) return;
-            const marker = document.createElement('button'); marker.type = 'button'; marker.className = 'object-web-pin pin-info' + (index === selectedWebElement ? ' selected' : ''); marker.title = 'Objek Info ' + element.targetID; marker.innerHTML = '<i>' + objectPinIcons.info + '</i><span>' + escapeObjectHtml(element.targetID) + '</span>';
+            const marker = document.createElement('button'); marker.type = 'button'; const oiRecord = objectRecords.find(record => recordMatchesElement(record, element)), oiDir = ['kiri', 'atas'].includes(String(oiRecord?.arah || '').toLowerCase().replace(/^lurus/, '')) ? String(oiRecord.arah).toLowerCase().replace(/^lurus/, '') : 'kanan'; marker.className = 'object-web-pin pin-info oi-bubble oi-bubble--' + oiDir + (index === selectedWebElement ? ' selected' : ''); marker.title = 'Objek Info ' + element.targetID; marker.innerHTML = '<em class="oi-b"><q class="oi-b__i">i</q><u class="oi-b__x"><small>Klik untuk Informasi ›</small><strong>' + escapeObjectHtml(oiRecord ? objectDisplayName(oiRecord) : element.targetID) + '</strong></u></em>';
             marker.addEventListener('click', event => { event.stopPropagation(); selectWebElement(index); }); attachWebElementDrag(marker, element, index);
             objectPanoPlayer.addHotspot('cms_we_' + index, normalizeObjectPan(element.pan), Number(element.tilt), marker);
         });
@@ -3166,6 +3167,24 @@ if (objectList) {
         }
     }
     saveButton?.addEventListener('click', () => saveObjectData(false));
+    // Toggle "OI aman": tanda manual bahwa Object Informasi lokasi ini sudah dicek; menghapus tanda merah di tab & daftar Lokasi.
+    (() => {
+        const input = document.getElementById('oiSafeInput'), box = document.getElementById('oiSafeToggle'); if (!input) return;
+        input.addEventListener('change', async () => {
+            const want = input.checked; input.disabled = true;
+            try {
+                const body = new FormData(); body.append('csrf', voiceCsrf); body.append('action', 'oi_safe'); body.append('id_lokasi', currentLocationId); body.append('safe', want ? '1' : '0');
+                const response = await fetch(location.href, {method:'POST', body, headers:{'Accept':'application/json'}});
+                const result = await response.json();
+                if (!response.ok || !result.success) throw new Error(result.message || 'Gagal menyimpan tanda.');
+                try { applyLocationStatus(result.status); } catch (statusError) { /* indikator saja */ }
+                box.classList.toggle('is-safe', want);
+                const progress = document.getElementById('objectProgress'); if (progress) progress.textContent = '✓ ' + result.message;
+            } catch (error) { input.checked = !want; alert(error.message); }
+            finally { input.disabled = false; }
+        });
+        box.classList.toggle('is-safe', input.checked);
+    })();
     document.addEventListener('keydown', event => {
         if ((event.ctrlKey || event.metaKey) && !event.altKey && !event.shiftKey && event.key.toLowerCase() === 's') { event.preventDefault(); saveObjectData(false); }
     });

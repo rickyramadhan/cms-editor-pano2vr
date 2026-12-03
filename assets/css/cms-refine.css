@@ -1819,3 +1819,42 @@ body.hl-open .pts-preview { z-index:11610; }
   .inv-preview { order:-1;height:56vh; }
   .inv-side { height:auto;max-height:50vh; }
 }
+
+/* ===== Pin Object Informasi di Editor Panorama: sama dengan label OI di tur Jakarta (kartu putih beraksen emas + garis + titik) ===== */
+.object-web-pin.oi-bubble::after { content:'';position:absolute;left:-5px;top:-5px;width:10px;height:10px;border-radius:50%;background:#fff;box-shadow:0 0 0 1.5px rgba(0,0,0,.55),0 2px 6px rgba(0,0,0,.5);pointer-events:none;z-index:2; }
+.oi-bubble .oi-b { position:absolute;top:-21px;display:flex;align-items:center;height:42px;padding:0 16px 0 12px;border-radius:4px;border-left:5px solid #c9a227;font-style:normal;color:#1b2a3a;white-space:nowrap;background:#fff;box-shadow:0 3px 0 rgba(0,0,0,.18),0 6px 16px rgba(0,0,0,.25);pointer-events:auto;cursor:grab;touch-action:none; }
+.oi-bubble:active .oi-b { cursor:grabbing; }
+.oi-bubble .oi-b::before { content:'';position:absolute;background:#fff;box-shadow:0 0 0 .5px rgba(0,0,0,.35);pointer-events:none; }
+.oi-bubble .oi-b__i { display:none; }
+.oi-bubble .oi-b__x { display:flex;flex-direction:column;gap:3px;text-decoration:none; }
+.oi-bubble .oi-b__x small { font:700 8px/1 system-ui,sans-serif;letter-spacing:.1em;text-transform:uppercase;color:#7a6420; }
+.oi-bubble .oi-b__x strong { font:700 14px/1.1 system-ui,sans-serif; }
+.oi-bubble--kanan .oi-b { left:54px; }
+.oi-bubble--kanan .oi-b::before { right:100%;top:50%;width:49px;height:1.5px;margin-top:-1px;margin-right:5px; }
+.oi-bubble--kiri .oi-b { right:54px;border-left:0;border-right:5px solid #c9a227;padding:0 12px 0 16px; }
+.oi-bubble--kiri .oi-b::before { left:100%;top:50%;width:49px;height:1.5px;margin-top:-1px;margin-left:5px; }
+.oi-bubble--atas .oi-b { top:auto;bottom:54px;left:0;transform:translateX(-50%); }
+.oi-bubble--atas .oi-b::before { top:100%;left:50%;width:1.5px;height:49px;margin-left:-1px;margin-top:5px; }
+.object-web-pin.oi-bubble.selected .oi-b { outline:3px solid #fbbf24;outline-offset:2px; }
+.object-web-pin.oi-bubble.selected::after { background:#fbbf24;box-shadow:0 0 0 2px #b45309,0 2px 8px rgba(0,0,0,.5); }
+.object-web-pin.pin-info.oi-bubble:not(.selected) i { animation:none; }
+
+/* ===== Pin hotspot darat & drone di Editor Panorama: mirip tampilan di tur ===== */
+/* hotspot darat: titik cincin kecil + label putih tebal di atasnya */
+.object-web-pin.pin-land i { left:-9px;top:-9px;width:18px;height:18px;border:2px solid #fff;background:rgba(255,255,255,.18);box-shadow:0 0 0 1px rgba(0,0,0,.35),0 2px 8px rgba(0,0,0,.5);animation:none; }
+.object-web-pin.pin-land i::after { content:'';width:4px;height:4px;border-radius:50%;background:#fff; }
+.object-web-pin.pin-land span { top:auto;bottom:16px;min-width:0;padding:0 2px;border:0;border-radius:0;background:transparent;box-shadow:none;font:700 13px/1.15 system-ui,sans-serif;text-shadow:0 1px 3px rgba(0,0,0,.85),0 0 8px rgba(0,0,0,.6);}
+/* drone: siluet drone putih + label pil kaca gelap di bawahnya */
+.object-web-pin.pin-drone i { left:-26px;top:-20px;width:52px;height:40px;border:0;border-radius:0;background:transparent;box-shadow:none;color:#fff;filter:drop-shadow(0 2px 5px rgba(0,0,0,.65)); }
+.object-web-pin.pin-drone i svg { width:52px;height:32px;fill:currentColor;stroke:none; }
+.object-web-pin.pin-drone span { top:26px;padding:5px 12px;border:1px solid rgba(255,255,255,.35);border-radius:999px;background:rgba(15,23,42,.72);-webkit-backdrop-filter:blur(6px);backdrop-filter:blur(6px);font:700 12px/1.1 system-ui,sans-serif; }
+
+/* Toggle "OI aman": tanda manual bahwa Object Informasi lokasi ini sudah dicek (menghapus tanda merah di tab & daftar Lokasi) */
+.object-head-actions .oi-safe-toggle { display:inline-flex;align-items:center;gap:10px;min-height:42px;padding:0 14px;border:1px solid var(--ui-line,#d9dee7);border-radius:12px;background:#fff;color:#4b5565;font-weight:700;font-size:13px;cursor:pointer;user-select:none;transition:.18s; }
+.object-head-actions .oi-safe-toggle:hover { border-color:#1f8f6b; }
+.object-head-actions .oi-safe-toggle .toggle-control i { width:38px;height:22px; }
+.object-head-actions .oi-safe-toggle .toggle-control i::after { top:3px;left:3px;width:14px;height:14px; }
+.object-head-actions .oi-safe-toggle .toggle-control input:checked + i { background:#1f8f6b;border-color:#1f8f6b; }
+.object-head-actions .oi-safe-toggle .toggle-control input:checked + i::after { transform:translateX(16px); }
+.object-head-actions .oi-safe-toggle.is-safe { border-color:#1f8f6b;background:#eaf7f1;color:#146c50; }
+.object-head-actions .oi-safe-toggle.is-safe .oi-safe-label::before { content:"\2713\00a0"; }

@@ -392,3 +392,24 @@ html, body, button, input, select, textarea { font-family: "Plus Jakarta Sans", 
 @keyframes sh-job-spin { to { transform: rotate(360deg); } }
 @keyframes sh-job-pulse { 50% { opacity: .35; } }
 @media (prefers-reduced-motion: reduce) { .sh-job__bar > i { transition: none; } .sh-job.is-running .sh-job__bar > i::after, .sh-job__step.is-active::before, .sh-job__dots i.is-active { animation: none; } }
+
+/* ---- Tab Lokasi & Paket: rapi (lebar penuh, belum dibentuk di atas, tombol berkelompok) ---- */
+.sh.is-no-preview .sh-layout { grid-template-columns: minmax(0, 1fr); }
+.sh.is-no-preview .sh-preview { display: none; }
+.sh .sh-sumchips { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 8px; }
+.sh .sh-badge.is-warn { background: #fff4dc; color: #8a5a00; }
+.sh .sh-table tr.is-unbuilt > td { background: #fffaf0; }
+.sh .sh-table tr.is-unbuilt > td:first-child { box-shadow: inset 3px 0 0 #e8a317; }
+.sh .sh-tablewrap { max-height: none; }
+.sh .sh-rowactions .translate { min-height: 36px; padding: 6px 12px; }
+.sh .sh-bar:has(.sh-bargroup) { display: flex; flex-wrap: wrap; align-items: flex-end; gap: 14px 28px; }
+.sh .sh-bargroup { display: grid; gap: 6px; }
+.sh .sh-bargroup > small { font-size: 10px; letter-spacing: .08em; text-transform: uppercase; color: #7b8494; font-weight: 700; }
+.sh .sh-bargroup > div { display: flex; flex-wrap: wrap; gap: 8px; }
+.sh .sh-bar button { display: inline-flex !important; flex-direction: row !important; align-items: center; justify-content: center; gap: 8px; min-height: 42px; padding: 0 16px; white-space: nowrap; line-height: 1; }
+.sh .sh-bar button svg, .sh .sh-bar button i { width: 16px; height: 16px; flex: none; margin: 0; }
+.sh .sh-bar .sh-danger-soft { color: #b42318; }
+
+/* tombol aksi di atas tabel & tetap menempel saat menggulir */
+.sh .sh-bar:has(.sh-bargroup) { position: sticky; top: 0; z-index: 5; background: #fff; padding: 12px 14px; border: 1px solid var(--sh-line); border-radius: var(--sh-r); box-shadow: 0 6px 16px rgba(15,23,42,.06); }
+.sh .sh-barinfo b { font-size: 13px; min-height: 42px; display: inline-flex; align-items: center; }
