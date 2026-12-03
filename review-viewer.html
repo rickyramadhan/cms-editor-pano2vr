@@ -1,0 +1,41 @@
+<!doctype html>
+<html lang="id"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no">
+<meta name="robots" content="noindex"><meta name="referrer" content="no-referrer">
+<title>Pratinjau panorama</title>
+<style>
+  html, body { margin:0; height:100%; background:#000; overflow:hidden; }
+  #c { width:100%; height:100%; touch-action:none; }
+  /* hotspot bawaan pemutar disembunyikan dan tidak bisa diklik (pemeriksa hanya menilai foto; klik hotspot bisa pindah node/buka URL) */
+  #hotspots > *, #hotspots *, .ggdefaulthotspot, .ggdefaulthotspot * { display:none !important; pointer-events:none !important; }   /* wadah #hotspots sendiri JANGAN dimatikan: ia penangkap drag/zoom pemutar */
+  #msg { position:fixed; inset:0; display:grid; place-items:center; color:#9aa4b0; font:15px system-ui, sans-serif; text-align:center; padding:24px; pointer-events:none; }
+</style></head>
+<body>
+<!-- Pemutar panorama murni untuk halaman Review: memuat pano2vr_player.js milik tur itu sendiri TANPA skin,
+     jadi tanpa video intro, welcome text, HUD, maupun audio. Parameter: t = alamat folder tur (relatif), n = id node. -->
+<div id="c"></div><div id="msg">Memuat panorama…</div>
+<script>
+(() => {
+  const q = new URLSearchParams(location.search), t = q.get('t') || '', n = q.get('n') || '';
+  const msg = document.getElementById('msg');
+  const fail = text => { msg.textContent = text; };
+  // t hanya boleh alamat relatif ke folder tur di server yang sama (../tur/…/), tanpa skema, "//", atau ".."
+  // atau URL https absolut hanya ke subdomain govirtual.id (tur di subdomain lain; daftar putih agar viewer tidak bisa dipakai memuat skrip situs asing)
+  const rel = /^(?:\.\.\/)*(?:[A-Za-z0-9_%-][A-Za-z0-9._%-]*\/)+$/.test(t), abs = /^https:\/\/(?:[a-z0-9-]+\.)*govirtual\.id\/(?:[A-Za-z0-9_%-][A-Za-z0-9._%-]*\/)+$/i.test(t);
+  if (!(rel || abs) || (n && !/^[A-Za-z0-9_-]{1,80}$/.test(n))) return fail('Alamat panorama tidak valid.');
+  const s = document.createElement('script');
+  s.src = t + 'pano2vr_player.js';
+  s.onerror = () => fail('Pemutar panorama tidak ditemukan di folder tur.');
+  s.onload = () => {
+    try {
+      const p = new pano2vrPlayer('c');
+      window.pano = p;
+      if (n) p.startNode = n;
+      p.readConfigUrlAsync(t + 'pano.xml?ts=' + Date.now(), () => msg.remove());
+      setTimeout(() => msg.remove(), 8000);   // cadangan bila callback tidak terpanggil
+    } catch (e) { fail('Panorama gagal dimuat.'); }
+  };
+  document.head.appendChild(s);
+})();
+</script>
+</body></html>

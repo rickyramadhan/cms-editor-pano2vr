@@ -49,7 +49,9 @@ function cmsSaveUsers(array $users): void
 function cmsAudit(string $event, array $data = []): void
 {
     $line = json_encode(['t' => date(DATE_ATOM), 'ip' => cmsClientIp(), 'user' => $_SESSION['cms_user'] ?? null, 'event' => $event] + $data, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES);
-    @file_put_contents(cmsDataDir() . '/audit.log', $line . "\n", FILE_APPEND | LOCK_EX);
+    $f = cmsDataDir() . '/audit.log.php';   // berakhiran .php + penjaga: tidak terbaca lewat web di server tanpa .htaccess
+    if (!is_file($f)) @file_put_contents($f, "<?php http_response_code(404); exit; ?>\n", LOCK_EX);
+    @file_put_contents($f, $line . "\n", FILE_APPEND | LOCK_EX);
 }
 
 function cmsClientIp(): string { return (string) ($_SERVER['REMOTE_ADDR'] ?? 'cli'); }

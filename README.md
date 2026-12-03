@@ -30,6 +30,15 @@ CMS web (PHP, tanpa database) untuk mengelola banyak virtual tour hasil export *
 | Pengaturan mesin | `cms-settings.json` (lihat `cms-settings.sample.json`) |
 | Kunci ElevenLabs (voice over) | variabel lingkungan `ELEVENLABS_API_KEY`, atau `data/secrets.json` → `{"elevenlabs_api_key":"..."}` |
 
+## Review Hub (untuk atasan / pemeriksa)
+`review.php` menampilkan semua lokasi per kota (project): panorama darat, drone, Video 360, dan video teaser, lengkap dengan temuan otomatis (judul kosong, link kosong, video HEVC yang blank hitam, drone belum diatur). Pemeriksa hanya **melihat dan memberi komentar** (OK / Perlu perbaikan + catatan), nyaman di HP.
+
+- **Tanpa login CMS**: admin membuka `review.php?links=1` (atau tombol *Review* di CMS), membuat link per orang dan memilih kota yang boleh dilihat, lalu mengirim link itu. Link bisa dicabut kapan saja. Staf CMS yang login juga bisa membuka `review.php`.
+- **Deploy**: salin `review.php`, `review-viewer.html`, `includes/review-lib.php`, `assets/css/review.css`, `assets/js/review.js` (dan `projects.json` server). CMS dan folder tur harus satu server (link ke tur bersifat relatif, mis. `/cms/` dan `/badung/`). Set `CMS_DATA_DIR` di luar web root: catatan ada di `reviews/<project>.json`, link di `review-links.json`.
+- **Keamanan**: halaman ini melewati login CMS (`CMS_AUTH_PUBLIC`) dan tidak memuat fitur CMS lain; satu-satunya tulis adalah catatan review. Pakai HTTPS agar link tidak terbaca di jaringan. Siapa pun yang memegang link bisa membuka dan berkomentar; tidak ada pembatasan laju.
+- Klik thumbnail membuka **pemutar panorama murni** di dalam halaman (`review-viewer.html`: tanpa video intro, welcome text, HUD, atau audio; bisa digeser, dengan tombol sebelumnya/berikutnya). *Tur lengkap ↗* membuka tur biasa di tab baru.
+- Ekspor catatan: tombol *Unduh CSV* di daftar lokasi.
+
 ## Keamanan
 - Semua halaman dan endpoint wajib login; tindakan yang mengubah banyak lokasi, skin, atau menjalankan program (Optimasi, Smart Kit, unggah front-end) khusus admin.
 - `.htaccess` memblokir `data/`, `includes/`, `views/`, `tools/`. **Di nginx** tambahkan aturan setara (lihat LOGIN.md); server dev `php -S` tidak membaca `.htaccess`.
