@@ -259,10 +259,10 @@ function rvLinkRevoke(string $token): void
 }
 
 /** ---- Catatan review ---- */
-function rvStoreFile(string $projectId): string
+function rvStoreFile(string $projectId, bool $create = false): string
 {
-    $dir = cmsDataDir() . '/reviews';
-    if (!is_dir($dir) && !mkdir($dir, 0770, true) && !is_dir($dir)) throw new RuntimeException('Folder review tidak dapat dibuat.');
+    $dir = cmsDataDir() . '/reviews';   // membaca tidak boleh membuat folder: data belum bisa ditulis = daftar tetap tampil, hanya simpan yang gagal
+    if ($create && !is_dir($dir) && !@mkdir($dir, 0770, true) && !is_dir($dir)) throw new RuntimeException('Folder data tidak bisa ditulis server. Beri izin tulis ke ' . cmsDataDir() . ' (lihat ?diag=1).');
     return $dir . '/' . cmsCleanKey($projectId) . '.json.php';
 }
 
@@ -278,8 +278,8 @@ function rvSave(string $projectId, string $slug, string $item, string $label, st
     if (!preg_match(RV_ITEM_PATTERN, $item)) throw new RuntimeException('Item review tidak valid.');
     if (!in_array($status, ['', 'ok', 'fix'], true)) throw new RuntimeException('Status review tidak valid.');
     $note = trim(mb_substr($note, 0, 1000));
-    $file = rvStoreFile($projectId);
-    $h = fopen($file, 'c+');
+    $file = rvStoreFile($projectId, true);
+    $h = @fopen($file, 'c+');
     if (!$h || !flock($h, LOCK_EX)) throw new RuntimeException('Data review tidak dapat dikunci.');
     try {
         $raw = (string) stream_get_contents($h);
