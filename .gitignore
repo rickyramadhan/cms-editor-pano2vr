@@ -11,3 +11,6 @@ node_modules/
 .history/
 .claude/
 graphify-out/
+
+# paket deploy buatan lokal (berisi kunci)
+dist/
