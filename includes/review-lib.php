@@ -375,3 +375,114 @@ function rvDetail(array $project, string $slug): ?array
     return ['slug' => $slug, 'name' => (string) ($db['bahasa']['id']['lokasi'] ?? rvHumanize($slug)), 'tour' => $tour, 'url' => rvUrl($tour['dir']) . '/',
             'preview' => is_file($tour['dir'] . '/preview.jpg') ? rvUrl($tour['dir'] . '/preview.jpg') : '', 'teasers' => $teasers, 'ground' => $ground, 'drones' => $drones, 'droneRef' => $droneRef, 'hasDrone' => $hasDrone, 'v360' => $v360, 'checks' => $checks];
 }
+
+/** ---- Komentar bertitik (viewer): siapa pun dengan link boleh menulis (pakai nama), hanya penulisnya yang boleh menghapus ----
+ * Penulis dikenali lewat rahasia acak di browser-nya (localStorage); server hanya menyimpan hash-nya.
+ * shortcut: tanpa login, jadi ganti browser / hapus data browser = komentar lama tidak bisa dihapus lagi oleh penulisnya. */
+const RV_KEY_PATTERN = '/^[A-Za-z0-9:_.@-]{1,120}$/';
+
+function rvCFile(string $projectId, bool $create = false): string
+{
+    $f = rvStoreFile($projectId, $create);
+    return substr($f, 0, -strlen('.json.php')) . '.komentar.json.php';
+}
+
+function rvCLoad(string $projectId, string $slug): array
+{
+    $d = rvJsonRead(rvCFile($projectId));
+    return is_array($d[$slug] ?? null) ? array_values($d[$slug]) : [];
+}
+
+/** Baca-ubah-tulis berkunci untuk komentar satu lokasi. $fn menerima daftar komentar (by reference) dan mengembalikan hasil. */
+function rvCMutate(string $projectId, string $slug, callable $fn): mixed
+{
+    $file = rvCFile($projectId, true);
+    $h = @fopen($file, 'c+');
+    if (!$h || !flock($h, LOCK_EX)) throw new RuntimeException('Data komentar tidak dapat dikunci.');
+    try {
+        $raw = (string) stream_get_contents($h);
+        if (str_starts_with($raw, '<?php') && ($nl = strpos($raw, "\n")) !== false) $raw = substr($raw, $nl + 1);
+        $all = json_decode($raw, true);
+        $all = is_array($all) ? $all : [];
+        $list = is_array($all[$slug] ?? null) ? array_values($all[$slug]) : [];
+        $res = $fn($list);
+        if ($list) $all[$slug] = array_values($list); else unset($all[$slug]);
+        ftruncate($h, 0); rewind($h);
+        fwrite($h, RV_GUARD . json_encode($all, JSON_PRETTY_PRINT | JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES));
+        fflush($h);
+        return $res;
+    } finally { flock($h, LOCK_UN); fclose($h); }
+}
+
+function rvCText(string $s): string
+{
+    $s = trim(mb_substr(preg_replace('/[\x00-\x08\x0b\x0c\x0e-\x1f]/u', '', $s) ?? '', 0, 1000));
+    if ($s === '') throw new RuntimeException('Isi komentar masih kosong.');
+    return $s;
+}
+
+function rvCSec(string $sec): string
+{
+    if (!preg_match('/^[a-f0-9]{32,64}$/', $sec)) throw new RuntimeException('Penanda browser tidak valid. Muat ulang halaman.');
+    return hash('sha256', $sec);
+}
+
+/** Bentuk publik: hash rahasia dibuang, `mine` = milik pemanggil. */
+function rvCPublic(array $list, string $sec): array
+{
+    $me = preg_match('/^[a-f0-9]{32,64}$/', $sec) ? hash('sha256', $sec) : '';
+    $pub = static function (array $c) use ($me): array { $own = $me !== '' && hash_equals((string) ($c['sec'] ?? ''), $me); unset($c['sec']); $c['mine'] = $own; return $c; };
+    return array_map(static function ($c) use ($pub) { $c = $pub($c); $c['replies'] = array_map($pub, (array) ($c['replies'] ?? [])); return $c; }, $list);
+}
+
+function rvCAdd(string $projectId, string $slug, array $in, string $by, string $sec): array
+{
+    $key = (string) ($in['key'] ?? '');
+    if (!preg_match(RV_KEY_PATTERN, $key)) throw new RuntimeException('Item komentar tidak valid.');
+    $text = rvCText((string) ($in['text'] ?? ''));
+    $c = ['id' => bin2hex(random_bytes(6)), 'key' => $key, 'text' => $text, 'by' => $by, 'at' => date(DATE_ATOM), 'sec' => rvCSec($sec), 'replies' => []];
+    // titik: panorama = pan/tilt (derajat), video = x/y (0..1) + detik
+    if (isset($in['pan'], $in['tilt'])) { $c['pan'] = round(max(-360.0, min(360.0, (float) $in['pan'])), 2); $c['tilt'] = round(max(-90.0, min(90.0, (float) $in['tilt'])), 2); }
+    elseif (isset($in['x'], $in['y'])) { $c['x'] = round(max(0.0, min(1.0, (float) $in['x'])), 4); $c['y'] = round(max(0.0, min(1.0, (float) $in['y'])), 4); $c['t'] = round(max(0.0, min(86400.0, (float) ($in['t'] ?? 0))), 1); }
+    else throw new RuntimeException('Titik komentar tidak valid.');
+    rvCMutate($projectId, $slug, static function (array &$list) use ($c): void {
+        if (count($list) >= 500) throw new RuntimeException('Komentar di lokasi ini sudah penuh.');
+        $list[] = $c;
+    });
+    unset($c['sec']); $c['mine'] = true;
+    return $c;
+}
+
+function rvCReply(string $projectId, string $slug, string $id, string $text, string $by, string $sec): array
+{
+    $r = ['id' => bin2hex(random_bytes(6)), 'text' => rvCText($text), 'by' => $by, 'at' => date(DATE_ATOM), 'sec' => rvCSec($sec)];
+    rvCMutate($projectId, $slug, static function (array &$list) use ($id, $r): void {
+        foreach ($list as &$c) if (($c['id'] ?? '') === $id) {
+            if (count((array) ($c['replies'] ?? [])) >= 100) throw new RuntimeException('Balasan sudah penuh.');
+            $c['replies'][] = $r; return;
+        }
+        throw new RuntimeException('Komentar tidak ditemukan.');
+    });
+    unset($r['sec']); $r['mine'] = true;
+    return $r;
+}
+
+/** Hapus komentar (atau satu balasan) milik sendiri. Menghapus komentar induk ikut menghapus balasannya, jadi hanya boleh bila belum ada balasan orang lain. */
+function rvCDelete(string $projectId, string $slug, string $id, string $sec): void
+{
+    $me = rvCSec($sec);
+    rvCMutate($projectId, $slug, static function (array &$list) use ($id, $me): void {
+        foreach ($list as $i => &$c) {
+            if (($c['id'] ?? '') === $id) {
+                if (!hash_equals((string) ($c['sec'] ?? ''), $me)) throw new RuntimeException('Hanya penulis yang bisa menghapus komentarnya.');
+                foreach ((array) ($c['replies'] ?? []) as $r) if (!hash_equals((string) ($r['sec'] ?? ''), $me)) throw new RuntimeException('Sudah ada balasan orang lain, komentar ini tidak bisa dihapus.');
+                array_splice($list, $i, 1); return;
+            }
+            foreach ((array) ($c['replies'] ?? []) as $j => $r) if (($r['id'] ?? '') === $id) {
+                if (!hash_equals((string) ($r['sec'] ?? ''), $me)) throw new RuntimeException('Hanya penulis yang bisa menghapus balasannya.');
+                array_splice($c['replies'], $j, 1); return;
+            }
+        }
+        throw new RuntimeException('Komentar tidak ditemukan.');
+    });
+}
