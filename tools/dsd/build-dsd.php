@@ -95,6 +95,9 @@ put("$OUT/$slug/pano.xml", $xml);
 $idx = (string) file_get_contents("$OUT/$slug/index.html");
 $tag = '<script src="../govirtual-ai/frontend/offline-ai.js"></script><script src="../govirtual-ai/tours/' . $slug . '/data/offline-ai-data.js"></script>';
 if ($DRY) $idx = (string) file_get_contents("$SRC/$slug/index.html");
+$idx = preg_replace('#[ 	]*<link[^>]+govirtual-ai/frontend/guide\.css[^>]*>\s*#i', '', $idx);        // AI Guide lengkap tidak ikut DSD
+$idx = preg_replace('#[ 	]*<script[^>]+govirtual-ai/frontend/guide\.js[^>]*></script>\s*#i', '', $idx);
+$tag .= '<link rel="stylesheet" href="../assets/dsd-lite/dsd-lite.css"><script src="../assets/dsd-lite/dsd-lite.js" defer></script>';
 if (!str_contains($idx, 'offline-ai.js')) {
     $p = stripos($idx, '<script');
     $idx = $p === false ? $idx . $tag : substr($idx, 0, $p) . $tag . "\n" . substr($idx, $p);
@@ -166,7 +169,12 @@ if (is_array($reg)) {
     unset($R['analytics']);
     unset($R);
     if (isset($reg['DESTINATIONS']) && is_array($reg['DESTINATIONS'])) {
-        $reg['DESTINATIONS'] = array_values(array_filter($reg['DESTINATIONS'], static fn($d) => in_array($d['slug'] ?? $d['id'] ?? '', $builtTours, true)));
+        if (isset($reg['DESTINATIONS']['items']) && is_array($reg['DESTINATIONS']['items'])) {
+            $reg['DESTINATIONS']['items'] = array_values(array_filter($reg['DESTINATIONS']['items'], static fn($d) => in_array($d['slug'] ?? '', $builtTours, true)));
+            foreach ($reg['DESTINATIONS']['items'] as $i => &$di) $di['n'] = $i + 1;   // nomor urut ulang; kartu "di sini" dicocokkan lewat slug
+            unset($di);
+            if (!$reg['DESTINATIONS']['items']) unset($reg['DESTINATIONS']);
+        }
     }
     put("$OUT/smart-kit/packs/$REGION/_region.json", json_encode($reg, JSON_PRETTY_PRINT | JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES));
 }
@@ -224,6 +232,21 @@ if (!$DRY && is_dir("$SRC/webview")) {
         $ot = str_replace("+ '?embed=1&lang='", "+ (this.OI_WEBVIEW.indexOf('?') >= 0 ? '&' : '?') + 'embed=1&lang='", $ot);
         file_put_contents($oc, $ot);
     }
+}
+// ---------- DSD: tanpa tanya-jawab, tanpa News/CCTV, tanpa tautan Maps ----------
+if (!$DRY) {
+    foreach (['dsd-lite.js', 'dsd-lite.css'] as $f) if (is_file(__DIR__ . "/offline/$f")) cp(__DIR__ . "/offline/$f", "$OUT/assets/dsd-lite/$f"); else $notes[] = "BELUM ADA tools/dsd/offline/$f";
+    $patch = static function (string $rel, array $pairs) use ($OUT, &$notes): void {
+        $f = "$OUT/$rel"; $t = (string) @file_get_contents($f); if ($t === '') return;
+        foreach ($pairs as [$from, $to]) { if (str_contains($t, $from)) $t = str_replace($from, $to, $t); else $notes[] = "patch DSD tidak cocok di $rel: " . substr($from, 0, 50); }
+        file_put_contents($f, $t);
+    };
+    $patch('smart-kit/frontends/badung-ui/pages/menu.html', [[".filter(([id]) => CCTV_ON || id !== 'cctv')", ".filter(([id]) => id !== 'cctv' && id !== 'news')"]]);
+    $patch('smart-kit/frontends/badung-ui/pages/guide.html', [
+        ["const maps = (r) => r.maps || (r.lat != null ? 'https://www.google.com/maps/search/?api=1&query=' + encodeURIComponent(r.name + ' ' + (r.addr || '')) : '');", "const maps = () => '';"],
+        ["const u = r.url && c.id === 'stay' ? r.url : maps(r);", "const u = '';"],
+    ]);
+    $patch('smart-kit/m-guide.js', [["S.track('guide.go', { id: s.id }); window.open(u, '_blank', 'noopener');", "S.track('guide.go', { id: s.id });   // DSD: offline, tanpa tautan keluar"]]);
 }
 // ---------- font Google -> font lokal (semua html/css keluaran) ----------
 if (!$DRY && !empty($haveFonts) && is_file("$OUT/smart-kit/fonts/gf.css")) file_put_contents("$OUT/smart-kit/fonts/gf.css", '@import url("../../assets/dsd-fonts/dsd-fonts.css");' . "
