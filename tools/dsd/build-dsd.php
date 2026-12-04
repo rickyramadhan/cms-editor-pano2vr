@@ -76,7 +76,8 @@ if ($xml === null) { fwrite(STDERR, "pano.xml gagal diproses.\n"); exit(1); }
 say('2/8 membersihkan keluaran lama');
 // ---------- 2. bersihkan keluaran lokasi + bagian bersama ----------
 $shared = ['assets', 'smart-kit', 'govirtual-ai'];
-if (!$DRY) { rrmdir("$OUT/$slug"); foreach ($shared as $s) rrmdir("$OUT/$s"); @mkdir($OUT, 0777, true); }
+// bagian bersama (assets, smart-kit, govirtual-ai) TIDAK dihapus: ditimpa, supaya lokasi DSD lain tetap utuh dan paket selalu bisa dipakai selama build
+if (!$DRY) { rrmdir("$OUT/$slug"); @mkdir($OUT, 0777, true); }
 
 say('3/8 menyalin tur (tiles, media, video)');
 // ---------- 3. tur: salin ----------
@@ -156,14 +157,16 @@ $rf = "$SRC/smart-kit/packs/$REGION/_region.json";
 $reg = json_decode((string) file_get_contents($rf), true);
 if (is_array($reg)) {
     $R = &$reg['REGION'];
-    $R['tours'] = [$slug];
+    $builtTours = [$slug]; foreach (scandir($OUT) as $dn) if ($dn[0] !== '.' && $dn !== $slug && is_file("$OUT/$dn/index.html") && is_file("$OUT/$dn/pano.xml")) $builtTours[] = $dn;
+    sort($builtTours);
+    $R['tours'] = $builtTours;
     $R['live'] = ['source' => '', 'hide' => ['crowd', 'sim']];
     $R['features'] = array_merge((array) ($R['features'] ?? []), ['live' => false, 'news' => false, 'reel' => false, 'creators' => false]);
     $R['dsd'] = ['offline' => true, 'built' => date('Y-m-d')];
     unset($R['analytics']);
     unset($R);
     if (isset($reg['DESTINATIONS']) && is_array($reg['DESTINATIONS'])) {
-        $reg['DESTINATIONS'] = array_values(array_filter($reg['DESTINATIONS'], static fn($d) => ($d['slug'] ?? $d['id'] ?? '') === $slug));
+        $reg['DESTINATIONS'] = array_values(array_filter($reg['DESTINATIONS'], static fn($d) => in_array($d['slug'] ?? $d['id'] ?? '', $builtTours, true)));
     }
     put("$OUT/smart-kit/packs/$REGION/_region.json", json_encode($reg, JSON_PRETTY_PRINT | JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES));
 }

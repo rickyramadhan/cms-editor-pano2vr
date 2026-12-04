@@ -14,19 +14,28 @@ $job['pid'] = getmypid(); $job['started'] = (int) (microtime(true) * 1000); $job
 foreach ($req['slugs'] as $slug) {
     $job['current'] = $slug; $job['lines'][] = "== $slug"; $save();
     $cmd = [$req['php'], $req['builder'], $slug, '--src', $req['src'], '--out', $req['out'], '--max-level', (string) $req['maxLevel'], '--max-video', (string) $req['maxVideo']];
-    $p = proc_open($cmd, [1 => ['pipe', 'w'], 2 => ['pipe', 'w']], $pipes);
+    // keluaran ke berkas lalu dibaca bertahap: pipe tidak bisa non-blocking di Windows (log baru muncul setelah selesai)
+    $lf = $jobFile . '.out'; file_put_contents($lf, '');
+    $p = proc_open($cmd, [1 => ['file', $lf, 'a'], 2 => ['redirect', 1]], $pipes);
     if (!is_resource($p)) { $job['results'][] = ['slug' => $slug, 'ok' => false, 'msg' => 'PHP tidak dapat dijalankan']; $job['done']++; $save(); continue; }
-    stream_set_blocking($pipes[1], false); stream_set_blocking($pipes[2], false);
-    $buf = ''; $tail = []; $last = 0;
+    $pos = 0; $tail = []; $last = 0;
+    $drain = static function () use ($lf, &$pos, &$tail, &$job): void {
+        clearstatcache(true, $lf); $sz = (int) filesize($lf); if ($sz <= $pos) return;
+        $h = fopen($lf, 'rb'); fseek($h, $pos); $chunk = (string) fread($h, $sz - $pos); fclose($h);
+        $nl = strrpos($chunk, "
+"); if ($nl === false) return;
+        $pos += $nl + 1;
+        foreach (explode("
+", substr($chunk, 0, $nl)) as $ln) { $ln = rtrim($ln); if ($ln !== '') { $tail[] = $ln; $job['lines'][] = $ln; } }
+    };
     while (true) {
-        $buf .= (string) stream_get_contents($pipes[1]) . (string) stream_get_contents($pipes[2]);
-        while (($nl = strpos($buf, "\n")) !== false) { $ln = rtrim(substr($buf, 0, $nl)); $buf = substr($buf, $nl + 1); if ($ln !== '') { $tail[] = $ln; $job['lines'][] = $ln; } }
         $alive = proc_get_status($p)['running'];
-        if (time() - $last >= 3 || !$alive) { $save(); $last = time(); }
-        if (!$alive) { $buf .= (string) stream_get_contents($pipes[1]); break; }
-        usleep(150000);
+        $drain();
+        if (time() - $last >= 1 || !$alive) { $save(); $last = time(); }
+        if (!$alive) break;
+        usleep(250000);
     }
-    if (trim($buf) !== '') { $tail[] = trim($buf); $job['lines'][] = trim($buf); }
+    $drain();
     $code = proc_close($p);
     $total = ''; foreach ($tail as $t) if (str_starts_with($t, 'TOTAL')) $total = $t;
     $job['results'][] = ['slug' => $slug, 'ok' => $code === 0, 'msg' => $code === 0 ? ($total ?: 'selesai') : 'gagal (kode ' . $code . '): ' . end($tail)];
