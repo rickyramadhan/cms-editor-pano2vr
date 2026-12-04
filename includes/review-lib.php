@@ -210,8 +210,7 @@ function rvJsonRead(string $file): ?array
 {
     $s = @file_get_contents($file);
     if ($s === false) return null;
-    if (str_starts_with($s, '<?php') && ($nl = strpos($s, "
-")) !== false) $s = substr($s, $nl + 1);   // buang baris penjaga (LF atau CRLF)
+    if (str_starts_with($s, '<?php') && ($p = strpos($s, '?>')) !== false) $s = preg_replace('/^\r?\n/', '', substr($s, $p + 2));   // buang baris penjaga (LF atau CRLF)
     $d = json_decode($s, true);
     return is_array($d) ? $d : null;
 }
