@@ -3,7 +3,8 @@
  * Tombol di tiap grup panorama membuka modal: kiri = tur asli (iframe 1366x768, HUD Smart Kit apa adanya) di panorama itu, kanan = daftar hotspot.
  * Di tur: klik memilih hotspot, tarik menggeser (pano.updateHotspot), hotspot baru tampil sebagai salinan HUD asli, hotspot yang dihapus disembunyikan,
  * judul diperbarui langsung. Di daftar: ubah judul, ganti panorama tujuan (bergambar), Fokus, Hapus, dan Tambah hotspot (jenis + tujuan + judul, dipasang di
- * tengah pandangan). Perubahan hanya ditahan di sini; Simpan mengirimnya ke hotspot-editor-save.php (pano.xml + cadangan), lalu tur dimuat ulang sebagai verifikasi.
+ * tengah pandangan), dan Ukuran (persen, 100% = ukuran export Pano2VR; hotspot 3D tampak sebesar 1/distance3D, persen tersimpan di atribut cmssize pano.xml).
+ * Perubahan hanya ditahan di sini; Simpan mengirimnya ke hotspot-editor-save.php (pano.xml + cadangan), lalu tur dimuat ulang sebagai verifikasi.
  * Agen di dalam tur: assets/js/hotspot-live-agent.js (memakai assets/js/hotspot-calibration-engine.js).
  */
 (() => {
@@ -17,6 +18,9 @@
   const el = (tag, cls, text) => { const e = document.createElement(tag); if (cls) e.className = cls; if (text != null) e.textContent = text; return e; };
   const num = (n) => (Math.round(Number(n) * 100) / 100).toFixed(2);
   const VIEW = { w: 1366, h: 768 };
+  const SIZE_MIN = 20, SIZE_MAX = 300, SIZE_STEP = 5;   // sama dengan PANO_SIZE_MIN/MAX di includes/pano-memory.php
+  const clampSize = (v) => Math.max(SIZE_MIN, Math.min(SIZE_MAX, Math.round(Number(v) || 100)));
+  const distFor = (it, size) => (it.base > 0 ? it.base * 100 / size : 0);
   const KIND = { land: 'Hotspot darat', dg: 'Drone ke darat', air: 'Drone' };
   const skinLabel = (skin) => (/drone/i.test(skin) ? 'Drone' : /darat/i.test(skin) ? 'Hotspot darat' : /360_?video/i.test(skin) ? 'Video 360' : skin);
   const panoOf = (url) => S.panoramas.find((p) => url === '{' + p.value + '}' || url === '{' + p.nodeId + '}') || null;
@@ -238,6 +242,16 @@
     await reload();
   }
 
+  /* ukuran tersimpan (atribut cmssize) tidak dibaca pemutar, jadi dibaca langsung dari pano.xml tur; tanpa cmssize = 100% */
+  async function readSizes(nodeId) {
+    const r = await fetch(S.tourBase + 'pano.xml?v=' + Date.now(), { cache: 'no-store' });
+    if (!r.ok) throw new Error('pano.xml tidak dapat dibaca');
+    const doc = new DOMParser().parseFromString(await r.text(), 'application/xml'), out = {};
+    const pano = [...doc.getElementsByTagName('panorama')].find((p) => p.getAttribute('id') === nodeId);
+    if (pano) for (const h of pano.getElementsByTagName('hotspot')) { const v = Number(h.getAttribute('cmssize')); if (v >= SIZE_MIN && v <= SIZE_MAX) out[h.getAttribute('id')] = v; }
+    return out;
+  }
+
   async function pipeline(alive, warn) {
     win = null; progress('Memuat tur');
     const w = await loadTour(alive); alive(); win = w;
@@ -253,7 +267,12 @@
       console.warn('[hotspot-live]', e); warn.push(e.message); list = w.__HSLIVE.list();
     }
     alive();
-    for (const h of list) { items.set(h.id, { id: h.id, kind: h.kind, skin: h.skin, isNew: false, deleted: false, orig: { title: h.title, url: h.url, pan: h.pan, tilt: h.tilt }, cur: { title: h.title, url: h.url, pan: h.pan, tilt: h.tilt } }); order.push(h.id); }
+    const sizes = (await soft('Membaca ukuran hotspot', 10000, () => readSizes(node), warn)) || {}; alive();
+    for (const h of list) {
+      const size = sizes[h.id] || 100;   // base = jarak 3D pada 100%; 0 = bukan hotspot 3D (ukurannya diatur skin, tidak bisa diubah di sini)
+      items.set(h.id, { id: h.id, kind: h.kind, skin: h.skin, isNew: false, deleted: false, base: h.d3 > 0 ? h.d3 * size / 100 : 0, orig: { title: h.title, url: h.url, pan: h.pan, tilt: h.tilt, size }, cur: { title: h.title, url: h.url, pan: h.pan, tilt: h.tilt, size } });
+      order.push(h.id);
+    }
     if (order.length) { progress('Mengarahkan kamera'); await soft('Mengarahkan kamera', 4000, () => w.__HSLIVE.focus(order[0])); alive(); }   // kamera ke hotspot pertama; gagal = tidak masalah
   }
 
@@ -279,7 +298,7 @@
   }
 
   /* ---------- daftar hotspot ---------- */
-  const changed = (it) => it.isNew || it.deleted || it.cur.title !== it.orig.title || it.cur.url !== it.orig.url || Math.abs(it.cur.pan - it.orig.pan) > 0.0005 || Math.abs(it.cur.tilt - it.orig.tilt) > 0.0005;
+  const changed = (it) => it.isNew || it.deleted || it.cur.title !== it.orig.title || it.cur.url !== it.orig.url || Math.abs(it.cur.pan - it.orig.pan) > 0.0005 || Math.abs(it.cur.tilt - it.orig.tilt) > 0.0005 || it.cur.size !== it.orig.size;
   const statusOf = (it) => (it.deleted ? ['Dihapus', 'is-del'] : it.isNew ? ['Baru', 'is-new'] : changed(it) ? ['Diubah', 'is-mod'] : ['', '']);
   function posText(it) { return 'pan ' + num(it.cur.pan) + '° · tilt ' + num(it.cur.tilt) + '°'; }
 
@@ -298,7 +317,28 @@
     if (it.cur.url === '' || it.cur.url.startsWith('{')) { const se = el('select'); se.dataset.field = 'url'; se.dataset.panoThumbs = ''; se.setAttribute('aria-label', 'Panorama tujuan'); se.disabled = it.deleted; fillTargetOptions(se, it.cur.url, targetsForItem(it)); lu.append(se); }
     else { const ui = el('input'); ui.type = 'text'; ui.value = it.cur.url; ui.dataset.field = 'url'; ui.placeholder = 'https://… (tujuan)'; ui.setAttribute('aria-label', 'URL tujuan'); ui.disabled = it.deleted; lu.append(ui); }
     fields.append(lt, lu); a.append(fields);
+    a.append(sizeRow(it));
     return a;
+  }
+  /* Ukuran (persen): penggeser + kotak angka, ikut tampil langsung di tur. 100% = ukuran hasil export Pano2VR. */
+  function sizeRow(it) {
+    const row = el('div', 'hl-size');
+    row.append(el('span', 'hl-size-lab', 'Ukuran'));
+    if (!(it.base > 0)) { row.classList.add('is-off'); row.append(el('small', '', 'diatur skin (bukan hotspot 3D)')); return row; }
+    const rg = el('input'); rg.type = 'range'; rg.min = SIZE_MIN; rg.max = SIZE_MAX; rg.step = SIZE_STEP; rg.value = it.cur.size; rg.dataset.field = 'size'; rg.disabled = it.deleted; rg.setAttribute('aria-label', 'Ukuran hotspot (persen)');
+    const box = el('label', 'hl-size-num'); const nm = el('input'); nm.type = 'number'; nm.min = SIZE_MIN; nm.max = SIZE_MAX; nm.step = 1; nm.value = it.cur.size; nm.dataset.field = 'size'; nm.disabled = it.deleted; nm.setAttribute('aria-label', 'Ukuran hotspot dalam persen'); box.append(nm, el('i', '', '%'));
+    const reset = el('button', 'hl-link', '100%'); reset.type = 'button'; reset.dataset.act = 'size100'; reset.title = 'Kembalikan ke ukuran asli (hasil export Pano2VR)'; reset.hidden = it.cur.size === 100; reset.disabled = it.deleted;
+    row.append(rg, box, reset); return row;
+  }
+  function setSize(it, value, from) {   // from = kolom yang sedang diketik (nilainya tidak ditimpa supaya kursor tidak melompat)
+    it.cur.size = clampSize(value);
+    try { if (it.base > 0) win.__HSLIVE.setDist(it.id, distFor(it, it.cur.size)); } catch (err) { /* tur sedang dimuat */ }
+    const c = cardOf(it.id);
+    if (c) {
+      c.querySelectorAll('.hl-size [data-field="size"]').forEach((f) => { if (f !== from) f.value = it.cur.size; });
+      const b = c.querySelector('[data-act="size100"]'); if (b) b.hidden = it.cur.size === 100;
+    }
+    patchCard(it); refreshDirty();
   }
   function renderList() {
     els.hlList.replaceChildren();
@@ -333,8 +373,9 @@
   function reapply() {   // agen mengembalikan tur ke panorama ini (hotspot kembali ke posisi pano.xml): pasang ulang keadaan yang sedang disunting
     try {
       for (const it of items.values()) {
-        if (it.isNew) { if (!it.deleted) win.__HSLIVE.addPreview(it.id, it.cur.pan, it.cur.tilt, it.cur.title, it.skin, thumbFor(it.cur.url), { kind: it.kind, inAir: isAirNode(node) }); continue; }
+        if (it.isNew) { if (!it.deleted) win.__HSLIVE.addPreview(it.id, it.cur.pan, it.cur.tilt, it.cur.title, it.skin, thumbFor(it.cur.url), { kind: it.kind, inAir: isAirNode(node), dist: distFor(it, it.cur.size) }); continue; }
         win.__HSLIVE.setPos(it.id, it.cur.pan, it.cur.tilt); win.__HSLIVE.setTitle(it.id, it.cur.title); win.__HSLIVE.setHidden(it.id, it.deleted);
+        if (it.base > 0 && it.cur.size !== it.orig.size) win.__HSLIVE.setDist(it.id, distFor(it, it.cur.size));
         if (it.cur.url !== it.orig.url) win.__HSLIVE.setThumb(it.id, thumbFor(it.cur.url));
       }
     } catch (e) { /* tur sedang berpindah */ }
@@ -347,11 +388,17 @@
     document.addEventListener('input', (e) => {
       const f = e.target.closest && e.target.closest('.hl-modal .hl-item [data-field]'); if (!f) return;
       const it = items.get(f.closest('.hl-item').dataset.id); if (!it) return;
+      if (f.dataset.field === 'size') {   // kotak angka: nilai di luar batas saat masih diketik (mis. "1" menuju "120") belum diterapkan; dirapikan saat change
+        const v = Number(f.value); if (f.type === 'number' && !(v >= SIZE_MIN && v <= SIZE_MAX)) return;
+        setSize(it, v, f); return;
+      }
       if (f.dataset.field === 'title') { it.cur.title = f.value; try { win.__HSLIVE.setTitle(it.id, f.value); } catch (err) { /* tur sedang dimuat */ } }
       else { it.cur.url = f.value.trim(); }
       patchCard(it); refreshDirty();
     });
     document.addEventListener('change', (e) => {
+      const z = e.target.closest && e.target.closest('.hl-modal .hl-item input[type="number"][data-field="size"]');
+      if (z) { const it = items.get(z.closest('.hl-item').dataset.id); if (it) setSize(it, z.value.trim() === '' || !isFinite(Number(z.value)) ? it.cur.size : z.value); return; }   // rapikan angka di luar batas; kosong = kembali ke nilai terakhir
       const f = e.target.closest && e.target.closest('.hl-modal .hl-item select[data-field="url"]'); if (!f) return;
       const it = items.get(f.closest('.hl-item').dataset.id); if (!it) return;
       it.cur.url = f.value; try { win.__HSLIVE.setThumb(it.id, thumbFor(f.value)); } catch (err) { /* abaikan */ }
@@ -373,6 +420,7 @@
   function act(kind, id) {
     const it = items.get(id); if (!it || !win) return;
     if (kind === 'copy') { copyItem(id); return; }
+    if (kind === 'size100') { setSize(it, 100); return; }
     if (kind === 'focus') { highlight(id); win.__HSLIVE.select(id); win.__HSLIVE.focus(id); return; }
     if (kind === 'delete') {
       if (it.isNew) { win.__HSLIVE.removePreview(id); items.delete(id); order = order.filter((x) => x !== id); renderList(); }
@@ -383,12 +431,17 @@
   function enhanceCard(id) { const c = cardOf(id); const se = c && c.querySelector('select[data-field="url"]'); if (se && window.enhancePanoThumbSelect) window.enhancePanoThumbSelect(se); }
 
   /* hotspot baru di tengah pandangan (Tambah maupun Tempel): pratinjau HUD asli + kartu "Baru" */
-  function placeNew({ kind, skin, url, title, tpl, keepTarget }) {
+  function placeNew({ kind, skin, url, title, tpl, keepTarget, size = 100 }) {
     const c = win.__HSLIVE.viewCenter(), id = '__n' + (nextNew++);
     for (let k = 0; k < 12 && [...items.values()].some((x) => !x.deleted && Math.abs(x.cur.pan - c.pan) < 7 && Math.abs(x.cur.tilt - c.tilt) < 6); k++) c.pan += 9;   // jangan menumpuk di atas hotspot lain (mis. hotspot yang baru ditambahkan di titik yang sama)
-    items.set(id, { id, kind, skin, isNew: true, deleted: false, tpl, keepTarget: !!keepTarget, orig: { title: '', url: '', pan: c.pan, tilt: c.tilt }, cur: { title, url, pan: c.pan, tilt: c.tilt } });
+    // jarak 3D dasar (100%) = contoh yang dipakai server bila ada di panorama ini, lalu hotspot sejenis di sini; selain itu jarak pratinjau agen dianggap 100%
+    const ref = (tpl && tpl.node === node && items.get(tpl.id)) || [...items.values()].find((x) => !x.isNew && x.skin === skin && x.kind === kind && x.base > 0) || null;
+    size = clampSize(size);
+    const it = { id, kind, skin, isNew: true, deleted: false, tpl, keepTarget: !!keepTarget, base: ref ? ref.base : 0, orig: { title: '', url: '', pan: c.pan, tilt: c.tilt, size: 100 }, cur: { title, url, pan: c.pan, tilt: c.tilt, size } };
+    items.set(id, it);
     order.push(id);
-    const real = win.__HSLIVE.addPreview(id, c.pan, c.tilt, title, skin, thumbFor(url), { kind, inAir: isAirNode(node) });
+    const real = win.__HSLIVE.addPreview(id, c.pan, c.tilt, title, skin, thumbFor(url), { kind, inAir: isAirNode(node), dist: distFor(it, size) });
+    if (!(it.base > 0)) { const d = win.__HSLIVE.distOf(id); if (d > 0) it.base = d; if (it.base > 0 && size !== 100) win.__HSLIVE.setDist(id, distFor(it, size)); }
     renderList(); highlight(id); win.__HSLIVE.select(id); refreshDirty();
     return real;
   }
@@ -402,7 +455,7 @@
     const it = items.get(id); if (!it || it.deleted) return;
     const from = S.panoramas.find((p) => p.nodeId === node);
     // contoh atribut untuk Simpan = hotspot asli ini (gambar, ukuran, jarak 3D, arah tiba); hotspot yang belum disimpan memakai contohnya sendiri
-    clip = { location: S.location, fromNode: node, fromName: from ? from.name : node, fromId: it.isNew ? '' : it.id, title: it.cur.title, url: it.cur.url, skin: it.skin, tpl: it.isNew ? (it.tpl || {}) : { node, id: it.id }, at: Date.now() };
+    clip = { location: S.location, fromNode: node, fromName: from ? from.name : node, fromId: it.isNew ? '' : it.id, title: it.cur.title, url: it.cur.url, skin: it.skin, size: it.cur.size || 100, tpl: it.isNew ? (it.tpl || {}) : { node, id: it.id }, at: Date.now() };
     clipSave(); renderClip();
     toast('Hotspot "' + (it.cur.title || it.id) + '" disalin. Buka panorama lain, lalu tekan Tempel di sini (atau Ctrl+V).', 'info');
   }
@@ -424,7 +477,7 @@
     const tgt = panoOf(clip.url); if (tgt && tgt.nodeId === node) { toast('Tujuan hotspot tersalin adalah panorama ini sendiri.', 'warn'); return; }
     const kind = clipKind(), skin = KINDMODE ? skinOfKind(kind) : clip.skin;
     const tpl = skin === clip.skin ? clip.tpl : (SK.find((s) => s.skin === skin) || {});   // format sumber tidak sesuai jenisnya (data lama): contoh dari skin yang benar
-    placeNew({ kind, skin, url: clip.url, title: clip.title, tpl, keepTarget: true });
+    placeNew({ kind, skin, url: clip.url, title: clip.title, tpl, keepTarget: true, size: clip.size || 100 });
     toast('Hotspot "' + clip.title + '" ditempel di tengah pandangan' + (KINDMODE ? ' sebagai ' + KIND[kind] : '') + '. Tarik ke posisinya, lalu Simpan.', 'info');
   }
   /* Ctrl+C / Ctrl+V di modal maupun di dalam tur (iframe), selama fokus tidak di kolom isian */
@@ -459,6 +512,7 @@
       if (it.isNew) { try { win.__HSLIVE.removePreview(it.id); } catch (e) { /* abaikan */ } items.delete(it.id); order = order.filter((x) => x !== it.id); continue; }
       it.cur = { ...it.orig }; it.deleted = false;
       win.__HSLIVE.setPos(it.id, it.orig.pan, it.orig.tilt); win.__HSLIVE.setTitle(it.id, it.orig.title); win.__HSLIVE.setHidden(it.id, false); win.__HSLIVE.setThumb(it.id, thumbFor(it.orig.url));
+      if (it.base > 0) win.__HSLIVE.setDist(it.id, distFor(it, it.orig.size));
     }
     selected = null; try { win.__HSLIVE.select(null); } catch (e) { /* abaikan */ }
     renderList(); refreshDirty(); toast('Perubahan dibatalkan.', 'info');
@@ -472,13 +526,14 @@
       if (it.isNew) {
         if (it.deleted) continue;
         if (!it.cur.title.trim()) { toast('Hotspot baru belum diberi judul.', 'warn'); highlight(it.id); return; }
-        add.push({ title: it.cur.title.trim(), url: it.cur.url, pan: it.cur.pan, tilt: it.cur.tilt, skinid: it.skin, copyFromNode: it.tpl && it.tpl.node, copyFromId: it.tpl && it.tpl.id, keepTarget: !!it.keepTarget });   // keepTarget: hasil Tempel membawa arah tiba hotspot asal (server memakainya hanya bila tujuannya sama)
+        add.push({ title: it.cur.title.trim(), url: it.cur.url, pan: it.cur.pan, tilt: it.cur.tilt, skinid: it.skin, size: it.cur.size, copyFromNode: it.tpl && it.tpl.node, copyFromId: it.tpl && it.tpl.id, keepTarget: !!it.keepTarget });   // keepTarget: hasil Tempel membawa arah tiba hotspot asal (server memakainya hanya bila tujuannya sama)
       } else if (it.deleted) del.push(it.id);
       else {
         const f = {};
         if (it.cur.title !== it.orig.title) f.title = it.cur.title.trim();
         if (it.cur.url !== it.orig.url) f.url = it.cur.url;
         if (Math.abs(it.cur.pan - it.orig.pan) > 0.0005 || Math.abs(it.cur.tilt - it.orig.tilt) > 0.0005) { f.pan = it.cur.pan; f.tilt = it.cur.tilt; }
+        if (it.cur.size !== it.orig.size) f.size = it.cur.size;
         if (Object.keys(f).length) update.push({ id: it.id, ...f });
       }
     }

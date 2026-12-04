@@ -6,10 +6,12 @@ declare(strict_types=1);
  * (assets/js/hotspot-live-editor.js + assets/js/hotspot-live-agent.js, berjalan di dalam tur sungguhan dengan HUD Smart Kit asli).
  *
  * Satu panorama per panggilan. Operasi (semua opsional):
- *   update : [ { id, title?, url?, pan?, tilt? } ]   ubah hotspot yang sudah ada (judul, tujuan "{node}" atau URL, posisi)
+ *   update : [ { id, title?, url?, pan?, tilt?, size? } ]   ubah hotspot yang sudah ada (judul, tujuan "{node}" atau URL, posisi, ukuran %)
  *   delete : [ id, ... ]                              hapus hotspot
- *   add    : [ { title, url, pan, tilt, skinid, copyFromNode?, copyFromId? } ]   hotspot baru = salinan atribut sebuah hotspot contoh
- *            berjenis (skinid) yang sama (gambar, ukuran, jarak 3D ikut), dengan id baru PointNN, judul/tujuan/posisi baru, tanpa "target" (arah tiba)
+ *   add    : [ { title, url, pan, tilt, skinid, size?, copyFromNode?, copyFromId? } ]   hotspot baru = salinan atribut sebuah hotspot contoh
+ *            berjenis (skinid) yang sama (gambar, jarak 3D ikut), dengan id baru PointNN, judul/tujuan/posisi baru, tanpa "target" (arah tiba)
+ * Ukuran (size) = persen terhadap ukuran export Pano2VR, lewat distance3D + atribut cmssize (lihat panoHotspotSetSize di pano-memory.php);
+ * hanya untuk hotspot 3D (use3D=1).
  * Semua sasaran divalidasi dulu: satu yang tidak valid / tidak ditemukan = tidak ada yang ditulis. pano.xml dicadangkan dulu
  * (data/backups, jenis "media"). Perubahan pada hotspot yang sudah ada (judul/tujuan/posisi) dicatat ke memori pano.xml supaya bisa
  * dipulihkan bila tur di-export ulang dari Pano2VR; hotspot BARU dan penghapusan tidak ikut dipulihkan otomatis.
@@ -40,6 +42,12 @@ function heUrl(mixed $value): string
     if ($url === '' || preg_match('/^\{[A-Za-z0-9_-]{1,100}\}$/D', $url)) return $url;
     if (preg_match('#^https?://[^\s<>"\']{1,500}$#i', $url)) return $url;
     throw new RuntimeException('Tujuan hotspot tidak valid: ' . mb_substr($url, 0, 60) . ' (pakai {id panorama} atau alamat https://…).');
+}
+
+function heSize(mixed $value, string $label): int
+{
+    if (!is_numeric($value) || (int) round((float) $value) < PANO_SIZE_MIN || (int) round((float) $value) > PANO_SIZE_MAX) throw new RuntimeException($label . ' harus ' . PANO_SIZE_MIN . '–' . PANO_SIZE_MAX . '%.');
+    return (int) round((float) $value);
 }
 
 function heAngle(mixed $value, string $label, float $limit): float
@@ -132,6 +140,10 @@ function heApply(string $projectRoot, string $locationId, array $in): array
         if (array_key_exists('url', $u)) { $fields['url'] = heUrl($u['url']); heCheckFormat($kinds, $find($id)->getAttribute('skinid'), $fields['url'], 'Hotspot ' . $id); }
         if (array_key_exists('pan', $u)) $fields['pan'] = heAngle($u['pan'], 'Pan hotspot ' . $id, 3600);
         if (array_key_exists('tilt', $u)) $fields['tilt'] = heAngle($u['tilt'], 'Tilt hotspot ' . $id, 90);
+        if (array_key_exists('size', $u)) {
+            $fields['size'] = heSize($u['size'], 'Ukuran hotspot ' . $id);
+            if (!panoHotspotCanSize($find($id))) throw new RuntimeException('Hotspot ' . $id . ' bukan hotspot 3D (use3D), jadi ukurannya diatur skin dan tidak bisa diubah dari sini. Tidak ada yang diubah.');
+        }
         if ($fields !== []) { $plan['update'][$id] = $fields; $touched[$id] = true; }
     }
     foreach ($deletes as $id) {
@@ -146,7 +158,7 @@ function heApply(string $projectRoot, string $locationId, array $in): array
         if (!preg_match('/^[A-Za-z0-9_-]{1,80}$/D', $skin)) throw new RuntimeException('Jenis hotspot baru #' . ($i + 1) . ' tidak valid.');
         $row = ['skin' => $skin, 'title' => heTitle($a['title'] ?? ''), 'url' => heUrl($a['url'] ?? ''), 'pan' => heAngle($a['pan'] ?? null, 'Pan hotspot baru', 3600), 'tilt' => heAngle($a['tilt'] ?? null, 'Tilt hotspot baru', 90),
             'fromNode' => preg_match('/^[A-Za-z][A-Za-z0-9_-]{0,63}$/D', (string) ($a['copyFromNode'] ?? '')) ? (string) $a['copyFromNode'] : '', 'fromId' => preg_match('/^[A-Za-z][A-Za-z0-9_-]{0,63}$/D', (string) ($a['copyFromId'] ?? '')) ? (string) $a['copyFromId'] : '',
-            'keepTarget' => !empty($a['keepTarget'])];   // hasil Salin-Tempel: arah tiba (target) hotspot asal ikut, bila tujuannya sama
+            'keepTarget' => !empty($a['keepTarget']), 'size' => array_key_exists('size', $a) ? heSize($a['size'], 'Ukuran hotspot baru') : 100];   // hasil Salin-Tempel: arah tiba (target) hotspot asal ikut, bila tujuannya sama
         if ($row['title'] === '') throw new RuntimeException('Hotspot baru #' . ($i + 1) . ' belum diberi judul.');
         heCheckFormat($kinds, $skin, $row['url'], 'Hotspot baru "' . $row['title'] . '"');
         $row['template'] = heTemplate($xpath, $pano, $skin, $row['fromNode'], $row['fromId']);
@@ -169,6 +181,12 @@ function heApply(string $projectRoot, string $locationId, array $in): array
     foreach ($plan['update'] as $id => $fields) {
         $el = $find($id);
         foreach ($fields as $name => $value) {
+            if ($name === 'size') {   // ukuran: distance3D + cmssize; memori mencatat persennya ('' = kembali 100% = sama dengan export, catatan dihapus)
+                if (panoHotspotSize($el) === $value) continue;
+                panoHotspotSetSize($el, $value);
+                $memory[$nodeId . '|' . $id]['size'] = $value === 100 ? '' : (string) $value;
+                continue;
+            }
             $text = in_array($name, ['pan', 'tilt'], true) ? hcFmt((float) $value) : (string) $value;
             if (in_array($name, ['pan', 'tilt'], true) ? hcSame((float) $el->getAttribute($name), (float) $value) : $el->getAttribute($name) === $text) continue;
             $el->setAttribute($name, $text);
@@ -199,6 +217,9 @@ function heApply(string $projectRoot, string $locationId, array $in): array
             $new->setAttribute('use3D', '1');
             if ((float) $new->getAttribute('distance3D') <= 0) $new->setAttribute('distance3D', $row['skin'] === 'drone_icon_project' ? '571.503' : '475.718');
         }
+        // ukuran: contoh yang sudah diubah ukurannya dinormalkan dulu ke jarak dasarnya (cmssize contoh tidak ikut), lalu persen hotspot baru diterapkan
+        if (panoHotspotCanSize($new)) panoHotspotSetSize($new, $row['size']);
+        else $new->removeAttribute('cmssize');
         // hotspot baru memakai arah bawaan panorama tujuan (bisa diatur lewat kartu Audit); hasil Tempel dari hotspot yang tujuannya sama membawa arah tibanya
         if (!($row['keepTarget'] && trim($row['template']->getAttribute('url')) === $row['url'])) $new->removeAttribute('target');
         $indent = ($last instanceof DOMElement && $last->previousSibling instanceof DOMText && trim($last->previousSibling->nodeValue ?? '') === '') ? $last->previousSibling->nodeValue : "\n      ";

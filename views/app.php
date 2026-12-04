@@ -171,7 +171,7 @@
                 <a<?= $tabTopic('audit') ?> class="<?= $activeTab === 'audit' ? 'active' : '' ?> <?= isset($detectedTours[$selectedId]) ? '' : 'disabled' ?>" href="?tab=audit&amp;lokasi=<?= e($selectedId) ?>" <?= $activeTab === 'audit' ? 'aria-current="page"' : '' ?>><i data-lucide="clipboard-check" aria-hidden="true"></i><span><small>Peralatan</small>Audit</span><?= $tabFlag('audit') ?></a>
                 <a<?= $tabTopic('object') ?> class="<?= $activeTab === 'object' ? 'active' : '' ?> <?= isset($database[$selectedId]) ? '' : 'disabled' ?>" href="?tab=object&amp;lokasi=<?= e($selectedId) ?>" <?= $activeTab === 'object' ? 'aria-current="page"' : '' ?>><i data-lucide="scan-search" aria-hidden="true"></i><span><small>Konten</small>Object Informasi</span><?= $tabFlag('object') ?></a>
                 <a class="<?= $activeTab === 'urlloc' ? 'active' : '' ?>" href="?tab=urlloc&amp;lokasi=<?= e($selectedId) ?>" <?= $activeTab === 'urlloc' ? 'aria-current="page"' : '' ?>><i data-lucide="map-pinned" aria-hidden="true"></i><span><small>Konten</small>URL Lokasi</span></a>
-                <a class="<?= $activeTab === 'kalibrasi' ? 'active' : '' ?> <?= isset($detectedTours[$selectedId]) ? '' : 'disabled' ?>" href="?tab=kalibrasi&amp;lokasi=<?= e($selectedId) ?>" <?= $activeTab === 'kalibrasi' ? 'aria-current="page"' : '' ?>><i data-lucide="crosshair" aria-hidden="true"></i><span><small>Hotspot</small>Kalibrasi</span></a>
+                <a class="<?= $activeTab === 'kalibrasi' ? 'active' : '' ?> <?= isset($detectedTours[$selectedId]) ? '' : 'disabled' ?>" href="?tab=kalibrasi&amp;lokasi=<?= e($selectedId) ?>" <?= $activeTab === 'kalibrasi' ? 'aria-current="page"' : '' ?>><i data-lucide="crosshair" aria-hidden="true"></i><span><small>Panorama</small>Kalibrasi</span></a>
                 <a class="location-tab-project <?= $activeTab === 'skin' ? 'active' : '' ?>" href="?tab=skin&amp;lokasi=<?= e($selectedId) ?>" <?= $activeTab === 'skin' ? 'aria-current="page"' : '' ?>><i data-lucide="panel-top" aria-hidden="true"></i><span><small>Project</small>Template Skin</span></a>
             </nav>
             <?php if ($selectedId !== 'baru' && isset($detectedTours[$selectedId])): ?><a class="location-local-tour" href="<?= e(projectUrl(trim($detectedTours[$selectedId]['path'], '/') . '/')) ?>" target="_blank" rel="noopener"><i data-lucide="external-link" aria-hidden="true"></i><span>Kunjungi tur lokal</span></a><?php endif; ?>
@@ -846,7 +846,7 @@
             <div class="actions"><button type="button" class="save" id="uploadVideo">Upload & Timpa Video</button></div>
         </section>
     <?php elseif ($activeTab === 'urlloc'): require __DIR__ . '/lokasi-url-pane.php'; ?>
-    <?php elseif ($activeTab === 'kalibrasi'): require __DIR__ . '/hotspot-calibration-pane.php'; ?>
+    <?php elseif ($activeTab === 'kalibrasi'): require __DIR__ . '/panorama-calibration-pane.php'; ?>
     <?php elseif ($activeTab === 'inventaris'): $jenis = ($_GET['jenis'] ?? '') === 'video360' ? 'video360' : 'oi';
         $oiOffNote = 'Tidak aktif: tidak dipakai di tur, hanya data pendukung untuk AI Guide Node.';
         $oiActiveTotal = count(array_filter($inventoryObjects, static fn(array $r): bool => !empty($r['active']))); $oiOffTotal = count($inventoryObjects) - $oiActiveTotal;
@@ -1033,7 +1033,7 @@
                     $memoryRows = [];
                     foreach ($memoryPlan['translations'] as $item) $memoryRows[] = ['Terjemahan', $item['source'] . ' · ' . $item['code'], '', $item['value']];
                     foreach ($memoryPlan['panoramas'] as $item) $memoryRows[] = ['Panorama', $item['node'] . ' · ' . $item['field'], $item['from'], $item['value']];
-                    foreach ($memoryPlan['hotspots'] as $item) $memoryRows[] = ['Hotspot', $item['node'] . '/' . $item['hotspot'] . ' · ' . $item['field'], $item['from'], $item['value']];
+                    foreach ($memoryPlan['hotspots'] as $item) $memoryRows[] = ['Hotspot', $item['node'] . '/' . $item['hotspot'] . ' · ' . ($item['field'] === 'size' ? 'ukuran' : $item['field']), $item['from'], $item['show'] ?? $item['value']];
                     foreach ((array) ($memoryPlan['start'] ?? []) as $item) $memoryRows[] = ['Panorama awal', 'Start tur', $item['from'], $item['value']];
                 ?>
                 <div class="memory-banner" id="panoMemoryBanner" role="status">

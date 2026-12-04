@@ -9,7 +9,8 @@
  * Tak ada yang ditulis ke berkas di sini: semua perubahan dikirim ke CMS lewat callback dan baru disimpan setelah pengguna menekan Simpan.
  *
  * API: window.__HSLIVE.start({ select(id), move(id, pan, tilt), drop(id, pan, tilt), sceneLost() }), openScene(id), list(), select(id), focus(id), setPos(id, pan, tilt),
- *      setTitle(id, text), setHidden(id, on), addPreview(tempId, pan, tilt, title, skin, thumb, { kind: 'land'|'air'|'dg', inAir }), removePreview(tempId), viewCenter(), stop()
+ *      setTitle(id, text), setHidden(id, on), addPreview(tempId, pan, tilt, title, skin, thumb, { kind: 'land'|'air'|'dg', inAir, dist }), removePreview(tempId), viewCenter(), stop(),
+ *      setDist(id, distance3D) (ukuran: hotspot 3D tampak sebesar 1/distance3D), distOf(id)
  */
 (function () {
   'use strict';
@@ -52,7 +53,7 @@
     for (const id of ids()) {
       if (previews.has(id)) continue;
       const h = P().getHotspot(id); if (!h) continue;
-      out.push({ id, title: String(h.title || ''), url: String(h.url || ''), target: String(h.target || ''), skin: String(h.skinid || ''), pan: Number(h.pan), tilt: Number(h.tilt), kind: kindOf(h.div, h.skinid) });
+      out.push({ id, title: String(h.title || ''), url: String(h.url || ''), target: String(h.target || ''), skin: String(h.skinid || ''), pan: Number(h.pan), tilt: Number(h.tilt), kind: kindOf(h.div, h.skinid), d3: h.use3D ? Number(h.distance3D) || 0 : 0 });
     }
     return out;
   }
@@ -210,7 +211,7 @@
     // 3D distort seperti hotspot asli: skin.js memasang ggUse3d/gg3dDistance dari use3D/distance3D pano.xml, lalu pemutar menggambar hotspot dengan
     // perspective + rotateY/rotateX + translate3d sehingga menempel ke bola panorama. pano.addHotspot() tidak pernah menyetelnya (hasilnya datar),
     // jadi disetel di objek hotspot internal pemutar. Jarak 3D = contoh sejenis (drone 571.5, darat 475.7 di proyek Badung).
-    const d3 = Number(hit && hit.use3D && hit.distance3D) || (want === 'air' ? 571.503 : want ? 475.718 : 0);
+    const d3 = Number(opt && opt.dist) || Number(hit && hit.use3D && hit.distance3D) || (want === 'air' ? 571.503 : want ? 475.718 : 0);   // opt.dist: jarak dari editor (ukuran yang dipilih)
     if (d3 > 0 && (!hit || hit.use3D || !tpl)) use3d(tempId, d3);
     return real;
   }
@@ -228,9 +229,10 @@
       return true;
     } catch (e) { return false; }
   }
+  function distOf(id) { try { const h = internalHotspot(id); return h && h.j.ggUse3d ? Number(h.j.gg3dDistance) || 0 : 0; } catch (e) { return 0; } }
   function syncLen(id, tilt) { if (previews.has(id)) { const t = tagOf(divOf(id)); if (t) t.style.setProperty('--len', lenFor(tilt)); } }   // garis hotspot darat baru ikut tilt saat ditarik
   function removePreview(tempId) { previews.delete(tempId); try { P().removeHotspot(tempId); } catch (e) { /* sudah hilang */ } if (selected === tempId) selected = null; }
   function viewCenter() { return { pan: Number(P().getPan()), tilt: Number(P().getTilt()) }; }
 
-  window.__HSLIVE = { version: 1, start, stop, openScene, list, select: (id) => select(id, true), focus, setPos, setTitle, setHidden, setThumb: (id, thumb) => setThumb(divOf(id), thumb), addPreview, removePreview, viewCenter };
+  window.__HSLIVE = { version: 1, start, stop, openScene, list, select: (id) => select(id, true), focus, setPos, setTitle, setHidden, setThumb: (id, thumb) => setThumb(divOf(id), thumb), addPreview, removePreview, viewCenter, setDist: use3d, distOf };
 })();

@@ -14,6 +14,8 @@ declare(strict_types=1);
  */
 // Catatan: fungsi di berkas ini di-hoist PHP, sehingga require harus ada SEBELUM penjaga di bawah.
 require_once dirname(__DIR__) . '/language-manager.php';
+defined('PANO_SIZE_MIN') || define('PANO_SIZE_MIN', 20);    // batas ukuran hotspot (persen), lihat panoHotspotSetSize; di atas penjaga karena penjaga selalu kembali (fungsi di-hoist)
+defined('PANO_SIZE_MAX') || define('PANO_SIZE_MAX', 300);
 if (function_exists('panoMemoryFile')) return;
 
 function panoMemoryFile(string $tourDir): string
@@ -155,6 +157,36 @@ function panoMemoryUsedSources(DOMXPath $xpath): array
     return $used;
 }
 
+/*
+ * Ukuran hotspot dalam persen (editor "Edit di panorama"). Hotspot use3D digambar pemutar sebesar 1/distance3D
+ * (pano2vr_player.js: perspective + translate3d(0,0,-distance3D), atau scale(100/fov*tinggi/distance3D)), jadi ukuran diubah lewat
+ * distance3D: 100% = jarak hasil export Pano2VR, 50% = jarak dua kali lipat. Persen yang dipakai disimpan di atribut cmssize
+ * (diabaikan pemutar) supaya editor bisa menampilkannya lagi dan jarak dasarnya bisa dihitung balik: dasar = distance3D x cmssize / 100.
+ * Export ulang dari Pano2VR = kembali 100% (tanpa cmssize); memori pano mencatat persennya untuk "Terapkan ulang".
+ */
+function panoHotspotCanSize(DOMElement $hotspot): bool
+{
+    return (float) $hotspot->getAttribute('use3D') === 1.0 && (float) $hotspot->getAttribute('distance3D') > 0;
+}
+
+function panoHotspotSize(DOMElement $hotspot): int
+{
+    $size = (int) $hotspot->getAttribute('cmssize');
+    return $size >= PANO_SIZE_MIN && $size <= PANO_SIZE_MAX ? $size : 100;
+}
+
+/** Setel ukuran (persen) hotspot 3D; false bila hotspot bukan 3D. Ukuran 100 menghapus cmssize (sama dengan hasil export). */
+function panoHotspotSetSize(DOMElement $hotspot, int $size): bool
+{
+    if (!panoHotspotCanSize($hotspot)) return false;
+    $size = max(PANO_SIZE_MIN, min(PANO_SIZE_MAX, $size));
+    $base = (float) $hotspot->getAttribute('distance3D') * panoHotspotSize($hotspot) / 100;
+    $hotspot->setAttribute('distance3D', rtrim(rtrim(number_format($base * 100 / $size, 3, '.', ''), '0'), '.'));
+    if ($size === 100) $hotspot->removeAttribute('cmssize');
+    else $hotspot->setAttribute('cmssize', (string) $size);
+    return true;
+}
+
 /** Daftar perubahan tersimpan yang belum ada di pano.xml ini. */
 function panoMemoryPlan(DOMDocument $dom, array $data): array
 {
@@ -182,6 +214,11 @@ function panoMemoryPlan(DOMDocument $dom, array $data): array
         $element = $xpath->query('//panorama[@id=' . panoMemoryLiteral($nodeId) . ']//hotspot[@id=' . panoMemoryLiteral($hotspotId) . ']')?->item(0);
         if (!$element instanceof DOMElement) continue;
         foreach ((array) $fields as $field => $value) {
+            if ($field === 'size') {   // ukuran (persen) dari editor "Edit di panorama"; nilai mentah untuk diterapkan, 'show' untuk banner
+                $want = (int) $value; $now = panoHotspotSize($element);
+                if ($want >= PANO_SIZE_MIN && $want <= PANO_SIZE_MAX && $want !== $now && panoHotspotCanSize($element)) $plan['hotspots'][] = ['node' => $nodeId, 'hotspot' => $hotspotId, 'field' => 'size', 'from' => $now . '%', 'value' => (string) $want, 'show' => $want . '%'];
+                continue;
+            }
             if (!in_array($field, ['title', 'url', 'target', 'pan', 'tilt'], true)) continue;   // pan/tilt: posisi hasil Kalibrasi Hotspot (includes/hotspot-calibration.php)
             $differs = in_array($field, ['pan', 'tilt'], true) ? abs((float) $element->getAttribute($field) - (float) $value) > 0.0005 : $element->getAttribute($field) !== (string) $value;
             if ($differs) $plan['hotspots'][] = ['node' => $nodeId, 'hotspot' => $hotspotId, 'field' => (string) $field, 'from' => $element->getAttribute($field), 'value' => (string) $value];
@@ -234,7 +271,9 @@ function panoMemoryApply(DOMDocument $dom, array $plan, string $root): int
     }
     foreach ($plan['hotspots'] as $item) {
         $element = $xpath->query('//panorama[@id=' . panoMemoryLiteral($item['node']) . ']//hotspot[@id=' . panoMemoryLiteral($item['hotspot']) . ']')?->item(0);
-        if ($element instanceof DOMElement) { $element->setAttribute($item['field'], $item['value']); $applied++; }
+        if (!$element instanceof DOMElement) continue;
+        if ($item['field'] === 'size') { if (panoHotspotSetSize($element, (int) $item['value'])) $applied++; continue; }
+        $element->setAttribute($item['field'], $item['value']); $applied++;
     }
     foreach ((array) ($plan['start'] ?? []) as $item) {
         if (panoStartApply($dom, $xpath, (string) $item['node'], (float) $item['pan'], (float) $item['tilt'], (float) $item['fov'])) $applied++;

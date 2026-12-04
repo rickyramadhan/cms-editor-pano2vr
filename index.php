@@ -1188,7 +1188,7 @@ $selectedPanoramas = isset($detectedTours[$selectedId]) ? readPanoramaNodes($pro
 // Nama panorama untuk pilihan/pratinjau: judul di pano.xml bila bermakna; bila kosong atau placeholder Pano2VR ("default1"), pakai "Nama scene" dari Smart Kit
 // (packs/<wilayah>/<lokasi>/content.json › SCENE_NAMES, diisi di Smart Hub); bila tetap kosong, tampilan jatuh ke node ID. Hasilnya di kunci 'name'.
 $smartSceneNames = [];
-if ($selectedPanoramas !== [] && $activeTab === 'object') {
+if ($selectedPanoramas !== [] && in_array($activeTab, ['object', 'kalibrasi'], true)) {   // kalibrasi: nama panorama di Blur privasi
     try {
         if (!defined('SMART_HUB_INCLUDE_ONLY')) define('SMART_HUB_INCLUDE_ONLY', true);
         require_once __DIR__ . '/smart-hub.php';
@@ -1245,6 +1245,27 @@ if ($activeTab === 'kalibrasi' && isset($detectedTours[$selectedId])) {
         'tourBase' => projectUrl(trim((string) $detectedTours[$selectedId]['path'], '/') . '/'),
         'undo' => hcJournalSummary($hcalTourDir),
         'csrf' => (string) ($_SESSION['cms_csrf'] ?? ''),
+    ];
+}
+// Panorama Kalibrasi punya dua sub-tab: Hotspot bertabrakan (hcal, di atas) dan Blur privasi (wajah, plat nomor, papan reklame; includes/panorama-blur.php).
+// Pilihan terakhir diingat di sesi, supaya pindah lokasi di sidebar tetap di sub-tab yang sama.
+$kalSub = 'hotspot';
+if ($activeTab === 'kalibrasi') {
+    $kalRequested = (string) ($_GET['kal'] ?? '');
+    if (in_array($kalRequested, ['hotspot', 'blur'], true)) $_SESSION['cms_kal_sub'] = $kalRequested;
+    $kalSub = (string) ($_SESSION['cms_kal_sub'] ?? 'hotspot') === 'blur' ? 'blur' : 'hotspot';
+}
+$pbState = null;
+if ($activeTab === 'kalibrasi' && $kalSub === 'blur' && isset($detectedTours[$selectedId])) {
+    require_once __DIR__ . '/includes/panorama-blur.php';
+    [$pbOk, $pbWhy] = pbAvailability();
+    $pbState = [
+        'location' => $selectedId,
+        'name' => $hcalState['name'] ?? humanizeLocationId($selectedId),
+        'csrf' => (string) ($_SESSION['cms_csrf'] ?? ''),
+        'available' => $pbOk,
+        'reason' => $pbWhy,
+        'panoramas' => array_map(static fn(array $p): array => ['node' => (string) $p['nodeId'], 'name' => (string) (($p['name'] ?? '') !== '' ? $p['name'] : ''), 'thumb' => (string) ($p['thumbnail'] ?? '')], $selectedPanoramas),
     ];
 }
 $videoOnlineBases = [];   // tab Video: alamat tur online (dari Daftar URL) sebagai cadangan pratinjau bila file video tidak ada di komputer ini (file besar tidak ikut git)
