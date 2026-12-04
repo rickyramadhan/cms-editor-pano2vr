@@ -24,6 +24,7 @@ $routes = [
     'smart-schema' => 'smart-schema.php',
     'smart-frontend' => 'smart-frontend.php',
     'optimizer' => 'optimizer.php',
+    'dsd-export' => 'dsd-export.php',
     'translation-center' => 'translation-center.php',
     'tour-setup' => 'tour-setup.php',
     'pano-memory' => 'pano-memory-restore.php',
