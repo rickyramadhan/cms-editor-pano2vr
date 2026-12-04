@@ -126,15 +126,16 @@ function rvTeasers(array $tour): array
     return $out;
 }
 
+/**
+ * Thumbnail = panorama itu sendiri: sisi depan kubus (cf_0, arah awal pan 0) pada level terkecil (l_0, satu tile utuh).
+ * JANGAN memakai images/ht_node_thumb_*_<node>_*: itu thumbnail hotspot (gambar panorama TUJUAN), bukan panorama node ini.
+ * Level lebih besar dari l_0 berisi banyak tile, tile_0 hanya satu potongan, jadi tidak dipakai.
+ */
 function rvThumb(array $tour, string $nodeId): string
 {
     $dir = $tour['dir'];
     foreach (['jpg', 'jpeg', 'webp', 'png'] as $ext) if (is_file("$dir/images/category_thumbnail_$nodeId.$ext")) return rvUrl("$dir/images/category_thumbnail_$nodeId.$ext");
-    foreach (glob("$dir/images/*_{$nodeId}_*.{webp,jpg,png}", GLOB_BRACE) ?: [] as $f) return rvUrl($f);
-    foreach (['l_0', 'l_1', 'l_2'] as $level) foreach (['webp', 'jpg', 'png'] as $ext) {
-        $m = glob("$dir/tiles/$nodeId/cf_*/$level/c_0/tile_0.$ext") ?: [];
-        if ($m) { sort($m, SORT_NATURAL); return rvUrl($m[0]); }
-    }
+    foreach (['webp', 'jpg', 'png'] as $ext) if (is_file("$dir/tiles/$nodeId/cf_0/l_0/c_0/tile_0.$ext")) return rvUrl("$dir/tiles/$nodeId/cf_0/l_0/c_0/tile_0.$ext");
     return '';
 }
 
