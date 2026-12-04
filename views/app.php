@@ -843,7 +843,8 @@
                 </article>
             </div>
             <div class="voice-progress" id="videoProgress" data-cms-toast>Pilih satu atau dua video (WebM atau MP4) untuk diunggah.</div>
-            <div class="actions"><button type="button" class="save" id="uploadVideo">Upload & Timpa Video</button></div>
+            <div class="video-upload-bar" id="videoUploadBar" role="progressbar" aria-label="Progres upload video" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0" hidden><span></span></div>
+            <div class="actions"><button type="button" class="translate" id="cancelVideoUpload" hidden>Batalkan upload</button><button type="button" class="save" id="uploadVideo">Upload & Timpa Video</button></div>
         </section>
     <?php elseif ($activeTab === 'urlloc'): require __DIR__ . '/lokasi-url-pane.php'; ?>
     <?php elseif ($activeTab === 'kalibrasi'): require __DIR__ . '/panorama-calibration-pane.php'; ?>
@@ -3828,7 +3829,17 @@ if (videoLocation) {
             document.getElementById('videoProgress').textContent = 'Pratinjau ' + type + ': ' + file.name + ' (belum diunggah). Tekan \u201cUpload & Timpa Video\u201d untuk menerapkan.';
         });
     });
-    document.getElementById('uploadVideo').addEventListener('click', async function () {
+    /* Upload dengan progres nyata (XHR, karena fetch tidak melaporkan progres kirim). Server lokal menerima ±300 MB/dtk, jadi upload
+       yang lambat hampir selalu berarti file sumbernya dibaca lambat: mis. dipilih dari NAS (\\gvt-nas lewat Wi-Fi ±3-7 MB/dtk) atau
+       Google Drive. Teks progres selalu diawali "Mengunggah"/"Menyimpan" agar cms-toast tidak memunculkan toast per pembaruan. */
+    const uploadButton = document.getElementById('uploadVideo'), cancelUpload = document.getElementById('cancelVideoUpload'), uploadBar = document.getElementById('videoUploadBar');
+    let uploadXhr = null;
+    const sizeMb = (bytes) => (bytes / 1048576).toLocaleString('id-ID', { maximumFractionDigits: bytes >= 104857600 ? 0 : 1 });
+    const etaText = (sec) => sec >= 90 ? Math.round(sec / 60) + ' mnt' : Math.max(1, Math.round(sec)) + ' dtk';
+    const setUploadBar = (pct) => { uploadBar.firstElementChild.style.width = pct.toFixed(1) + '%'; uploadBar.setAttribute('aria-valuenow', String(Math.floor(pct))); };
+    const localServer = /^(localhost|127\.|\[::1\]$)/.test(location.hostname);
+    cancelUpload.addEventListener('click', () => { if (uploadXhr) uploadXhr.abort(); });
+    uploadButton.addEventListener('click', async () => {
         const mobile = document.getElementById('mobileFile').files[0];
         const desktop = document.getElementById('desktopFile').files[0];
         const progress = document.getElementById('videoProgress');
@@ -3836,19 +3847,41 @@ if (videoLocation) {
         const form = new FormData();
         form.append('csrf', voiceCsrf); form.append('id_lokasi', videoLocation.value);
         if (mobile) form.append('mobile', mobile); if (desktop) form.append('desktop', desktop);
-        this.disabled = true; progress.textContent = 'Mengunggah video…';
+        const label = 'video ' + [mobile && 'mobile', desktop && 'desktop'].filter(Boolean).join(' + ');
+        ['mobilePreview', 'desktopPreview'].forEach((id) => document.getElementById(id)?.pause());   // pratinjau yang diputar ikut membaca file yang sama dari sumbernya
+        uploadButton.disabled = true; cancelUpload.hidden = false; cancelUpload.disabled = false; uploadBar.hidden = false; setUploadBar(0);
+        progress.textContent = 'Mengunggah ' + label + ' (' + sizeMb((mobile?.size || 0) + (desktop?.size || 0)) + ' MB)…';
+        const xhr = uploadXhr = new XMLHttpRequest(), started = performance.now(), samples = [];
+        let slow = false;
+        xhr.upload.onprogress = (event) => {
+            if (!event.lengthComputable || !event.total) return;
+            const now = performance.now(), pct = event.loaded / event.total * 100;
+            samples.push([now, event.loaded]); while (samples.length > 2 && now - samples[0][0] > 5000) samples.shift();   // kecepatan 5 detik terakhir
+            const span = (now - samples[0][0]) / 1000, rate = span > 0.4 ? (event.loaded - samples[0][1]) / span : 0;
+            if (localServer && now - started > 3000 && rate > 0 && rate < 20 * 1048576) slow = true;
+            let text = 'Mengunggah ' + label + ' · ' + Math.floor(pct) + '% · ' + sizeMb(event.loaded) + ' / ' + sizeMb(event.total) + ' MB';
+            if (rate > 0 && event.loaded < event.total) text += ' · ' + (rate / 1048576).toLocaleString('id-ID', { maximumFractionDigits: 1 }) + ' MB/dtk · sisa ±' + etaText((event.total - event.loaded) / rate);
+            if (slow) text += '. File terbaca lambat dari lokasinya (mis. folder NAS atau Google Drive); salin video ke disk laptop dulu agar upload hanya beberapa detik.';
+            progress.textContent = text; setUploadBar(pct);
+        };
+        xhr.upload.onload = () => { setUploadBar(100); cancelUpload.disabled = true; progress.textContent = 'Menyimpan video di server…'; };   // body sudah terkirim: batal tidak lagi menjamin video lama utuh
+        const finished = new Promise((resolve, reject) => {
+            xhr.onload = () => resolve(xhr);
+            xhr.onerror = () => reject(new Error('koneksi ke server terputus.'));
+            xhr.onabort = () => reject(Object.assign(new Error('dibatalkan'), { aborted: true }));
+        });
+        xhr.open('POST', 'upload-video.php'); xhr.send(form);
         try {
-            const response = await fetch('upload-video.php', { method: 'POST', body: form });
-            const responseText = await response.text();
+            const response = await finished;
             let result;
-            try { result = JSON.parse(responseText); }
+            try { result = JSON.parse(response.responseText); }
             catch (_) { throw new Error(response.status === 413 ? 'Ukuran video melebihi batas upload server.' : 'Server mengembalikan respons yang tidak valid (HTTP ' + response.status + ').'); }
-            if (!response.ok || !result.success) throw new Error(result.message || 'Upload gagal.');
-            progress.textContent = result.message;
+            if (response.status < 200 || response.status >= 300 || !result.success) throw new Error(result.message || 'Upload gagal.');
+            progress.textContent = result.message + ' Waktu upload ±' + etaText((performance.now() - started) / 1000) + '.';
             document.getElementById('mobileFile').value = ''; document.getElementById('desktopFile').value = '';
             refreshVideoStatus();
-        } catch (error) { progress.textContent = 'Gagal: ' + error.message; }
-        finally { this.disabled = false; }
+        } catch (error) { progress.textContent = error.aborted ? 'Upload dibatalkan; video lama di tur tidak berubah.' : 'Gagal: ' + error.message; }
+        finally { uploadXhr = null; uploadButton.disabled = false; cancelUpload.hidden = true; uploadBar.hidden = true; }
     });
 }
 

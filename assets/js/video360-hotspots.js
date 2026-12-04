@@ -60,16 +60,14 @@
         + '<g class="bdg-v360__orb"><path d="M32 4a28 28 0 1 1-24.25 14" fill="none" stroke="#fff" stroke-width="3" stroke-linecap="round"/><path d="M3.2 12.6l4.6 5.6 6.2-3.9" fill="none" stroke="#fff" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"/></g>'
         + '<circle cx="32" cy="32" r="20" fill="#fff"/><path d="M27.5 23.5v17l13.5-8.5z" fill="#1a5cff"/></svg>';
     function fillMarker(box, s) {
-        $('.bdg-v360__t', box).textContent = titleOf(s.video);
-        $('.bdg-v360__k', box).textContent = 'Video 360°';
-        const d = $('.bdg-v360__d', box); d.textContent = fmtTime(durOf(s.video)); d.hidden = !d.textContent;
+        $('.bdg-v360__t', box).textContent = titleOf(s.video);   // sama dengan tur: hanya judul, tanpa "Video 360° · durasi"
         const img = $('img', box); const src = thumbOf(s.video); if (img.dataset.src !== src) { img.dataset.src = src; box.classList.remove('no-img'); img.src = src; }
         box.classList.toggle('is-missing', !videos.has(s.video));
     }
     function buildMarker(s, i) {
         const wrap = el('div', 'v3h-hs-root' + (i === sel ? ' is-selected' : '')); wrap.dataset.i = String(i);
         const box = el('div', 'bdg-v360'); box.setAttribute('role', 'button'); box.tabIndex = 0; box.setAttribute('aria-label', 'Hotspot ' + titleOf(s.video) + ' — seret untuk memindahkan');
-        box.innerHTML = '<span class="bdg-v360__hd"><b class="bdg-v360__t"></b><small><span class="bdg-v360__k"></span><span class="bdg-v360__d"></span></small></span>'
+        box.innerHTML = '<span class="bdg-v360__hd"><b class="bdg-v360__t"></b></span>'
             + '<span class="bdg-v360__c"><span class="bdg-v360__im"><img alt="" draggable="false"></span><span class="bdg-v360__bk"></span>' + ICON + '</span><span class="bdg-v360__q"></span>';
         $('img', box).addEventListener('error', () => box.classList.add('no-img'));
         fillMarker(box, s);

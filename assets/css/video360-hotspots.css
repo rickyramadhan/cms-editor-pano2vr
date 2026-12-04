@@ -45,7 +45,6 @@
 .v3h.no-kitcss .bdg-v360__im img { width: 100%; height: 100%; object-fit: cover; }
 .v3h.no-kitcss .bdg-v360__ic { position: absolute; left: 50%; top: 50%; width: 46px; height: 46px; transform: translate(-50%, -50%); }
 .v3h.no-kitcss .bdg-v360__hd { left: 0; bottom: 146px; transform: translateX(-50%); white-space: nowrap; text-align: center; text-shadow: 0 1px 3px #000; }
-.v3h.no-kitcss .bdg-v360__hd small { display: block; font-weight: 600; }
 
 /* panel kanan */
 .v3h-side { display: flex; flex-direction: column; gap: 12px; min-width: 0; }
