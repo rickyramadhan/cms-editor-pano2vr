@@ -242,6 +242,7 @@ if (!$DRY) {
         file_put_contents($f, $t);
     };
     $patch('smart-kit/frontends/badung-ui/pages/menu.html', [[".filter(([id]) => CCTV_ON || id !== 'cctv')", ".filter(([id]) => id !== 'cctv' && id !== 'news')"]]);
+    $patch('smart-kit/frontends/badung-ui/pages/menu.html', [["a.href = s.u; a.target = '_blank'; a.rel = 'noopener'; a.style.animationDelay", "a.href = '#'; a.onclick = (ev) => { ev.preventDefault(); (window.__dsdNote || window.top.__dsdNote || window.parent.__dsdNote)(); }; a.style.animationDelay"]]);
     $patch('smart-kit/frontends/badung-ui/pages/guide.html', [
         ["const maps = (r) => r.maps || (r.lat != null ? 'https://www.google.com/maps/search/?api=1&query=' + encodeURIComponent(r.name + ' ' + (r.addr || '')) : '');", "const maps = () => '';"],
         ["const u = r.url && c.id === 'stay' ? r.url : maps(r);", "const u = '';"],

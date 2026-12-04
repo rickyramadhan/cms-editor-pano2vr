@@ -1,2 +1,2 @@
-/* DSD: tanpa tanya-jawab. Kirana hanya bercerita. */
-.cp-form, .cpc-form, .cpc-chips, .cp-chat, .tour-chat__ai-btn, [class*="tour-chat__"] { display: none !important; }
+/* DSD: tanpa tanya-jawab dan tanpa cuaca. */
+.cp-form, .cpc-form, .cpc-chips, .cp-chat, .tour-chat__ai-btn, [class*="tour-chat__"], #wxb { display: none !important; }
