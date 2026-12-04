@@ -243,6 +243,11 @@ if (!$DRY) {
     };
     $patch('smart-kit/frontends/badung-ui/pages/menu.html', [[".filter(([id]) => CCTV_ON || id !== 'cctv')", ".filter(([id]) => id !== 'cctv' && id !== 'news')"]]);
     $patch('smart-kit/frontends/badung-ui/pages/menu.html', [["a.href = s.u; a.target = '_blank'; a.rel = 'noopener'; a.style.animationDelay", "a.href = '#'; a.onclick = (ev) => { ev.preventDefault(); (window.__dsdNote || window.top.__dsdNote || window.parent.__dsdNote)(); }; a.style.animationDelay"]]);
+    $patch('smart-kit/frontends/badung-ui/shell.html', [
+        ["</head>", "<style>/* DSD: tanpa cuaca, tanggal tetap */#wxb .tmp,#wxb .wi,#wxb .wt b,#wxb .div{display:none!important}#wxb{pointer-events:none;cursor:default}</style></head>"],
+        ["$('#wxb').onclick = () => SmartKit.open('live', { tab: 'now' });", "/* DSD: cuaca dimatikan */"],
+        ["const pull = () => BW.load().catch(() => {});", "const pull = () => {};"],
+    ]);
     $patch('smart-kit/frontends/badung-ui/pages/guide.html', [
         ["const maps = (r) => r.maps || (r.lat != null ? 'https://www.google.com/maps/search/?api=1&query=' + encodeURIComponent(r.name + ' ' + (r.addr || '')) : '');", "const maps = () => '';"],
         ["const u = r.url && c.id === 'stay' ? r.url : maps(r);", "const u = '';"],
