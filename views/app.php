@@ -2694,7 +2694,7 @@ if (objectList) {
         const activeTotal = objectRecords.filter(record => record.isActive).length, offTotal = objectRecords.length - activeTotal;
         const counter = document.getElementById('objectCount');
         if (counter) counter.innerHTML = '<span class="oi-chip oi-chip-on' + (animate ? ' pop' : '') + '"><i></i><b>' + activeTotal + '</b> Aktif</span><span class="oi-chip oi-chip-off' + (animate ? ' pop' : '') + '"><i></i><b>' + offTotal + '</b> Nonaktif</span>' + (shown.length !== objectRecords.length ? '<span class="oi-chip">' + shown.length + ' dari ' + objectRecords.length + '</span>' : '');
-        objectList.innerHTML = shown.map(({record,index}) => '<button type="button" class="object-item '+(record.isActive?'is-on':'is-off')+(index===selectedObject?' active':'')+(dupOf(index)?' is-dup':'')+'"'+(dupOf(index)?' style="--dup:'+dupOf(index).color+'"':'')+' data-object="'+index+'"><span class="oi-row"><strong>'+escapeObjectHtml(objectDisplayName(record))+'</strong><em class="oi-state">'+(record.isActive?'Aktif':'Nonaktif')+'</em></span><small>'+escapeObjectHtml(record.route_key)+' \u00b7 '+escapeObjectHtml(record.nodeID||'Tanpa node')+'</small>'+(dupOf(index)?'<span class="oi-dup"><i></i><span>Hotspot sama \u00d7'+dupOf(index).size+'</span>'+dupStatusHtml(dupOf(index))+'</span>':'')+'<span class="oi-trash" role="button" tabindex="0" data-trash="'+index+'" title="Hapus Objek Info ini beserta pin-nya" aria-label="Hapus Objek Info '+escapeObjectHtml(objectDisplayName(record))+'"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 6h18"/><path d="M8 6V4a1 1 0 0 1 1-1h6a1 1 0 0 1 1 1v2"/><path d="M19 6l-1 14a2 2 0 0 1-2 2H8a2 2 0 0 1-2-2L5 6"/><path d="M10 11v6M14 11v6"/></svg></span></button>').join('');
+        objectList.innerHTML = shown.map(({record,index}) => '<button type="button" class="object-item '+(record.isActive?'is-on':'is-off')+(index===selectedObject?' active':'')+(dupOf(index)?' is-dup':'')+'"'+(dupOf(index)?' style="--dup:'+dupOf(index).color+'"':'')+' data-object="'+index+'"><span class="oi-row"><strong>'+escapeObjectHtml(objectDisplayName(record))+'</strong><em class="oi-state">'+(record.isActive?'Aktif':'Nonaktif')+'</em></span><small>'+escapeObjectHtml(record.route_key)+' \u00b7 '+escapeObjectHtml(record.nodeID||'Tanpa node')+'</small>'+(dupOf(index)?'<span class="oi-dup"><i></i><span>Hotspot sama \u00d7'+dupOf(index).size+'</span>'+dupStatusHtml(dupOf(index))+'</span>':'')+'<span class="oi-trash" role="button" tabindex="0" data-trash="'+index+'" title="Nonaktifkan Objek Info ini (pin tetap ada)" aria-label="Nonaktifkan Objek Info '+escapeObjectHtml(objectDisplayName(record))+'"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 6h18"/><path d="M8 6V4a1 1 0 0 1 1-1h6a1 1 0 0 1 1 1v2"/><path d="M19 6l-1 14a2 2 0 0 1-2 2H8a2 2 0 0 1-2-2L5 6"/><path d="M10 11v6M14 11v6"/></svg></span></button>').join('');
         if (animate && !window.matchMedia('(prefers-reduced-motion: reduce)').matches) {
             objectList.querySelectorAll('[data-object]').forEach(item => {
                 const from = before.get(item.dataset.object); if (from === undefined) return;
@@ -3069,12 +3069,29 @@ if (objectList) {
             return fresh.length;
         }
     });
-    // Hapus Objek Info = satu kesatuan: pin WebElement di panorama + SEMUA card yang memakai pin itu (termasuk sisa duplikat), satu langkah,
-    // bisa diurungkan (Ctrl+Z) sebelum Simpan. Dipicu dari ikon sampah di card, atau tombol "Hapus pin" untuk pin yang belum punya card.
+    // Ikon sampah di card = NONAKTIFKAN, bukan hapus: card (dan semua card pada pin yang sama) jadi nonaktif, pin WebElement tetap di
+    // pano.xml, sehingga Objek Info bisa diaktifkan lagi kapan saja lewat toggle "Object". Satu-satunya yang benar-benar dihapus adalah
+    // pin yang belum punya card (tombol "Hapus pin"); pin itu dicatat di removedWebElements agar server membuangnya saat Simpan.
+    let removedWebElements = [];
     async function deleteObjectInfo({record = null, element = null} = {}) {
         if (record && !element) element = editableWebElements.find(item => recordMatchesElement(record, item)) || null;
         let records = element ? objectRecords.filter(item => recordMatchesElement(item, element)) : (record ? [record] : []);
         if (record && !records.includes(record)) records.push(record);
+        if (records.length) {
+            const active = records.filter(item => item.isActive !== false);
+            const name = objectDisplayName(record || records[0]);
+            if (!active.length) { setPanoramaStatus('“' + name + '” sudah nonaktif. Aktifkan lagi lewat toggle Object bila diperlukan.'); return; }
+            const message = '“' + name + '”' + (active.length > 1 ? ' dan ' + (active.length - 1) + ' card lain pada pin yang sama' : '') + ' akan dinonaktifkan. Data dan pin-nya'
+                + (element ? ' (' + element.targetID + ')' : '') + ' tetap disimpan, jadi bisa diaktifkan lagi kapan saja lewat toggle Object.';
+            if (!await cuteConfirm({icon:'⏸️', title:'Nonaktifkan Objek Info ini?', message, action:'Ya, nonaktifkan'})) return;
+            const historyBefore = historySnapshot();
+            active.forEach(item => { item.isActive = false; });
+            renderObjectList(); renderWebElementMarkers();
+            commitHistory(historyBefore, 'Nonaktifkan Objek Info ' + name);
+            setPanoramaStatus('Objek Info dinonaktifkan (pin tetap ada). Tekan Simpan untuk menerapkan, atau Urungkan (Ctrl+Z).');
+            document.getElementById('objectProgress').textContent = '“' + name + '” dinonaktifkan · tekan ↶ Urungkan untuk mengembalikan';
+            return;
+        }
         // card nonaktif yang cuma duplikat dari card aktif pada pin yang sama: hapus card itu saja, pin tetap dipakai card aktifnya
         let keepPin = false;
         if (record && element && record.isActive === false && records.some(item => item !== record && item.isActive !== false)) { records = [record]; keepPin = true; }
@@ -3086,7 +3103,7 @@ if (objectList) {
               + '. Perubahan permanen setelah tombol Simpan ditekan; sebelum itu masih bisa diurungkan (Ctrl+Z).';
         if (!await cuteConfirm({icon:'\ud83d\uddd1\ufe0f', title:'Hapus Objek Info ini?', message, action:'Ya, hapus'})) return;
         const historyBefore = historySnapshot(), firstAt = Math.min(...records.map(item => objectRecords.indexOf(item)).filter(at => at >= 0), objectRecords.length);
-        if (element && !keepPin) { const at = editableWebElements.indexOf(element); if (at >= 0) editableWebElements.splice(at, 1); }
+        if (element && !keepPin) { const at = editableWebElements.indexOf(element); if (at >= 0) editableWebElements.splice(at, 1); removedWebElements.push({panoNodeId: element.panoNodeId, targetID: element.targetID}); }
         records.forEach(item => { const at = objectRecords.indexOf(item); if (at >= 0) objectRecords.splice(at, 1); });
         selectedObject = objectRecords.length ? Math.max(0, Math.min(firstAt, objectRecords.length - 1)) : -1;
         selectedWebElement = -1; renderObjectList(); renderWebElementMarkers();
@@ -3200,9 +3217,11 @@ if (objectList) {
         savingObjects = true; if (saveButton) saveButton.disabled = true; refreshSaveState();
         progress.textContent = auto ? 'Menyimpan otomatis…' : 'Menyimpan Object Informasi, hotspot, dan WebElement…';
         try {
-            const response = await fetch(location.href, {method:'POST', headers:{'Content-Type':'application/json'}, body:JSON.stringify({csrf:voiceCsrf, id_lokasi:currentLocationId, records:objectRecords, webElements:editableWebElements, hotspots:editableObjectHotspots})});
+            const removedSent = removedWebElements.slice();
+            const response = await fetch(location.href, {method:'POST', headers:{'Content-Type':'application/json'}, body:JSON.stringify({csrf:voiceCsrf, id_lokasi:currentLocationId, records:objectRecords, webElements:editableWebElements, removedWebElements:removedSent, hotspots:editableObjectHotspots})});
             const result = await response.json();
             if (!response.ok || !result.success) throw new Error(result.message || 'Gagal menyimpan.');
+            removedWebElements = removedWebElements.filter(item => !removedSent.includes(item));
             lastSavedState = sent;
             try { applyLocationStatus(result.status); } catch (statusError) { /* indikator saja; tidak boleh menggagalkan simpan */ }
             progress.textContent = (auto ? '\u2713 Tersimpan otomatis \u00b7 ' : '\u2713 ') + result.message;

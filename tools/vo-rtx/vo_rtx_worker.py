@@ -303,6 +303,7 @@ def transcribe(audio, lang):
         ASR = pipeline('automatic-speech-recognition', model='openai/whisper-small', device=-1)   # CPU: VRAM 4 GB tidak cukup untuk keduanya
     import numpy as np
     out = ASR({'raw': np.asarray(audio, dtype=np.float32), 'sampling_rate': SR},
+              return_timestamps=True,   # wajib untuk audio > 30 dtk (long-form); teks hasilnya tetap sama
               generate_kwargs={'language': WHISPER_LANG[lang], 'task': 'transcribe'})
     return out['text']
 
@@ -554,7 +555,7 @@ def prepare_voice(src):
     else:
         from transformers import pipeline
         asr = pipeline('automatic-speech-recognition', model='openai/whisper-small', device=-1)
-        text = asr({'raw': audio, 'sampling_rate': SR}, generate_kwargs={'task': 'transcribe'})['text'].strip()
+        text = asr({'raw': audio, 'sampling_rate': SR}, return_timestamps=True, generate_kwargs={'task': 'transcribe'})['text'].strip()
     sf.write(RUNTIME['voice_wav'], audio, SR)
     Path(RUNTIME['voice_txt']).write_text(text, encoding='utf-8')
     print('Suara narator disimpan: %.1f dtk' % (len(audio) / SR))

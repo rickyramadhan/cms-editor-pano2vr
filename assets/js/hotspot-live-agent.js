@@ -189,7 +189,8 @@
   function addPreview(tempId, pan, tilt, title, skin, thumb, opt) {
     const want = opt && opt.kind;
     const pool = ids().filter((id) => !previews.has(id)).map((id) => P().getHotspot(id)).filter((h) => h && h.div);
-    const hit = (want && pool.find((h) => kindClass(h.div) === want)) || pool.find((h) => String(h.skinid || '') === skin && (!want || tagOf(h.div))) || pool.find((h) => tagOf(h.div)) || pool[0] || null;
+    const hit = want === 'loc' ? (pool.find((h) => String(h.skinid || '') === skin) || null)   // "Lokasi lain": hanya contoh berskin sama, selain itu titik polos (bukan tiruan hotspot darat)
+      : (want && pool.find((h) => kindClass(h.div) === want)) || pool.find((h) => String(h.skinid || '') === skin && (!want || tagOf(h.div))) || pool.find((h) => tagOf(h.div)) || pool[0] || null;
     const tpl = hit ? hit.div : null;
     let node, real = !!tpl;
     if (tpl) {
@@ -197,7 +198,7 @@
       // gaya posisi akar hotspot contoh ikut tersalin (mis. left:-1000px; visibility:hidden saat contohnya sedang di luar layar): atur ulang agar tampil tepat di titik hotspot baru
       node.style.cssText = 'position:absolute;left:0;top:0;width:1px;height:1px;visibility:visible;z-index:1;pointer-events:auto';
     }
-    else if (document.documentElement.classList.contains('bdg-ui')) { node = scratchBadung(); real = true; }
+    else if (want !== 'loc' && document.documentElement.classList.contains('bdg-ui')) { node = scratchBadung(); real = true; }
     else { node = document.createElement('div'); node.style.cssText = 'width:44px;height:44px;margin:-22px 0 0 -22px;border-radius:50%;background:#1a5cff;border:3px solid #fff;box-shadow:0 4px 12px rgba(0,0,0,.4)'; node.title = title; }
     const tag = tagOf(node);
     if (tag && want) {
@@ -211,7 +212,7 @@
     // 3D distort seperti hotspot asli: skin.js memasang ggUse3d/gg3dDistance dari use3D/distance3D pano.xml, lalu pemutar menggambar hotspot dengan
     // perspective + rotateY/rotateX + translate3d sehingga menempel ke bola panorama. pano.addHotspot() tidak pernah menyetelnya (hasilnya datar),
     // jadi disetel di objek hotspot internal pemutar. Jarak 3D = contoh sejenis (drone 571.5, darat 475.7 di proyek Badung).
-    const d3 = Number(opt && opt.dist) || Number(hit && hit.use3D && hit.distance3D) || (want === 'air' ? 571.503 : want ? 475.718 : 0);   // opt.dist: jarak dari editor (ukuran yang dipilih)
+    const d3 = Number(opt && opt.dist) || Number(hit && hit.use3D && hit.distance3D) || (want === 'air' ? 571.503 : want && want !== 'loc' ? 475.718 : 0);   // opt.dist: jarak dari editor (ukuran yang dipilih)
     if (d3 > 0 && (!hit || hit.use3D || !tpl)) use3d(tempId, d3);
     return real;
   }

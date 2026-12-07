@@ -35,13 +35,85 @@ function heTitle(mixed $value): string
     return $text;
 }
 
-/** Tujuan hotspot: kosong, "{id-panorama}", atau alamat web http(s). */
+/** Tujuan hotspot "lokasi lain" di server yang sama: ../<id lokasi>/ dengan node tujuan opsional (#node atau #node,pan,tilt,fov seperti parseParams index.html Pano2VR). */
+const HE_LOC_URL_RE = '#^\.\./([a-z0-9][a-z0-9_-]{0,99})/(?:\#([A-Za-z0-9_-]{1,100})((?:,-?\d{1,4}(?:\.\d{1,3})?){3,4})?)?$#D';
+
+/** Tujuan hotspot: kosong, "{id-panorama}", alamat web http(s), atau lokasi lain ../<id lokasi>/#<node>. */
 function heUrl(mixed $value): string
 {
     $url = trim((string) $value);
     if ($url === '' || preg_match('/^\{[A-Za-z0-9_-]{1,100}\}$/D', $url)) return $url;
     if (preg_match('#^https?://[^\s<>"\']{1,500}$#i', $url)) return $url;
-    throw new RuntimeException('Tujuan hotspot tidak valid: ' . mb_substr($url, 0, 60) . ' (pakai {id panorama} atau alamat https://…).');
+    if (preg_match(HE_LOC_URL_RE, $url)) return $url;
+    throw new RuntimeException('Tujuan hotspot tidak valid: ' . mb_substr($url, 0, 60) . ' (pakai {id panorama}, alamat https://…, atau lokasi lain ../id-lokasi/#node).');
+}
+
+/** Hotspot "lokasi lain" (skin box_ui_location…): bila tujuannya ../<id>/#<node>, lokasi dan node itu harus ada di proyek. */
+function heCheckLocationTarget(string $projectRoot, string $url, string $label): void
+{
+    if (!preg_match(HE_LOC_URL_RE, $url, $m)) return;
+    $panoFile = hcFindPano($projectRoot, $m[1]);
+    if ($panoFile === null) throw new RuntimeException($label . ': lokasi tujuan "' . $m[1] . '" tidak ditemukan di proyek ini. Tidak ada yang diubah.');
+    if (($m[2] ?? '') !== '' && !isset(heLocationNodes($projectRoot, $m[1])[$m[2]])) throw new RuntimeException($label . ': panorama ' . $m[2] . ' tidak ada di lokasi "' . $m[1] . '". Tidak ada yang diubah.');
+}
+
+/**
+ * Foto hotspot "lokasi lain" (skin.js hanya menggambar foto bulat bila hotspot punya customimage): thumbnail Smart Kit panorama tujuan,
+ * smart-kit/packs/<wilayah>/<id>/img/scenes/<node>.webp; tanpa #node = panorama awal lokasi itu (scenes.js › start). Jalur relatif dari folder tur
+ * (../smart-kit/…), sama seperti url ../<id>/. '' bila url bukan ../<id>/ atau thumbnailnya belum dibuat (Smart Hub › Bangun paket).
+ */
+function heLocationThumb(string $projectRoot, string $url): string
+{
+    if (!preg_match(HE_LOC_URL_RE, $url, $m)) return '';
+    $root = rtrim(str_replace('\\', '/', $projectRoot), '/');
+    foreach (glob($root . '/smart-kit/packs/*/' . $m[1] . '/scenes.js') ?: [] as $scenesFile) {
+        $node = $m[2] ?? '';
+        if ($node === '') $node = preg_match('/"start"\s*:\s*"([A-Za-z0-9_-]+)"/', (string) @file_get_contents($scenesFile), $st) ? $st[1] : '';
+        $thumb = dirname(str_replace('\\', '/', $scenesFile)) . '/img/scenes/' . $node . '.webp';
+        if ($node !== '' && is_file($thumb)) return '..' . substr($thumb, strlen($root));
+    }
+    return '';
+}
+
+/** Hotspot lokasi lain tanpa foto, atau dengan foto otomatis (thumbnail paket) dari tujuan lama: foto = thumbnail tujuan sekarang. Foto pilihan sendiri (media/…) tidak diubah. */
+function heApplyLocationThumb(DOMElement $hotspot, string $projectRoot): void
+{
+    if (!str_starts_with(strtolower($hotspot->getAttribute('skinid')), 'box_ui_location')) return;
+    $current = trim($hotspot->getAttribute('customimage'));
+    if ($current !== '' && !str_starts_with($current, '../smart-kit/packs/')) return;
+    $thumb = heLocationThumb($projectRoot, trim($hotspot->getAttribute('url')));
+    if ($thumb === '' || $thumb === $current) return;
+    $hotspot->setAttribute('customimage', $thumb);
+    foreach (['customimagewidth', 'customimageheight'] as $size) if ((int) $hotspot->getAttribute($size) <= 0) $hotspot->setAttribute($size, '250');
+}
+
+/**
+ * Panorama sebuah lokasi untuk pemilih "Lokasi lain" di editor: [node => nama]. Nama = nama Smart Kit yang tampil di HUD (content.json › SCENE_NAMES,
+ * lalu smart-kit/packs/<wilayah>/<id>/scenes.js), lalu judul pano.xml; judul kosong/"defaultN" dilewati; terakhir id node itu sendiri.
+ */
+function heLocationNodes(string $projectRoot, string $locationId): array
+{
+    $panoFile = hcFindPano($projectRoot, $locationId);
+    if ($panoFile === null) return [];
+    $xml = (string) @file_get_contents($panoFile);
+    $smart = [];
+    foreach (glob(rtrim($projectRoot, '/\\') . '/smart-kit/packs/*/' . $locationId . '/scenes.js') ?: [] as $scenesFile) {
+        $js = (string) @file_get_contents($scenesFile);
+        $data = preg_match('/=\s*(\{.*\})\s*;?\s*$/s', $js, $mm) ? json_decode($mm[1], true) : null;
+        foreach ((array) ($data['byId'] ?? []) as $id => $scene) if (is_array($scene) && trim((string) ($scene['name'] ?? '')) !== '') $smart[(string) $id] = trim((string) $scene['name']);
+        $content = json_decode((string) @file_get_contents(dirname($scenesFile) . '/content.json'), true);   // SCENE_NAMES (Isi Konten) menimpa nama scenes.js, seperti di HUD
+        foreach ((array) ($content['SCENE_NAMES'] ?? []) as $id => $name) if (is_string($name) && trim($name) !== '') $smart[(string) $id] = trim($name);
+        break;
+    }
+    $nodes = [];
+    preg_match_all('#<panorama\b[^>]*\bid="([^"]+)"[^>]*>.*?<userdata\b([^>]*)>#s', $xml, $all, PREG_SET_ORDER);
+    foreach ($all as [, $id, $attrs]) {
+        $title = preg_match('/\btitle="([^"]*)"/', $attrs, $t) ? trim(html_entity_decode($t[1], ENT_QUOTES | ENT_XML1, 'UTF-8')) : '';
+        $name = '';
+        foreach ([$smart[$id] ?? '', $title] as $candidate) if ($candidate !== '' && $candidate !== $id && !preg_match('/^default\w*$/i', $candidate)) { $name = $candidate; break; }
+        $nodes[$id] = $name !== '' ? $name : $id;
+    }
+    return $nodes;
 }
 
 function heSize(mixed $value, string $label): int
@@ -66,6 +138,12 @@ function heTemplate(DOMXPath $xpath, DOMElement $pano, string $skin, string $fro
     foreach (['./hotspots/hotspot[@skinid=' . hcLiteral($skin) . ']', '//hotspot[@skinid=' . hcLiteral($skin) . ']'] as $query) {
         $hit = $xpath->query($query, $query[0] === '.' ? $pano : null)?->item(0);
         if ($hit instanceof DOMElement) return $hit;
+    }
+    // hotspot "lokasi lain" pertama di tur ini: kerangka polos (tanpa gambar/3D), skin.js tur yang menggambarnya
+    if (str_starts_with(strtolower($skin), 'box_ui_location')) {
+        $skeleton = $pano->ownerDocument->createElement('hotspot');
+        foreach (['skinid' => $skin, 'description' => ''] as $name => $value) $skeleton->setAttribute($name, $value);
+        return $skeleton;
     }
     return null;
 }
@@ -137,7 +215,7 @@ function heApply(string $projectRoot, string $locationId, array $in): array
         if ($find($id) === null) throw new RuntimeException('Hotspot ' . $id . ' tidak ditemukan di ' . $nodeId . ' (mungkin tur sudah di-export ulang). Tidak ada yang diubah.');
         $fields = [];
         if (array_key_exists('title', $u)) $fields['title'] = heTitle($u['title']);
-        if (array_key_exists('url', $u)) { $fields['url'] = heUrl($u['url']); heCheckFormat($kinds, $find($id)->getAttribute('skinid'), $fields['url'], 'Hotspot ' . $id); }
+        if (array_key_exists('url', $u)) { $fields['url'] = heUrl($u['url']); heCheckFormat($kinds, $find($id)->getAttribute('skinid'), $fields['url'], 'Hotspot ' . $id); heCheckLocationTarget($projectRoot, $fields['url'], 'Hotspot ' . $id); }
         if (array_key_exists('pan', $u)) $fields['pan'] = heAngle($u['pan'], 'Pan hotspot ' . $id, 3600);
         if (array_key_exists('tilt', $u)) $fields['tilt'] = heAngle($u['tilt'], 'Tilt hotspot ' . $id, 90);
         if (array_key_exists('size', $u)) {
@@ -161,6 +239,7 @@ function heApply(string $projectRoot, string $locationId, array $in): array
             'keepTarget' => !empty($a['keepTarget']), 'size' => array_key_exists('size', $a) ? heSize($a['size'], 'Ukuran hotspot baru') : 100];   // hasil Salin-Tempel: arah tiba (target) hotspot asal ikut, bila tujuannya sama
         if ($row['title'] === '') throw new RuntimeException('Hotspot baru #' . ($i + 1) . ' belum diberi judul.');
         heCheckFormat($kinds, $skin, $row['url'], 'Hotspot baru "' . $row['title'] . '"');
+        heCheckLocationTarget($projectRoot, $row['url'], 'Hotspot baru "' . $row['title'] . '"');
         $row['template'] = heTemplate($xpath, $pano, $skin, $row['fromNode'], $row['fromId']);
         if (!$row['template'] instanceof DOMElement) throw new RuntimeException('Belum ada hotspot contoh berjenis "' . $skin . '" di tur ini, jadi hotspot baru tidak bisa dibuat dari editor. Buat satu lewat Pano2VR dulu.');
         $plan['add'][] = $row;
@@ -192,6 +271,7 @@ function heApply(string $projectRoot, string $locationId, array $in): array
             $el->setAttribute($name, $text);
             $memory[$nodeId . '|' . $id][$name] = $text;   // teks kosong = hapus catatan memori untuk field itu (aturan panoMemoryRecord)
         }
+        if (array_key_exists('url', $fields)) heApplyLocationThumb($el, $projectRoot);
         if (isset($memory[$nodeId . '|' . $id]['pan']) || isset($memory[$nodeId . '|' . $id]['tilt'])) $memory[$nodeId . '|' . $id]['ref'] = trim($el->getAttribute('url'));   // tujuan saat posisi dicatat (pengaman tombol Load Hotspot)
     }
     foreach (array_keys($plan['delete']) as $id) {
@@ -210,6 +290,8 @@ function heApply(string $projectRoot, string $locationId, array $in): array
         $new->setAttribute('id', $newId);
         $new->setAttribute('title', $row['title']);
         $new->setAttribute('url', $row['url']);
+        if (str_starts_with(strtolower($row['skin']), 'box_ui_location') && $row['url'] !== trim($row['template']->getAttribute('url'))) $new->removeAttribute('customimage');   // foto contoh lokasi lain = foto tujuan lain
+        heApplyLocationThumb($new, $projectRoot);
         $new->setAttribute('pan', hcFmt($row['pan']));
         $new->setAttribute('tilt', hcFmt($row['tilt']));
         // 3D distort selalu aktif untuk skin hotspot proyek (skin.js: ggUse3d = use3D), supaya hotspot menempel ke panorama seperti hotspot lain di tur

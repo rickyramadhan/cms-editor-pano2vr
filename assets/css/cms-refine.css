@@ -1789,6 +1789,7 @@ body.hl-open { overflow:hidden; }
 .hl-add.is-kinds .hl-add-target { grid-column:1 / -1; }
 .hl-kinds { display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px; }
 .hl-kinds[hidden] { display:none; }
+.hl-kt.k-loc { grid-column:1 / -1; }   /* ubin "Lokasi lain" (hotspot pindah tur) selebar baris */
 .hl-kt { display:flex;align-items:center;gap:10px;min-width:0;padding:6px 10px 6px 6px;border:1.5px solid var(--ui-line,#d0d5dd);border-radius:10px;background:#fff;color:#344054;font:inherit;text-align:left;cursor:pointer;transition:border-color .15s ease,box-shadow .15s ease,background-color .15s ease; }
 .hl-kt:hover:not(:disabled) { border-color:#98a2b3; }
 .hl-kt[aria-checked="true"] { border-color:var(--ui-accent,#1d6f5a);background:#f3faf7;box-shadow:0 0 0 3px rgba(29,111,90,.14); }

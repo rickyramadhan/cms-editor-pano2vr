@@ -17,6 +17,14 @@ function respond(int $status, array $body): never
 
 /** Simpan perubahan editor hotspot langsung (Audit › Hotspot › "Edit di panorama") untuk satu panorama. */
 try {
+    // GET ?nodes=<id lokasi>: daftar panorama lokasi lain untuk pemilih tujuan hotspot "Lokasi lain" (../id/#node)
+    if ($_SERVER['REQUEST_METHOD'] === 'GET' && isset($_GET['nodes'])) {
+        $nodesId = strtolower((string) preg_replace('/[^a-z0-9_-]/i', '', (string) $_GET['nodes']));
+        if ($nodesId === '') respond(422, ['success' => false, 'message' => 'Lokasi tidak valid.']);
+        $nodes = heLocationNodes((string) activeProject()['path'], $nodesId);
+        if ($nodes === []) respond(404, ['success' => false, 'message' => 'pano.xml lokasi "' . $nodesId . '" tidak ditemukan.']);
+        respond(200, ['success' => true, 'nodes' => array_map(static fn($id, $name): array => ['id' => (string) $id, 'name' => $name], array_keys($nodes), $nodes)]);
+    }
     if ($_SERVER['REQUEST_METHOD'] !== 'POST') respond(405, ['success' => false, 'message' => 'Metode tidak diizinkan.']);
     $payload = json_decode((string) file_get_contents('php://input'), true, 512, JSON_THROW_ON_ERROR);
     if (!is_array($payload) || !hash_equals((string) ($_SESSION['cms_csrf'] ?? ''), (string) ($payload['csrf'] ?? ''))) respond(403, ['success' => false, 'message' => 'Sesi formulir tidak valid.']);

@@ -320,7 +320,12 @@ function readTourHotspotPositions(string $root, array $tour): array
     return $out;
 }
 
-function saveTourWebElements(string $root, array $tour, array $elements, array $hotspots = []): int
+/**
+ * Tulis pin WebElement dari editor Object Info ke pano.xml.
+ * Pin yang sudah ada di pano.xml tetapi tidak dikirim editor TIDAK dihapus (editor lama/terbuka di tab lain atau simpan otomatis
+ * tidak boleh membuang pin). Pin hanya dihapus bila disebut di $removed (["panoNodeId" => .., "targetID" => ..]) dan tidak ada di $elements.
+ */
+function saveTourWebElements(string $root, array $tour, array $elements, array $hotspots = [], array $removed = []): int
 {
     $panoFile = $root . '/' . str_replace('/', DIRECTORY_SEPARATOR, $tour['path']) . '/pano.xml';
     $dom = new DOMDocument('1.0', 'UTF-8');
@@ -339,12 +344,20 @@ function saveTourWebElements(string $root, array $tour, array $elements, array $
         $panoramas[$key]['items'][]=['targetID'=>$targetId,'pan'=>$pan,'tilt'=>$tilt,'fov'=>$fov,'width'=>max(1,min(4000,(int)($item['width']??400))),'height'=>max(1,min(4000,(int)($item['height']??600)))];
     }
     foreach($hotspots as $index=>$item){$node=trim((string)($item['panoNodeId']??''));$id=trim((string)($item['id']??''));$pan=(float)($item['pan']??0);$tilt=(float)($item['tilt']??0);$key=strtolower($node);if(!isset($panoramas[$key])||$id===''||!is_finite($pan)||!is_finite($tilt)||$tilt < -90||$tilt > 90)throw new RuntimeException('Posisi hotspot #'.($index+1).' tidak valid.');$list=$xpath->query('./hotspots/hotspot',$panoramas[$key]['element']);$found=false;if($list!==false)foreach($list as $hotspot)if($hotspot instanceof DOMElement&&$hotspot->getAttribute('id')===$id){$hotspot->setAttribute('pan',number_format($pan,3,'.',''));$hotspot->setAttribute('tilt',number_format($tilt,3,'.',''));$found=true;break;}if(!$found)throw new RuntimeException('Hotspot '.$id.' tidak ditemukan pada '.$node.'.');}
+    $removeKeys=[];
+    foreach($removed as $item){if(!is_array($item))continue;$removeKeys[strtolower(trim((string)($item['panoNodeId']??'')).'|'.trim((string)($item['targetID']??'')))]=true;}
     $saved=0;
-    foreach ($panoramas as $data) {
+    foreach ($panoramas as $panoKey => $data) {
         $panorama=$data['element'];$media=$xpath->query('./media',$panorama)?->item(0);
         if (!$media instanceof DOMElement && $data['items']!==[]) {$media=$dom->createElement('media');$panorama->appendChild($media);}
         if (!$media instanceof DOMElement) continue;
-        foreach (iterator_to_array($media->childNodes) as $child) if ($child instanceof DOMElement&&strtolower($child->tagName)==='webelement') $media->removeChild($child);
+        $sent=[];foreach($data['items'] as $item)$sent[strtolower($item['targetID'])]=true;
+        // pin yang dikirim ditulis ulang (posisi baru); pin lain dibiarkan, kecuali memang diminta hapus
+        foreach (iterator_to_array($media->childNodes) as $child) {
+            if (!$child instanceof DOMElement||strtolower($child->tagName)!=='webelement') continue;
+            $id=strtolower($child->getAttribute('id'));
+            if (isset($sent[$id])||isset($removeKeys[$panoKey.'|'.$id])) $media->removeChild($child);
+        }
         foreach ($data['items'] as $item) {
             $web=$dom->createElement('webelement');
             $attrs=['popoutscaling'=>'100','hidepinned'=>'0','height'=>(string)$item['height'],'id'=>$item['targetID'],'clickmode'=>'0','rotx'=>'0.000','code'=>'<div id="'.$item['targetID'].'" style="width: 100%; height: 100%;"></div>','pan'=>number_format($item['pan'],3,'.',''),'rotz'=>'0.000','popbackmode'=>'0','permeable'=>'1','handcursor'=>'0','tilt'=>number_format($item['tilt'],3,'.',''),'stretch'=>'1.000','fov'=>number_format($item['fov'],3,'.',''),'width'=>(string)$item['width'],'roty'=>'0.000'];
@@ -906,7 +919,7 @@ try {
             $oiBeforeKeys = array_keys(oiRestoreParseElements((string) @file_get_contents($oiTourDir . '/pano.xml')));   // pin di pano.xml SEBELUM simpan (untuk membedakan pin yang dihapus dari pin yang hilang karena export ulang)
             $hsBeforeByKey = [];   // posisi hotspot di pano.xml SEBELUM simpan: hanya yang benar-benar digeser di editor ini yang dicatat untuk tombol "Load Hotspot" (Audit)
             foreach (readTourHotspotPositions($projectRoot, $detectedTours[$locationId]) as $hsBefore) $hsBeforeByKey[$hsBefore['panoNodeId'] . '|' . $hsBefore['id']] = $hsBefore;
-            $webElementCount = saveTourWebElements($projectRoot, $detectedTours[$locationId], $payload['webElements'], $hotspots);
+            $webElementCount = saveTourWebElements($projectRoot, $detectedTours[$locationId], $payload['webElements'], $hotspots, is_array($payload['removedWebElements'] ?? null) ? $payload['removedWebElements'] : []);
             try {   // catat posisi hotspot yang digeser, supaya bisa dimuat lagi lewat "Load Hotspot" bila pano.xml tertimpa export ulang Pano2VR
                 $hsMoved = [];
                 foreach ($hotspots as $hsItem) {
@@ -922,7 +935,7 @@ try {
             try {   // ingat posisi pin supaya bisa dimuat lagi lewat "Load Objek Info" bila pano.xml tertimpa export ulang Pano2VR
                 $oiPublicByPano = [];
                 foreach (readPanoramaNodes($projectRoot, $detectedTours[$locationId]) as $oiNode) $oiPublicByPano[strtolower((string) $oiNode['nodeId'])] = (string) $oiNode['value'];
-                oiRestoreMemoryRemember($oiTourDir, $oiBeforeKeys, $payload['webElements'], $oiPublicByPano);
+                oiRestoreMemoryRemember($oiTourDir, $oiBeforeKeys, readTourWebElements($projectRoot, $detectedTours[$locationId]), $oiPublicByPano);   // isi pano.xml setelah simpan (pin yang dibiarkan ikut tercatat)
             } catch (Throwable) { /* mencatat memori tidak boleh membatalkan simpan */ }
         }
         $oiDatabase[$locationId] = $cleanRecords;
@@ -1302,6 +1315,13 @@ if ($auditResult !== null && $selectedPanoramas !== []) {
         'agentVer' => (string) @filemtime(__DIR__ . '/assets/js/hotspot-live-agent.js'),
         'panoramas' => array_map(static fn(array $p): array => ['nodeId' => $p['nodeId'], 'value' => $p['value'], 'name' => $p['title'] !== '' ? $p['title'] : 'Panorama ' . $p['nodeId'], 'thumb' => $p['thumbnail'], 'air' => $hlIsAir($p)], $selectedPanoramas),
         'skins' => array_values(array_map(static fn(array $s): array => ['skin' => $s['skin'], 'node' => $s['node'], 'id' => $s['id']], $hlSkins)),
+        // jenis "Lokasi lain": hotspot ke tur lain di proyek ini (../id/ atau ../id/#node), bila skin.js tur ini punya skin box_ui_location_kategori
+        'locSkin' => str_contains((string) @file_get_contents(rtrim($projectRoot, '/\\') . '/' . trim((string) $detectedTours[$auditId]['path'], '/') . '/skin.js'), 'SkinHotspotClass_box_ui_location_kategori') ? 'box_ui_location_kategori' : '',
+        'locations' => array_values(array_filter(array_map(static function (string $id) use ($database): array {
+            $name = is_array($database[$id] ?? null) ? trim((string) ($database[$id]['bahasa']['id']['lokasi'] ?? '')) : '';
+            return ['id' => $id, 'name' => $name !== '' ? $name : $id];
+        }, array_map('strval', array_keys($detectedTours))), static fn(array $l): bool => $l['id'] !== $auditId && !str_contains((string) $detectedTours[$l['id']]['path'], '/'))),
+        'nodesUrl' => 'hotspot-editor-save.php?nodes=',
     ];
 }
 $voiceAudioAvailability = [];
