@@ -1147,6 +1147,9 @@ html.rail-wide .rail-toggle { color:var(--ui-accent,#2f7f74);border-color:#bfe0d
 .loc-sub .drone-node input { font:600 13px ui-monospace,SFMono-Regular,Menlo,monospace; }
 .loc-sub input:focus { border-color:var(--ui-accent,#2f7f74);outline:0;box-shadow:0 0 0 3px rgba(47,127,116,.15); }
 .loc-id-field { margin:0; }
+/* ID diubah menjadi berbeda dari nama folder tur: menyimpan tidak mengganti nama folder */
+.loc-id-warning { margin:8px 0 0;padding:8px 10px;border-radius:10px;color:#8a5a12;background:#fff8eb;font-size:12px;line-height:1.45; }
+.loc-id-warning code { font:600 12px ui-monospace,SFMono-Regular,Menlo,monospace; }
 .location-editor .loc-data .grid.two { align-items:stretch; }
 .location-editor .loc-data .loc-sub { height:100%; }
 .drone-block.loc-sub { gap:12px; }

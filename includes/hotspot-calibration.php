@@ -41,35 +41,36 @@ function hcStoreBase(): string
     return defined('HCAL_STORE_BASE') ? rtrim((string) HCAL_STORE_BASE, '/\\') : str_replace('\\', '/', dirname(__DIR__)) . '/data/hotspot-calibration';
 }
 
-/** Jurnal terakhir tur ini: data/hotspot-calibration/<jalur tur relatif htdocs>/last.json (pola sama dengan memori URL Lokasi). */
-function hcJournalFile(string $tourDir): string
+/** Jurnal terakhir tur ini: data/hotspot-calibration/<jalur tur relatif htdocs>/<name>.json (pola sama dengan memori URL Lokasi). */
+function hcJournalFile(string $tourDir, string $name = 'last'): string
 {
+    $safe = preg_replace('/[^a-z0-9_-]/i', '', $name) ?: 'last';
     $src = rtrim(str_replace('\\', '/', $tourDir), '/');
     $real = @realpath($src);
     if ($real !== false) $src = rtrim(str_replace('\\', '/', $real), '/');
     $htdocs = str_replace('\\', '/', dirname(dirname(__DIR__)));
     $rel = stripos($src . '/', $htdocs . '/') === 0 ? trim(substr($src, strlen($htdocs)), '/') : 'luar-htdocs/' . substr(sha1($src), 0, 10) . '-' . basename($src);
-    return hcStoreBase() . '/' . (string) preg_replace('~[^A-Za-z0-9._/-]~', '_', $rel) . '/last.json';
+    return hcStoreBase() . '/' . (string) preg_replace('~[^A-Za-z0-9._/-]~', '_', $rel) . '/' . $safe . '.json';
 }
 
-function hcJournalRead(string $tourDir): ?array
+function hcJournalRead(string $tourDir, string $name = 'last'): ?array
 {
-    $file = hcJournalFile($tourDir);
+    $file = hcJournalFile($tourDir, $name);
     if (!is_file($file)) return null;
     $data = json_decode((string) file_get_contents($file), true);
     return is_array($data) && is_array($data['moves'] ?? null) && $data['moves'] !== [] ? $data : null;
 }
 
 /** Ringkasan jurnal untuk tombol "Urungkan": ['time' => iso, 'count' => n] atau null. */
-function hcJournalSummary(string $tourDir): ?array
+function hcJournalSummary(string $tourDir, string $name = 'last'): ?array
 {
-    $journal = hcJournalRead($tourDir);
+    $journal = hcJournalRead($tourDir, $name);
     return $journal === null ? null : ['time' => (string) ($journal['time'] ?? ''), 'count' => count($journal['moves'])];
 }
 
-function hcJournalWrite(string $tourDir, array $journal): void
+function hcJournalWrite(string $tourDir, array $journal, string $name = 'last'): void
 {
-    $file = hcJournalFile($tourDir);
+    $file = hcJournalFile($tourDir, $name);
     $dir = dirname($file);
     if (!is_dir($dir) && !@mkdir($dir, 0775, true) && !is_dir($dir)) throw new RuntimeException('Folder jurnal kalibrasi gagal dibuat.');
     $guard = hcStoreBase() . '/.htaccess';
@@ -90,6 +91,12 @@ function hcNormalizeMoves(array $in): array
         $pan = (float) $m['pan']; $tilt = (float) $m['tilt'];
         if (!is_finite($pan) || !is_finite($tilt) || abs($pan) > 3600 || $tilt < -90 || $tilt > 90) throw new RuntimeException('Posisi perpindahan #' . $nomor . ' di luar batas.');
         $row = ['source' => $source, 'pan' => $pan, 'tilt' => $tilt, 'label' => mb_substr(trim(strip_tags((string) ($m['label'] ?? ''))), 0, 120), 'kind' => preg_replace('/[^a-z]/', '', strtolower((string) ($m['kind'] ?? '')))];
+        if ($source === 'hotspot' && isset($m['size']) && $m['size'] !== null && $m['size'] !== '') {
+            if (!is_numeric($m['size'])) throw new RuntimeException('Ukuran hotspot perpindahan #' . $nomor . ' bukan angka.');
+            $sz = (int) round((float) $m['size']);
+            if ($sz < PANO_SIZE_MIN || $sz > PANO_SIZE_MAX) throw new RuntimeException('Ukuran hotspot perpindahan #' . $nomor . ' harus ' . PANO_SIZE_MIN . '–' . PANO_SIZE_MAX . '%.');
+            $row['size'] = $sz;
+        }
         if (!empty($m['clear'])) $row['clear'] = true;   // hanya dipakai urungkan: hapus pan/tilt (posisi bawaan) bila sebelumnya tidak tersimpan
         if ($source === 'lokasi') {
             $row['sourceSlug'] = lokasiCleanId($m['sourceSlug'] ?? '');
@@ -127,7 +134,7 @@ function hcSame(float $a, float $b): bool
  * Terapkan perpindahan. $recordJournal=false dipakai urungkan. Mengembalikan ['applied' => n, 'missing' => [...], 'journal' => [...]].
  * Semua sasaran diperiksa dulu; bila ada yang tidak ditemukan, tidak ada yang ditulis (melempar RuntimeException).
  */
-function hcApply(string $projectRoot, string $assetsRoot, string $locationId, array $moves, bool $recordJournal = true): array
+function hcApply(string $projectRoot, string $assetsRoot, string $locationId, array $moves, bool $recordJournal = true, string $journalName = 'last'): array
 {
     $moves = hcNormalizeMoves($moves);
     $panoFile = hcFindPano($projectRoot, $locationId);
@@ -150,10 +157,19 @@ function hcApply(string $projectRoot, string $assetsRoot, string $locationId, ar
             $element = $xpath->query('//panorama[@id=' . hcLiteral($m['scene']) . ']//' . $tag . '[@id=' . hcLiteral($m['id']) . ']')?->item(0);
             if (!$element instanceof DOMElement) { $missing[] = $m['scene'] . '/' . $m['id']; continue; }
             $fromPan = (float) $element->getAttribute('pan'); $fromTilt = (float) $element->getAttribute('tilt');
-            if (hcSame($fromPan, $m['pan']) && hcSame($fromTilt, $m['tilt'])) continue;   // tidak berubah
-            $element->setAttribute('pan', hcFmt($m['pan']));
-            $element->setAttribute('tilt', hcFmt($m['tilt']));
-            $journal[] = ['source' => $m['source'], 'scene' => $m['scene'], 'id' => $m['id'], 'label' => $m['label'], 'kind' => $m['kind'], 'from' => ['pan' => $fromPan, 'tilt' => $fromTilt], 'to' => ['pan' => $m['pan'], 'tilt' => $m['tilt']]];
+            $wantSize = ($m['source'] === 'hotspot' && isset($m['size']) && panoHotspotCanSize($element)) ? (int) $m['size'] : null;
+            $fromSize = $wantSize !== null ? panoHotspotSize($element) : null;
+            $posChanged = !hcSame($fromPan, $m['pan']) || !hcSame($fromTilt, $m['tilt']);
+            $sizeChanged = $wantSize !== null && $fromSize !== $wantSize;
+            if (!$posChanged && !$sizeChanged) continue;   // tidak berubah
+            if ($posChanged) {
+                $element->setAttribute('pan', hcFmt($m['pan']));
+                $element->setAttribute('tilt', hcFmt($m['tilt']));
+            }
+            if ($sizeChanged) panoHotspotSetSize($element, $wantSize);
+            $entry = ['source' => $m['source'], 'scene' => $m['scene'], 'id' => $m['id'], 'label' => $m['label'], 'kind' => $m['kind'], 'from' => ['pan' => $fromPan, 'tilt' => $fromTilt], 'to' => ['pan' => $m['pan'], 'tilt' => $m['tilt']]];
+            if ($sizeChanged) { $entry['from']['size'] = $fromSize; $entry['to']['size'] = $wantSize; }
+            $journal[] = $entry;
         }
     }
 
@@ -195,8 +211,8 @@ function hcApply(string $projectRoot, string $assetsRoot, string $locationId, ar
     }
     if ($newDb !== null && array_filter($journal, static fn(array $j): bool => $j['source'] === 'lokasi') !== []) lokasiDbWrite($lokasiFile, $newDb);
 
-    if ($recordJournal) hcJournalWrite($tourDir, ['version' => 1, 'time' => date('c'), 'location' => $locationId, 'moves' => $journal]);
-    else { $file = hcJournalFile($tourDir); if (is_file($file)) @unlink($file); }
+    if ($recordJournal) hcJournalWrite($tourDir, ['version' => 1, 'time' => date('c'), 'location' => $locationId, 'moves' => $journal], $journalName);
+    else { $file = hcJournalFile($tourDir, $journalName); if (is_file($file)) @unlink($file); }
     return ['applied' => count($journal), 'missing' => [], 'journal' => $journal];
 }
 
@@ -211,7 +227,11 @@ function hcRemember(string $tourDir, string $xmlBefore, string $xmlAfter, array 
 {
     $edits = [];
     $urls = array_filter($journal, static fn(array $j): bool => $j['source'] === 'hotspot') !== [] ? hlUrlMap($xmlAfter) : [];   // ref = tujuan hotspot saat posisi dicatat (pengaman tombol Load Hotspot)
-    foreach ($journal as $j) if ($j['source'] === 'hotspot') { $key = $j['scene'] . '|' . $j['id']; $edits[$key] = ['pan' => hcFmt((float) $j['to']['pan']), 'tilt' => hcFmt((float) $j['to']['tilt']), 'ref' => (string) ($urls[$key] ?? '')]; }
+    foreach ($journal as $j) if ($j['source'] === 'hotspot') {
+        $key = $j['scene'] . '|' . $j['id'];
+        $edits[$key] = ['pan' => hcFmt((float) $j['to']['pan']), 'tilt' => hcFmt((float) $j['to']['tilt']), 'ref' => (string) ($urls[$key] ?? '')];
+        if (isset($j['to']['size'])) $edits[$key]['size'] = ((int) $j['to']['size']) === 100 ? '' : (string) ((int) $j['to']['size']);
+    }
     if ($edits !== []) panoMemoryRecord($tourDir, ['hotspots' => $edits]);
     if (array_filter($journal, static fn(array $j): bool => $j['source'] === 'webelement') === []) return;
     $public = [];
@@ -226,20 +246,25 @@ function hcRemember(string $tourDir, string $xmlBefore, string $xmlAfter, array 
 }
 
 /** Urungkan kalibrasi terakhir: kembalikan angka lama dari jurnal. */
-function hcUndo(string $projectRoot, string $assetsRoot, string $locationId): array
+function hcUndo(string $projectRoot, string $assetsRoot, string $locationId, string $journalName = 'last'): array
 {
     $panoFile = hcFindPano($projectRoot, $locationId);
     if ($panoFile === null) throw new RuntimeException('pano.xml lokasi tidak ditemukan.');
-    $journal = hcJournalRead(dirname($panoFile));
+    $journal = hcJournalRead(dirname($panoFile), $journalName);
     if ($journal === null) throw new RuntimeException('Belum ada kalibrasi yang bisa diurungkan untuk lokasi ini.');
     $back = [];
     foreach ($journal['moves'] as $j) {
         $row = ['source' => $j['source'], 'label' => $j['label'] ?? '', 'kind' => $j['kind'] ?? '', 'id' => $j['id']];
         if ($j['source'] === 'lokasi') $row['sourceSlug'] = $j['sourceSlug'];
         else $row['scene'] = $j['scene'];
-        if (is_array($j['from'] ?? null)) { $row['pan'] = $j['from']['pan']; $row['tilt'] = $j['from']['tilt']; }
-        else { $row['pan'] = 0; $row['tilt'] = 0; $row['clear'] = true; }
+        if (is_array($j['from'] ?? null)) {
+            $row['pan'] = $j['from']['pan'];
+            $row['tilt'] = $j['from']['tilt'];
+            if (isset($j['from']['size'])) $row['size'] = (int) $j['from']['size'];
+        } else {
+            $row['pan'] = 0; $row['tilt'] = 0; $row['clear'] = true;
+        }
         $back[] = $row;
     }
-    return hcApply($projectRoot, $assetsRoot, $locationId, $back, false);
+    return hcApply($projectRoot, $assetsRoot, $locationId, $back, false, $journalName);
 }

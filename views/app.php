@@ -317,7 +317,8 @@
             <div class="translation-save-bar"><span id="translationProgress" data-cms-toast>Centang field yang ingin disimpan.</span><button type="button" class="save" id="saveTranslations">Simpan Terpilih</button></div>
         </section>
     <?php elseif ($activeTab === 'lokasi'): ?>
-        <form method="post" class="editor location-editor">
+        <?php // Folder tur yang belum tercatat di global-database.js: isian form hanya nilai bawaan, jadi tombol Simpan tetap aktif untuk mendaftarkannya. ?>
+        <form method="post" class="editor location-editor"<?= isset($database[$selectedId]) ? '' : ' data-new-record' ?>>
             <input type="hidden" name="csrf" value="<?= e($_SESSION['cms_csrf']) ?>">
             <input type="hidden" name="original_id" value="<?= e($selectedId === 'baru' ? '' : $selectedId) ?>">
 
@@ -326,7 +327,17 @@
                 <div class="grid two">
                     <div class="loc-sub loc-id">
                         <div class="loc-sub-head"><div><strong>ID lokasi</strong><small>Nama unik lokasi (huruf, angka, - dan _). Dipakai sebagai nama folder dan alamat tur.</small></div></div>
-                        <label class="loc-id-field"><span class="sr-only">ID lokasi</span><input required name="id_lokasi" pattern="[A-Za-z0-9_-]+" value="<?= e($selected['id_lokasi']) ?>" placeholder="contoh: monumennasional"></label>
+                        <label class="loc-id-field"><span class="sr-only">ID lokasi</span><input required name="id_lokasi" pattern="[A-Za-z0-9_-]+" value="<?= e($selected['id_lokasi']) ?>" placeholder="contoh: monumennasional"<?= isset($detectedTours[$selectedId]) ? ' data-tour-folder="' . e($selectedId) . '"' : '' ?>></label>
+                        <?php if (isset($detectedTours[$selectedId])): ?>
+                            <p class="loc-id-warning" id="locIdWarning" role="status" hidden>Saat disimpan, ID diganti dari <code><?= e($selectedId) ?></code> ke <code data-new-id></code>. Folder tur, proyek Pano2VR, Voice Over, Object Informasi, URL Lokasi, Smart Kit, dan data CMS lain ikut dipindah, dan alamat tur berubah menjadi <code>/<span data-new-id></span>/</code>. Tutup dulu Pano2VR atau program lain yang membuka folder tur ini.</p>
+                            <script>
+                            (() => {
+                                const input = document.querySelector('[name="id_lokasi"][data-tour-folder]'), note = document.getElementById('locIdWarning');
+                                const check = () => { const v = input.value.trim(); note.hidden = v === input.dataset.tourFolder; note.querySelectorAll('[data-new-id]').forEach(el => { el.textContent = v; }); };
+                                input.addEventListener('input', check); input.form?.addEventListener('reset', () => requestAnimationFrame(check)); check();
+                            })();
+                            </script>
+                        <?php endif; ?>
                     </div>
                     <?php
                         $dronePanoramaMap = [];
@@ -1001,7 +1012,8 @@
         </section>
     <?php else: ?>
         <section class="card section audit-editor">
-            <div class="section-heading"><div><span class="step">AU</span><h2>Audit pano.xml</h2></div><p>Memeriksa link kosong dan teks yang belum diterjemahkan. <a href="?tab=inspector&amp;lokasi=<?= e($selectedId) ?>">Inspeksi lengkap di tab Inspector</a></p></div>
+            <div class="section-heading"><div><span class="step">AU</span><h2>Audit pano.xml</h2><?php if (!empty($auditResult['stats']['panoramas'])): ?><button type="button" class="translate" id="autoHotspotConnect">Auto Hotspot Connect</button><?php endif; ?></div><p>Memeriksa link kosong dan teks yang belum diterjemahkan. <a href="?tab=inspector&amp;lokasi=<?= e($selectedId) ?>">Inspeksi lengkap di tab Inspector</a></p></div>
+            <?php if (!empty($auditResult['stats']['panoramas'])) require __DIR__ . '/hotspot-connect.php'; ?>
             <?php
                 // Tur tanpa blok terjemahan Pano2VR: tampilkan kolom bahasa dari registry CMS (en/zh/ar). Blok dibuat otomatis saat disimpan.
                 if ($auditResult !== null && ($auditResult['translationUsed'] ?? true) === false) {
@@ -1467,11 +1479,15 @@ guardedEditorForms.forEach(form => {
         const firstSave = actionBar.querySelector('.save');
         firstSave ? actionBar.insertBefore(cancel, firstSave) : actionBar.append(cancel);
     }
+    // data-new-record: folder tur yang belum ada di data lokasi. Isian bawaannya (ID = nama folder) harus bisa langsung disimpan,
+    // jadi Simpan tetap aktif walau belum ada yang diketik; peringatan pindah halaman tetap hanya untuk ketikan yang belum disimpan.
+    const isNewRecord = form.hasAttribute('data-new-record');
     const syncDirtyState = () => {
         const changed = editorFormState(form) !== initialEditorStates.get(form);
-        form.classList.toggle('has-unsaved-changes', changed);
-        saveButtons.forEach(button => { button.disabled = !changed; });
-        if (status) status.querySelector('span').textContent = changed ? 'Ada perubahan yang belum disimpan' : 'Tidak ada perubahan';
+        form.classList.toggle('has-unsaved-changes', changed || isNewRecord);
+        saveButtons.forEach(button => { button.disabled = !changed && !isNewRecord; });
+        if (status) status.querySelector('span').textContent = changed ? 'Ada perubahan yang belum disimpan'
+            : isNewRecord ? 'Belum tersimpan di data lokasi' : 'Tidak ada perubahan';
     };
     form.addEventListener('input', syncDirtyState);
     form.addEventListener('change', syncDirtyState);

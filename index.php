@@ -1067,8 +1067,21 @@ try {
             if ($id === '') {
                 throw new RuntimeException('ID lokasi wajib diisi dengan huruf, angka, tanda hubung, atau garis bawah.');
             }
+            // ID diganti: folder tur dan semua data yang memakai ID ikut dipindah (includes/location-rename.php); bila tidak bisa, data disimpan dengan ID lama
+            $renameResult = null; $renameBlocked = '';
             if ($originalId !== '' && $originalId !== $id) {
-                unset($database[$originalId]);
+                if (isset($detectedTours[$id]) && strcasecmp($id, $originalId) !== 0) $renameBlocked = 'folder tur "' . $id . '" sudah ada untuk lokasi lain';
+                elseif (isset($database[$id]) && !isset($detectedTours[$originalId])) $renameBlocked = 'ID "' . $id . '" sudah dipakai lokasi lain';
+                elseif (isset($detectedTours[$originalId])) {
+                    require_once __DIR__ . '/includes/location-rename.php';
+                    try {
+                        $renameResult = locRename(['projectRoot' => $projectRoot, 'assetsBaseRoot' => $assetsBaseRoot, 'assetsRoot' => $assetsRoot, 'project' => $activeProject, 'tourPath' => (string) $detectedTours[$originalId]['path']], $originalId, $id);
+                        $detectedTours = scanTourDirectories($projectRoot);
+                        cmsAudit('lokasi.ganti_id', ['project' => (string) $activeProject['id'], 'dari' => $originalId, 'ke' => $id, 'dipindah' => $renameResult['done'], 'peringatan' => $renameResult['warnings']]);
+                    } catch (LocRenameBlocked $renameError) { $renameBlocked = $renameError->getMessage(); }
+                }
+                if ($renameBlocked !== '') $id = $originalId;
+                else unset($database[$originalId]);
             }
 
             $languageData = [];
@@ -1101,6 +1114,13 @@ try {
             $_SESSION['cms_flash'] = $applyErrors === []
                 ? 'Data lokasi berhasil disimpan.' . ($droneHotspots > 0 ? ' Arah pandang drone juga diterapkan ke ' . $droneHotspots . ' hotspot drone di pano.xml.' : '') . ($startChanged ? ' Panorama awal tur juga diperbarui di pano.xml.' : '')
                 : 'Data lokasi disimpan, tetapi ' . implode('; ', $applyErrors);
+            if ($renameResult !== null) {
+                $_SESSION['cms_flash'] .= ' ID diganti dari "' . $originalId . '" ke "' . $id . '"; ikut dipindah: ' . implode(', ', $renameResult['summary'] ?? $renameResult['done']) . '. Alamat tur sekarang /' . $renameResult['tourPath'] . '/.'
+                    . ($renameResult['warnings'] !== [] ? ' Perlu dicek: ' . implode('; ', $renameResult['warnings']) . '.' : '')
+                    . ($renameResult['manual'] !== [] ? ' ' . implode(' ', $renameResult['manual']) : '');
+            } elseif ($renameBlocked !== '') {
+                $_SESSION['cms_flash'] .= ' ID belum diganti (' . $renameBlocked . '), jadi data disimpan dengan ID "' . $id . '".';
+            }
             header('Location: ' . strtok($_SERVER['REQUEST_URI'], '?') . '?tab=lokasi&lokasi=' . rawurlencode($id));
             exit;
         } elseif ($action === 'save_config') {
@@ -1220,7 +1240,7 @@ $selectedPanoramas = isset($detectedTours[$selectedId]) ? readPanoramaNodes($pro
 // Nama panorama untuk pilihan/pratinjau: judul di pano.xml bila bermakna; bila kosong atau placeholder Pano2VR ("default1"), pakai "Nama scene" dari Smart Kit
 // (packs/<wilayah>/<lokasi>/content.json › SCENE_NAMES, diisi di Smart Hub); bila tetap kosong, tampilan jatuh ke node ID. Hasilnya di kunci 'name'.
 $smartSceneNames = [];
-if ($selectedPanoramas !== [] && in_array($activeTab, ['object', 'kalibrasi'], true)) {   // kalibrasi: nama panorama di Blur privasi
+if ($selectedPanoramas !== [] && in_array($activeTab, ['object', 'kalibrasi', 'audit'], true)) {
     try {
         if (!defined('SMART_HUB_INCLUDE_ONLY')) define('SMART_HUB_INCLUDE_ONLY', true);
         require_once __DIR__ . '/smart-hub.php';
@@ -1279,13 +1299,63 @@ if ($activeTab === 'kalibrasi' && isset($detectedTours[$selectedId])) {
         'csrf' => (string) ($_SESSION['cms_csrf'] ?? ''),
     ];
 }
-// Panorama Kalibrasi punya dua sub-tab: Hotspot bertabrakan (hcal, di atas) dan Blur privasi (wajah, plat nomor, papan reklame; includes/panorama-blur.php).
+// Panorama Kalibrasi punya tiga sub-tab: Hotspot bertabrakan (hcal), Blur privasi (pb), dan Posisi & ukuran hotspot (hlay).
 // Pilihan terakhir diingat di sesi, supaya pindah lokasi di sidebar tetap di sub-tab yang sama.
 $kalSub = 'hotspot';
 if ($activeTab === 'kalibrasi') {
     $kalRequested = (string) ($_GET['kal'] ?? '');
-    if (in_array($kalRequested, ['hotspot', 'blur'], true)) $_SESSION['cms_kal_sub'] = $kalRequested;
-    $kalSub = (string) ($_SESSION['cms_kal_sub'] ?? 'hotspot') === 'blur' ? 'blur' : 'hotspot';
+    if (in_array($kalRequested, ['hotspot', 'blur', 'layout'], true)) $_SESSION['cms_kal_sub'] = $kalRequested;
+    $kalSaved = (string) ($_SESSION['cms_kal_sub'] ?? 'hotspot');
+    $kalSub = in_array($kalSaved, ['hotspot', 'blur', 'layout'], true) ? $kalSaved : 'hotspot';
+}
+$hlayState = null;
+if ($activeTab === 'kalibrasi' && $kalSub === 'layout' && isset($detectedTours[$selectedId])) {
+    require_once __DIR__ . '/includes/hotspot-connect.php';
+    $hlayPano = $hcalTourDir . DIRECTORY_SEPARATOR . 'pano.xml';
+    $hlaySkin = $hcalTourDir . DIRECTORY_SEPARATOR . 'skin.js';
+    $hlayNodes = [];
+    if (is_file($hlayPano)) {
+        $hlayDom = new DOMDocument('1.0', 'UTF-8');
+        if (@$hlayDom->load($hlayPano)) {
+            $hlayGraph = hotspotConnectGraph($hlayDom, $hlaySkin, hotspotConnectSources($hlayPano));
+            $hlayXp = new DOMXPath($hlayDom);
+            $sizeMap = [];
+            foreach ($hlayXp->query('//panorama[@id]/hotspots/hotspot[@id]') ?: [] as $hsEl) {
+                if (!$hsEl instanceof DOMElement) continue;
+                $nid = (string) $hsEl->parentNode->parentNode->getAttribute('id');
+                $hid = (string) $hsEl->getAttribute('id');
+                $can = panoHotspotCanSize($hsEl);
+                $sz = $can ? panoHotspotSize($hsEl) : 100;
+                $d3 = (float) $hsEl->getAttribute('distance3D');
+                $sizeMap[$nid . '|' . $hid] = ['canSize' => $can, 'size' => $sz, 'baseDist' => ($can && $d3 > 0) ? round($d3 * $sz / 100, 3) : 0];
+            }
+            foreach ($hlayGraph['nodes'] as $nid => $nd) {
+                $links = [];
+                foreach ($nd['links'] as $lk) {
+                    $meta = $sizeMap[$nid . '|' . $lk['id']] ?? ['canSize' => false, 'size' => 100, 'baseDist' => 0];
+                    $links[] = $lk + $meta;
+                }
+                $hlayNodes[$nid] = [
+                    'id' => $nid,
+                    'title' => (string) ($nd['title'] ?? ''),
+                    'lat' => $nd['lat'] !== '' && $nd['lat'] !== null ? (float) $nd['lat'] : null,
+                    'lng' => $nd['lng'] !== '' && $nd['lng'] !== null ? (float) $nd['lng'] : null,
+                    'north' => $nd['north'] !== '' && $nd['north'] !== null ? (float) $nd['north'] : null,
+                    'air' => (bool) $nd['air'],
+                    'height' => $nd['height'] !== null ? (float) $nd['height'] : null,
+                    'links' => $links,
+                ];
+            }
+        }
+    }
+    $hlayState = [
+        'location' => $selectedId,
+        'name' => $hcalState['name'] ?? humanizeLocationId($selectedId),
+        'tourBase' => $hcalState['tourBase'] ?? projectUrl(trim((string) $detectedTours[$selectedId]['path'], '/') . '/'),
+        'undo' => hcJournalSummary($hcalTourDir, 'layout'),
+        'csrf' => (string) ($_SESSION['cms_csrf'] ?? ''),
+        'nodes' => $hlayNodes,
+    ];
 }
 $pbState = null;
 if ($activeTab === 'kalibrasi' && $kalSub === 'blur' && isset($detectedTours[$selectedId])) {

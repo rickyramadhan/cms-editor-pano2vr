@@ -148,6 +148,54 @@ function heTemplate(DOMXPath $xpath, DOMElement $pano, string $skin, string $fro
     return null;
 }
 
+/** Jalur customimage yang boleh dipakai/disalin: berkas di folder media tur. */
+const HE_MEDIA_PATTERN = '~^media/[A-Za-z0-9._-]{1,80}\.(?:png|jpe?g|webp|gif|svg)$~iD';
+
+/**
+ * 3D distort hanya menyala bila hotspot punya customimage: skin.js hasil Pano2VR memasang `me.ggUse3d = hotspot.use3D` di DALAM
+ * `if (hotspot.customimage)`, jadi hotspot use3D="1" tanpa customimage tampil datar menghadap kamera (hotspot buatan CMS dulu begitu).
+ * Gambarnya sendiri disembunyikan skin (ht_node_custom_image: visibility hidden); atribut ini hanya kunci agar 3D aktif.
+ * Mengambil gambar dari hotspot sejenis di tur yang sudah punya, atau bawaan Pano2VR (media/hotspot.png, media/drone.png, 100x100).
+ * Mengembalikan true bila atribut ditambahkan.
+ */
+function heEnsureCustomImage(DOMXPath $xpath, DOMElement $hotspot): bool
+{
+    if ($hotspot->getAttribute('use3D') !== '1' || trim($hotspot->getAttribute('customimage')) !== '') return false;
+    $skin = $hotspot->getAttribute('skinid');
+    $peer = null;
+    foreach ($xpath->query('//hotspot[@skinid=' . hcLiteral($skin) . '][@customimage!=""]') ?: [] as $candidate) {
+        if ($candidate instanceof DOMElement && preg_match(HE_MEDIA_PATTERN, $candidate->getAttribute('customimage'))) { $peer = $candidate; break; }
+    }
+    $image = $peer?->getAttribute('customimage') ?: (stripos($skin, 'drone') !== false ? 'media/drone.png' : 'media/hotspot.png');
+    $size = static fn(string $name): string => ($peer && (float) $peer->getAttribute($name) > 0) ? $peer->getAttribute($name) : '100';
+    $hotspot->setAttribute('customimage', $image);
+    $hotspot->setAttribute('customimagewidth', $size('customimagewidth'));
+    $hotspot->setAttribute('customimageheight', $size('customimageheight'));
+    return true;
+}
+
+/**
+ * Pastikan berkas customimage yang dirujuk hotspot ada di folder tur (hotspot buatan CMS di tur yang belum pernah punya hotspot sejenis
+ * merujuk media/hotspot.png atau media/drone.png yang tidak ikut ter-export). Disalin dari assets/hotspot-media CMS. Mengembalikan berkas yang disalin.
+ */
+function heEnsureHotspotMedia(string $tourDir, DOMDocument $dom): array
+{
+    $copied = [];
+    $names = [];
+    foreach ((new DOMXPath($dom))->query('//hotspot[@customimage!=""]') ?: [] as $hotspot) {
+        $name = trim($hotspot instanceof DOMElement ? $hotspot->getAttribute('customimage') : '');
+        if (preg_match(HE_MEDIA_PATTERN, $name)) $names[$name] = true;
+    }
+    foreach (array_keys($names) as $name) {
+        $target = rtrim($tourDir, '/\\') . '/' . $name;
+        $source = dirname(__DIR__) . '/assets/hotspot-media/' . basename($name);
+        if (is_file($target) || !is_file($source)) continue;
+        if (!is_dir(dirname($target)) && !@mkdir(dirname($target), 0775, true) && !is_dir(dirname($target))) continue;
+        if (@copy($source, $target)) $copied[] = $name;
+    }
+    return $copied;
+}
+
 /**
  * Format hotspot proyek (skin Badung): menuju panorama drone = skin drone_icon_project, menuju panorama darat = hotspot_darat_project
  * (dari panorama drone pun tetap skin darat; tur menggambarnya sebagai "drone ke darat"). Skin tur mengenali panorama drone dari tujuan
@@ -187,18 +235,36 @@ function heCheckFormat(array $kinds, string $skin, string $url, string $label): 
 /** Terapkan operasi ke satu panorama. Mengembalikan ['updated' => n, 'deleted' => n, 'added' => [id baru...], 'changed' => bool]. */
 function heApply(string $projectRoot, string $locationId, array $in): array
 {
-    $nodeId = heId($in['nodeId'] ?? '', 'Panorama');
-    $updates = array_slice((array) ($in['update'] ?? []), 0, 300);
-    $deletes = array_slice((array) ($in['delete'] ?? []), 0, 300);
-    $adds = array_slice((array) ($in['add'] ?? []), 0, 100);
-    if ($updates === [] && $deletes === [] && $adds === []) throw new RuntimeException('Tidak ada perubahan untuk disimpan.');
-
     $panoFile = hcFindPano($projectRoot, $locationId);
     if ($panoFile === null) throw new RuntimeException('pano.xml lokasi tidak ditemukan.');
     $tourDir = dirname($panoFile);
     $dom = new DOMDocument('1.0', 'UTF-8');
     $dom->preserveWhiteSpace = true;
     if (!@$dom->load($panoFile)) throw new RuntimeException('pano.xml tidak valid atau tidak dapat dibaca.');
+    foreach (['update' => 300, 'delete' => 300, 'add' => 100] as $field => $limit) {
+        $in[$field] = array_slice((array) ($in[$field] ?? []), 0, $limit);
+    }
+    $memory = [];
+    $result = heEditNode($dom, $in, $memory);
+    if (!$result['changed']) return $result;
+    $backupDirectory = cmsBackupEnsure($tourDir, 'media');
+    if (!copy($panoFile, $backupDirectory . '/pano-before-hotspot-editor-' . date('Ymd-His') . '.xml')) throw new RuntimeException('Cadangan pano.xml gagal dibuat.');
+    $xml = $dom->saveXML();
+    if ($xml === false || file_put_contents($panoFile, $xml, LOCK_EX) === false) throw new RuntimeException('pano.xml gagal disimpan.');
+    heEnsureHotspotMedia($tourDir, $dom);
+    try { if ($memory !== []) panoMemoryRecord($tourDir, ['hotspots' => $memory]); }
+    catch (Throwable) { /* memori hanya cadangan pemulihan */ }
+    return $result;
+}
+
+/** Siapkan perubahan di memori. Pemanggil menentukan kapan seluruh dokumen disimpan. */
+function heEditNode(DOMDocument $dom, array $in, array &$memory, array $availableSkins = [], ?array $kinds = null): array
+{
+    $nodeId = heId($in['nodeId'] ?? '', 'Panorama');
+    $updates = (array) ($in['update'] ?? []);
+    $deletes = (array) ($in['delete'] ?? []);
+    $adds = (array) ($in['add'] ?? []);
+    if ($updates === [] && $deletes === [] && $adds === []) throw new RuntimeException('Tidak ada perubahan untuk disimpan.');
     $xpath = new DOMXPath($dom);
     $pano = $xpath->query('//panorama[@id=' . hcLiteral($nodeId) . ']')?->item(0);
     if (!$pano instanceof DOMElement) throw new RuntimeException('Panorama ' . $nodeId . ' tidak ditemukan di pano.xml.');
@@ -208,7 +274,7 @@ function heApply(string $projectRoot, string $locationId, array $in): array
     // ---- validasi semua dulu (tidak ada yang ditulis sebelum semuanya lolos)
     $plan = ['update' => [], 'delete' => [], 'add' => []];
     $touched = [];
-    $kinds = heSceneKinds($xpath);   // format skin vs jenis panorama tujuan (heCheckFormat)
+    $kinds ??= heSceneKinds($xpath);
     foreach ($updates as $i => $u) {
         if (!is_array($u)) throw new RuntimeException('Perubahan hotspot #' . ($i + 1) . ' tidak valid.');
         $id = heId($u['id'] ?? '', 'ID hotspot');
@@ -241,6 +307,10 @@ function heApply(string $projectRoot, string $locationId, array $in): array
         heCheckFormat($kinds, $skin, $row['url'], 'Hotspot baru "' . $row['title'] . '"');
         heCheckLocationTarget($projectRoot, $row['url'], 'Hotspot baru "' . $row['title'] . '"');
         $row['template'] = heTemplate($xpath, $pano, $skin, $row['fromNode'], $row['fromId']);
+        if (!$row['template'] && in_array($skin, $availableSkins, true)) {
+            $row['template'] = $dom->createElement('hotspot');
+            $row['template']->setAttribute('skinid', $skin);
+        }
         if (!$row['template'] instanceof DOMElement) throw new RuntimeException('Belum ada hotspot contoh berjenis "' . $skin . '" di tur ini, jadi hotspot baru tidak bisa dibuat dari editor. Buat satu lewat Pano2VR dulu.');
         $plan['add'][] = $row;
     }
@@ -249,14 +319,15 @@ function heApply(string $projectRoot, string $locationId, array $in): array
     // pastikan ada wadah <hotspots> bila perlu menambah
     if ($plan['add'] !== [] && !$container instanceof DOMElement) {
         $source = $xpath->query('//panorama/hotspots')?->item(0);
-        if (!$source instanceof DOMElement) throw new RuntimeException('Tur ini belum punya blok hotspot sama sekali.');
-        $container = $source->cloneNode(false);
-        foreach ($xpath->query('./*[not(self::hotspot)]', $source) as $child) $container->appendChild($child->cloneNode(true));
+        $container = $dom->createElement('hotspots');
+        if ($source instanceof DOMElement) {
+            $container = $source->cloneNode(false);
+            foreach ($xpath->query('./*[not(self::hotspot)]', $source) as $child) $container->appendChild($child->cloneNode(true));
+        }
         $pano->appendChild($container);
     }
 
     // ---- terapkan ke DOM
-    $memory = [];
     foreach ($plan['update'] as $id => $fields) {
         $el = $find($id);
         foreach ($fields as $name => $value) {
@@ -294,10 +365,19 @@ function heApply(string $projectRoot, string $locationId, array $in): array
         heApplyLocationThumb($new, $projectRoot);
         $new->setAttribute('pan', hcFmt($row['pan']));
         $new->setAttribute('tilt', hcFmt($row['tilt']));
-        // 3D distort selalu aktif untuk skin hotspot proyek (skin.js: ggUse3d = use3D), supaya hotspot menempel ke panorama seperti hotspot lain di tur
-        if (in_array($row['skin'], ['drone_icon_project', 'hotspot_darat_project'], true)) {
+        // 3D distort selalu aktif untuk hotspot navigasi baru (skin.js: ggUse3d = use3D), supaya menempel ke panorama seperti hotspot lain di tur.
+        // Skin proyek memakai jarak dasarnya; skin lain (mis. ht_node dari Auto Hotspot Connect) memakai jarak hotspot sejenis di tur, atau 475.718 bila belum ada.
+        if (!preg_match('/video|box_ui_location/i', (string) $row['skin'])) {
             $new->setAttribute('use3D', '1');
-            if ((float) $new->getAttribute('distance3D') <= 0) $new->setAttribute('distance3D', $row['skin'] === 'drone_icon_project' ? '571.503' : '475.718');
+            if ((float) $new->getAttribute('distance3D') <= 0) {
+                $base = 0.0;
+                foreach ($xpath->query('//hotspot[@skinid=' . hcLiteral((string) $row['skin']) . '][@use3D="1"]') as $peer) {
+                    $d = (float) $peer->getAttribute('distance3D');
+                    if ($d > 0) { $base = $d; break; }
+                }
+                $new->setAttribute('distance3D', $base > 0 ? (string) $base : ($row['skin'] === 'drone_icon_project' ? '571.503' : '475.718'));
+            }
+            heEnsureCustomImage($xpath, $new);   // tanpa customimage skin mengabaikan use3D (hotspot datar)
         }
         // ukuran: contoh yang sudah diubah ukurannya dinormalkan dulu ke jarak dasarnya (cmssize contoh tidak ikut), lalu persen hotspot baru diterapkan
         if (panoHotspotCanSize($new)) panoHotspotSetSize($new, $row['size']);
@@ -311,13 +391,5 @@ function heApply(string $projectRoot, string $locationId, array $in): array
         $added[] = $newId;
     }
 
-    // ---- tulis: cadangan dulu, lalu pano.xml
-    $backupDirectory = cmsBackupEnsure($tourDir, 'media');
-    if (!is_dir($backupDirectory) && !mkdir($backupDirectory, 0775, true) && !is_dir($backupDirectory)) throw new RuntimeException('Folder cadangan pano.xml gagal dibuat.');
-    if (!copy($panoFile, $backupDirectory . '/pano-before-hotspot-editor-' . date('Ymd-His') . '.xml')) throw new RuntimeException('Cadangan pano.xml gagal dibuat.');
-    $xml = $dom->saveXML();
-    if ($xml === false || file_put_contents($panoFile, $xml, LOCK_EX) === false) throw new RuntimeException('pano.xml gagal disimpan.');
-    try { if ($memory !== []) panoMemoryRecord($tourDir, ['hotspots' => $memory]); }   // judul/tujuan/posisi hotspot yang sudah ada, supaya bisa dipulihkan setelah export ulang
-    catch (Throwable) { /* memori hanya cadangan pemulihan; gagal mencatat tidak membatalkan simpan */ }
     return ['updated' => count($plan['update']), 'deleted' => count($plan['delete']), 'added' => $added, 'changed' => true];
 }

@@ -28,9 +28,12 @@ try {
     $projectRoot = (string) $project['path'];
     $assetsRoot = projectRuntimeDirectory($project);
 
+    $journalName = (string) ($payload['journal'] ?? 'last');
+    if (!in_array($journalName, ['last', 'layout'], true)) $journalName = 'last';
+
     $result = $action === 'undo'
-        ? hcUndo($projectRoot, $assetsRoot, $locationId)
-        : hcApply($projectRoot, $assetsRoot, $locationId, (array) ($payload['moves'] ?? []));
+        ? hcUndo($projectRoot, $assetsRoot, $locationId, $journalName)
+        : hcApply($projectRoot, $assetsRoot, $locationId, (array) ($payload['moves'] ?? []), true, $journalName);
 
     $panoFile = hcFindPano($projectRoot, $locationId);
     $tourDir = $panoFile !== null ? dirname($panoFile) : '';
@@ -51,9 +54,9 @@ try {
     $verb = $action === 'undo' ? 'dikembalikan' : 'diterapkan';
     respond(200, [
         'success' => true,
-        'message' => $count === 0 ? 'Tidak ada posisi yang berubah.' : $count . ' hotspot ' . $verb . '.' . $setupNote,
+        'message' => $count === 0 ? 'Tidak ada posisi atau ukuran yang berubah.' : $count . ' hotspot ' . $verb . '.' . $setupNote,
         'applied' => $count,
-        'undo' => $tourDir !== '' ? hcJournalSummary($tourDir) : null,
+        'undo' => $tourDir !== '' ? hcJournalSummary($tourDir, $journalName) : null,
     ]);
 } catch (Throwable $error) {
     respond(400, ['success' => false, 'message' => $error->getMessage()]);
