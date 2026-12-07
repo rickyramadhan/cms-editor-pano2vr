@@ -1141,9 +1141,15 @@ try {
     $customCss = $customCss ?? '';
 }
 
-// Lingkup lokasi: project yang punya "new_locations" (projects.json) bisa menampilkan semua lokasi atau hanya lokasi baru.
+// Lingkup lokasi: project yang punya lokasi baru bisa menampilkan semua lokasi atau hanya lokasi baru.
+// Daftarnya dari new-locations.json (ikut di-commit, kunci = skin_template atau nama folder project) digabung dengan "new_locations" di projects.json (lokal).
 // Pilihan disimpan per project di sesi (?scope=baru|semua) dan menyaring daftar Lokasi, Dashboard, dan Inventaris.
-$newLocationIds = array_values(array_filter(array_map(static fn($v) => cleanKey((string) $v), (array) ($activeProject['new_locations'] ?? []))));
+$newLocationsShared = json_decode((string) @file_get_contents(__DIR__ . '/new-locations.json'), true);
+$newLocationsKey = (string) (($activeProject['skin_template'] ?? '') ?: basename(str_replace('\\', '/', (string) ($activeProject['path'] ?? ''))));
+$newLocationIds = array_values(array_unique(array_filter(array_map(static fn($v) => cleanKey((string) $v), array_merge(
+    is_array($newLocationsShared[$newLocationsKey] ?? null) ? $newLocationsShared[$newLocationsKey] : [],
+    (array) ($activeProject['new_locations'] ?? [])
+)))));
 $locationScope = 'semua';
 if ($newLocationIds !== []) {
     if (isset($_GET['scope']) && in_array($_GET['scope'], ['baru', 'semua'], true)) $_SESSION['cms_loc_scope'][(string) ($activeProject['id'] ?? '')] = $_GET['scope'];
