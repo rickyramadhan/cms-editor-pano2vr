@@ -813,23 +813,36 @@ function smartKitDashboardTour(array $status, array $tour, array $settings): arr
 {
     global $activeProject, $projectRoot;
     $id = (string) $status['id'];
-    $contentFile = rtrim((string) $settings['path'], '/\\') . '/packs/' . $settings['wilayah'] . '/' . $id . '/content.json';
+    $packDir = rtrim((string) $settings['path'], '/\\') . '/packs/' . $settings['wilayah'] . '/' . $id;
+    $contentFile = $packDir . '/content.json';
     $content = is_file($contentFile) ? json_decode((string) file_get_contents($contentFile), true) : [];
     $content = is_array($content) ? $content : [];
+    $packI18nFile = $packDir . '/i18n.json';
+    $packI18n = is_file($packI18nFile) ? json_decode((string) file_get_contents($packI18nFile), true) : [];
+    $packI18n = is_array($packI18n) ? $packI18n : [];
     $region = is_array($content['REGION'] ?? null) ? $content['REGION'] : [];
     $i18n = is_array($region['i18n'] ?? null) ? $region['i18n'] : [];
 
+    $baseName = trim((string) ($region['name'] ?? $region['place'] ?? ''));
+    $baseAbout = trim((string) ($region['about']['text'] ?? ''));
     $checks = [
-        trim((string) ($region['name'] ?? '')) !== '',
+        $baseName !== '',
         trim((string) ($region['type'] ?? '')) !== '',
         isset($region['center']['lat']) && is_numeric($region['center']['lat']),
         isset($region['center']['lng']) && is_numeric($region['center']['lng']),
-        trim((string) ($region['about']['text'] ?? '')) !== '',
+        $baseAbout !== '',
         trim((string) ($region['hero'] ?? '')) !== '',
     ];
     foreach (array_keys(cmsLanguages()) as $code) {
-        $checks[] = trim((string) ($i18n[$code]['name'] ?? '')) !== '';
-        $checks[] = trim((string) ($i18n[$code]['welcomeText'] ?? '')) !== '';
+        $langKey = $code === 'cn' ? 'zh' : $code;
+        $dict = is_array($packI18n[$langKey] ?? null) ? $packI18n[$langKey] : [];
+        // Dukung skema lama (REGION.i18n) sekaligus skema aktif Smart Kit (berkas i18n.json per lokasi).
+        $hasName = trim((string) ($i18n[$code]['name'] ?? '')) !== ''
+            || ($code === 'id' ? $baseName !== '' : count($dict) > 0);
+        $hasWelcome = trim((string) ($i18n[$code]['welcomeText'] ?? '')) !== ''
+            || ($code === 'id' ? $baseAbout !== '' : ($baseAbout !== '' && (isset($dict[$baseAbout]) || count($dict) >= 10)));
+        $checks[] = $hasName;
+        $checks[] = $hasWelcome;
     }
     $complete = count(array_filter($checks));
     $score = $checks === [] ? 0 : (int) round(($complete / count($checks)) * 100);
