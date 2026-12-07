@@ -1,8 +1,8 @@
-/* hotspot-layout.js — pengendali sub-tab "Posisi & ukuran hotspot".
+/* hotspot-layout.js v2 — pengendali sub-tab "Posisi, Ukuran & Arah Tiba Hotspot".
  *
  * Dua mode:
- *   1. "Perbaiki semua" (1 klik): muat tur -> analisis semua panorama & hotspot -> langsung simpan ke pano.xml
- *      (dengan cadangan otomatis + jurnal Urungkan), lalu tampilkan ringkasan & pratinjau Sebelum/Sesudah.
+ *   1. "Perbaiki semua" (1 klik): muat tur -> analisis cubemap 360° + GPS + tinggi drone + anti-tabrak + Set as View FoV lega + judul
+ *      -> langsung simpan ke pano.xml (cadangan otomatis + jurnal Urungkan), lalu tampilkan ringkasan & pratinjau Sebelum/Sesudah.
  *   2. "Periksa dulu": analisis saja tanpa menyimpan, tampilkan daftar perubahan yang bisa dicentang/ditinjau,
  *      lalu simpan saat pengguna menekan "Terapkan".
  */
@@ -16,7 +16,7 @@
   const esc = (v) => String(v ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
   const num = (n) => (Math.round(Number(n) * 100) / 100).toFixed(1);
   const VIEW = { w: 1366, h: 768 };
-  const KIND = { land: 'Hotspot darat', dg: 'Drone ke darat', air: 'Drone' };
+  const KIND = { land: 'Hotspot darat', dg: 'Drone ke darat', air: 'Drone', view: 'Tampilan awal' };
 
   const el = {
     frame: $('hlayFrame'), wrap: $('hlayFrameWrap'), cover: $('hlayCover'),
@@ -30,6 +30,12 @@
   let calSrc = '', engineSrc = '', busy = false, cancelled = false, results = null, appliedNow = false;
   let win = null, beforeWin = null, beforeLoading = null;
   const HINT = el.hint ? el.hint.textContent : '';
+
+  const getOptions = () => {
+    const out = { pos: true, size: true, views: true, titles: true };
+    root.querySelectorAll('input[data-opt]').forEach((cb) => { out[cb.dataset.opt] = !!cb.checked; });
+    return out;
+  };
 
   const ZOOM = 0.7, FOCUS = { x: 0.5, y: 0.62 };
   const fitWrap = (wrap) => {
@@ -49,7 +55,7 @@
     el.compare.dataset.mode = on ? 'compare' : 'single';
     el.wrap.classList.toggle('is-crop', on); el.wrapB.classList.toggle('is-crop', on);
     el.paneB.hidden = !on; el.capA.hidden = !on;
-    if (el.hint) el.hint.textContent = on ? 'Perbandingan Sebelum (atas) dan Sesudah (bawah). Tekan Lihat pada item lain untuk memeriksa panorama lainnya.' : HINT;
+    if (el.hint) el.hint.textContent = on ? 'Perbandingan Sebelum (atas, FoV 100°) dan Sesudah (bawah, FoV 126° lega). Tekan Lihat pada item lain untuk memeriksa panorama lainnya.' : HINT;
     fit();
   };
   const disposeBefore = () => { beforeWin = null; beforeLoading = null; try { el.frameB.src = 'about:blank'; } catch (e) { /* abaikan */ } };
@@ -61,15 +67,18 @@
     else { el.bar.hidden = false; el.barFill.style.width = Math.round(Math.max(0, Math.min(1, pct)) * 100) + '%'; }
   };
 
-  const picked = () => (results ? [...el.result.querySelectorAll('input[data-i]:checked')].map((c) => results.moves[Number(c.dataset.i)]).filter(Boolean) : []);
+  const pickedMoves = () => (results ? [...el.result.querySelectorAll('input[data-i]:checked')].map((c) => results.moves[Number(c.dataset.i)]).filter(Boolean) : []);
+  const startViewsCount = () => (results && results.startViews ? results.startViews.length : 0);
 
   function refresh() {
     el.fixAll.hidden = busy;
     el.scan.hidden = busy;
     el.cancel.hidden = !busy;
     root.classList.toggle('is-busy', busy);
-    const n = picked().length;
-    const canApply = !busy && !appliedNow && !!results && results.moves.length > 0;
+    root.querySelectorAll('input[data-opt]').forEach((cb) => { cb.disabled = busy; });
+    const n = pickedMoves().length + (appliedNow ? 0 : startViewsCount());
+    const hasAny = !!results && (results.moves.length > 0 || startViewsCount() > 0);
+    const canApply = !busy && !appliedNow && hasAny;
     el.apply.hidden = !canApply;
     el.apply.disabled = !canApply || n === 0;
     el.applyCount.textContent = String(n);
@@ -114,7 +123,7 @@
     return beforeLoading;
   }
 
-  const progress = (i, n, name) => setStatus('Menganalisis panorama <b>' + Math.min(i + 1, n) + '/' + n + '</b> · ' + esc(name), '', n ? i / n : 0);
+  const progress = (i, n, name) => setStatus('Menganalisis cubemap 360° panorama <b>' + Math.min(i + 1, n) + '/' + n + '</b> · ' + esc(name), '', n ? i / n : 0);
 
   async function post(extra) {
     const r = await fetch('hotspot-calibration-apply.php', {
@@ -127,22 +136,29 @@
     return d;
   }
 
-  function payloadMoves(list) {
-    return list.map((m) => {
+  function buildPayload(movesList, startViewsList) {
+    const out = [];
+    for (const m of movesList || []) {
       const row = { source: 'hotspot', scene: m.scene, id: m.id, pan: m.to.pan, tilt: m.to.tilt, label: m.label, kind: m.kind };
-      if (m.canSize) row.size = m.to.size;
-      return row;
-    });
+      if (m.canSize && m.to.size !== m.from.size) row.size = m.to.size;
+      if (m.to.target !== m.from.target) row.target = m.to.target;
+      if (m.to.title && m.to.title !== m.from.title) row.title = m.to.title;
+      out.push(row);
+    }
+    for (const sv of startViewsList || []) {
+      out.push({ source: 'startview', scene: sv.scene, id: 'start', pan: sv.to.pan, tilt: sv.to.tilt, fov: sv.to.fov, label: sv.label, kind: 'view' });
+    }
+    return out;
   }
 
   function render(savedMessage = '') {
-    const st = results.stats, moves = results.moves;
+    const st = results.stats, moves = results.moves, svCount = startViewsCount();
     const tile = (n, label, cls) => '<div class="' + (cls || '') + '"><b>' + n + '</b><small>' + label + '</small></div>';
     let html = '<div class="hcal-sum">'
       + tile(st.scenes, 'panorama')
-      + tile(st.items, 'hotspot')
-      + tile(moves.length, appliedNow ? 'diperbaiki' : 'perlu disesuaikan', moves.length ? (appliedNow ? '' : 'is-warn') : '')
-      + tile(st.resized, 'ubah ukuran')
+      + tile(moves.length, appliedNow ? 'hotspot diperbaiki' : 'hotspot disesuaikan', moves.length ? (appliedNow ? '' : 'is-warn') : '')
+      + tile(st.viewsFixed, 'Set as View')
+      + tile(st.resized + st.titlesFixed, 'ukuran/judul')
       + '</div>';
     const byScene = new Map();
     moves.forEach((m, i) => {
@@ -154,10 +170,15 @@
     for (const [id, g] of byScene) {
       html += '<section class="hcal-scene"><h4>' + esc(g.name) + '<small>' + esc(id) + '</small></h4>';
       for (const [m, i] of g.moves) {
-        const sizeText = m.canSize && m.from.size !== m.to.size ? ' · ukuran ' + m.from.size + '% → ' + m.to.size + '%' : '';
+        const parts = [];
+        if (Math.abs(m.from.pan - m.to.pan) >= 0.5 || Math.abs(m.from.tilt - m.to.tilt) >= 0.5) {
+          parts.push('pan ' + num(m.from.pan) + '° → ' + num(m.to.pan) + '° · tilt ' + num(m.from.tilt) + '° → ' + num(m.to.tilt) + '°');
+        }
+        if (m.canSize && m.from.size !== m.to.size) parts.push('ukuran ' + m.from.size + '% → ' + m.to.size + '%');
+        if (m.to.target !== m.from.target) parts.push('view ' + m.to.target);
         const cbHtml = appliedNow ? '' : '<input type="checkbox" id="hlayM' + i + '" data-i="' + i + '" checked>';
         html += '<div class="hcal-move">' + cbHtml + '<label class="hcal-top" for="hlayM' + i + '">' + kind(m.kind) + '<b>' + esc(m.label) + '</b></label>'
-          + '<span class="hcal-delta">pan ' + num(m.from.pan) + '° → ' + num(m.to.pan) + '° · tilt ' + num(m.from.tilt) + '° → ' + num(m.to.tilt) + '°' + sizeText + '</span>'
+          + '<span class="hcal-delta">' + esc(parts.join(' · ') || 'Penyesuaian') + '</span>'
           + '<span class="hcal-why">' + esc(m.reason.join(' · ')) + '</span><button type="button" class="hcal-see" data-see="' + i + '">Lihat</button></div>';
       }
       html += '</section>';
@@ -166,30 +187,37 @@
     el.result.innerHTML = byScene.size ? html : html.replace('<div class="hcal-list"></div>', '');
     el.result.hidden = false;
 
-    if (!moves.length) {
-      setStatus('<b>Semua hotspot sudah rapi</b> di ' + st.scenes + ' panorama lokasi ini. Tidak ada yang perlu diubah.', 'ok');
+    const totalChanges = moves.length + svCount;
+    if (!totalChanges) {
+      setStatus('<b>Semua hotspot &amp; tampilan sudah optimal</b> di ' + st.scenes + ' panorama lokasi ini. Tidak ada yang perlu diubah.', 'ok');
     } else if (appliedNow) {
       setStatus('<b>Selesai! ' + esc(savedMessage) + '</b> Klik <b>Lihat</b> untuk membandingkan Sebelum &amp; Sesudah, atau tekan <b>Urungkan</b> bila ingin mengembalikan.', 'ok');
     } else {
-      setStatus('<b>' + moves.length + ' hotspot siap diperbaiki</b> di ' + byScene.size + ' panorama. Tinjau perubahan lalu tekan <b>Terapkan</b>.', 'ok');
+      setStatus('<b>' + moves.length + ' hotspot</b>' + (svCount ? ' dan <b>' + svCount + ' tampilan awal panorama</b>' : '') + ' siap diperbaiki. Tinjau lalu tekan <b>Terapkan</b>.', 'ok');
     }
     refresh();
   }
 
   async function runFlow(autoApply) {
     if (busy) return;
+    const opts = getOptions();
+    if (!opts.pos && !opts.size && !opts.views && !opts.titles) {
+      toast('Centang minimal satu opsi perbaikan.', 'info');
+      return;
+    }
     cancelled = false; results = null; appliedNow = false;
     el.result.hidden = true; setCompare(false); disposeBefore(); setBusy(true);
     try {
       setStatus('Memuat tur…', '', 0.02);
       const w = await openTour();
-      const out = await w.__HSLAY.run({ nodes: S.nodes, isCancelled: () => cancelled, onProgress: progress });
+      const out = await w.__HSLAY.run({ nodes: S.nodes, tourBase: S.tourBase, options: opts, isCancelled: () => cancelled, onProgress: progress });
       if (out.cancelled) { setStatus('Dibatalkan. Tidak ada yang diubah.'); toast('Dibatalkan.', 'info'); return; }
       results = JSON.parse(JSON.stringify(out));
       let savedMsg = '';
-      if (autoApply && results.moves.length > 0) {
-        setStatus('Menyimpan perbaikan untuk ' + results.moves.length + ' hotspot…', '', 0.95);
-        const res = await post({ action: 'apply', moves: payloadMoves(results.moves) });
+      const payload = buildPayload(results.moves, results.startViews);
+      if (autoApply && payload.length > 0) {
+        setStatus('Menyimpan ' + payload.length + ' perbaikan ke pano.xml…', '', 0.95);
+        const res = await post({ action: 'apply', moves: payload });
         S.undo = res.undo;
         appliedNow = true;
         savedMsg = res.message;
@@ -219,7 +247,7 @@
     try {
       const scene = results.moves.filter((x) => x.scene === m.scene);
       const wb = await ensureBefore();
-      await Promise.all([wb.__HSLAY.show(m.scene, scene, 'before'), win.__HSLAY.show(m.scene, scene, 'after')]);
+      await Promise.all([wb.__HSLAY.show(m.scene, scene, 'before', m), win.__HSLAY.show(m.scene, scene, 'after', m)]);
       el.compare.scrollIntoView({ block: 'nearest', behavior: 'smooth' });
     } catch (e) {
       toast('Pembanding gagal ditampilkan: ' + e.message, 'error');
@@ -230,11 +258,11 @@
   }
 
   async function applyPicked() {
-    const chosen = picked();
-    if (!chosen.length || busy) return;
-    setBusy(true); setStatus('Menyimpan ' + chosen.length + ' perbaikan…', '', 0.5);
+    const payload = buildPayload(pickedMoves(), results ? results.startViews : []);
+    if (!payload.length || busy) return;
+    setBusy(true); setStatus('Menyimpan ' + payload.length + ' perbaikan…', '', 0.5);
     try {
-      const res = await post({ action: 'apply', moves: payloadMoves(chosen) });
+      const res = await post({ action: 'apply', moves: payload });
       S.undo = res.undo; appliedNow = true;
       toast(res.message);
       render(res.message);
@@ -248,14 +276,14 @@
 
   async function undo() {
     if (!S.undo || busy) return;
-    if (!window.confirm('Kembalikan ' + S.undo.count + ' hotspot ke posisi dan ukuran sebelum perbaikan terakhir?')) return;
+    if (!window.confirm('Kembalikan ' + S.undo.count + ' perubahan posisi, ukuran, arah tiba, & judul sebelum perbaikan terakhir?')) return;
     setBusy(true);
     try {
       const res = await post({ action: 'undo' });
       S.undo = res.undo; results = null; appliedNow = false;
       el.result.hidden = true; disposeBefore(); setCompare(false);
       el.frame.src = 'about:blank'; el.cover.hidden = false; win = null;
-      setStatus('Posisi &amp; ukuran hotspot dikembalikan. Tekan <b>Perbaiki semua</b> bila ingin menjalankan lagi.');
+      setStatus('Semua perubahan dikembalikan. Tekan <b>Perbaiki semua</b> bila ingin menjalankan lagi.');
       toast(res.message, 'info');
     } catch (e) {
       setStatus('Gagal: ' + esc(e.message), 'bad');

@@ -21,7 +21,7 @@ require_once __DIR__ . '/hotspot-load.php';   // hlUrlMap: tujuan hotspot dicata
 require_once __DIR__ . '/oi-restore.php';
 require_once __DIR__ . '/lokasi-url.php';
 
-const HCAL_SOURCES = ['hotspot', 'webelement', 'lokasi'];
+const HCAL_SOURCES = ['hotspot', 'webelement', 'lokasi', 'startview'];
 
 /** pano.xml lokasi (folder tur berisi skin.js + pano.xml yang namanya sama dengan id lokasi), sama dengan save-pano.php. */
 function hcFindPano(string $projectRoot, string $locationId): ?string
@@ -97,6 +97,25 @@ function hcNormalizeMoves(array $in): array
             if ($sz < PANO_SIZE_MIN || $sz > PANO_SIZE_MAX) throw new RuntimeException('Ukuran hotspot perpindahan #' . $nomor . ' harus ' . PANO_SIZE_MIN . '–' . PANO_SIZE_MAX . '%.');
             $row['size'] = $sz;
         }
+        if ($source === 'hotspot' && array_key_exists('target', $m)) {
+            $tg = trim((string) ($m['target'] ?? ''));
+            if ($tg !== '' && !preg_match('/^-?\d+(?:\.\d+)?\/-?\d+(?:\.\d+)?\/\d+(?:\.\d+)?$/D', $tg)) {
+                throw new RuntimeException('Target arah tiba perpindahan #' . $nomor . ' tidak valid.');
+            }
+            $row['target'] = $tg;
+        }
+        if ($source === 'hotspot' && array_key_exists('title', $m)) {
+            $tt = trim(strip_tags((string) ($m['title'] ?? '')));
+            $tt = (string) (preg_replace('/\s+/u', ' ', $tt) ?? $tt);
+            if ($tt === '' || mb_strlen($tt) > 120) throw new RuntimeException('Judul hotspot perpindahan #' . $nomor . ' tidak valid.');
+            $row['title'] = $tt;
+        }
+        if ($source === 'startview') {
+            if (!isset($m['fov']) || !is_numeric($m['fov'])) throw new RuntimeException('FoV tampilan awal #' . $nomor . ' bukan angka.');
+            $fov = (float) $m['fov'];
+            if (!is_finite($fov) || $fov < 30 || $fov > 160) throw new RuntimeException('FoV tampilan awal #' . $nomor . ' di luar batas (30–160).');
+            $row['fov'] = round($fov, 1);
+        }
         if (!empty($m['clear'])) $row['clear'] = true;   // hanya dipakai urungkan: hapus pan/tilt (posisi bawaan) bila sebelumnya tidak tersimpan
         if ($source === 'lokasi') {
             $row['sourceSlug'] = lokasiCleanId($m['sourceSlug'] ?? '');
@@ -153,22 +172,56 @@ function hcApply(string $projectRoot, string $assetsRoot, string $locationId, ar
         if (!@$dom->loadXML($xmlBefore)) throw new RuntimeException('pano.xml tidak valid atau tidak dapat dibaca.');
         $xpath = new DOMXPath($dom);
         foreach ($panoMoves as $m) {
+            if ($m['source'] === 'startview') {
+                $view = $xpath->query('//panorama[@id=' . hcLiteral($m['scene']) . ']/view')?->item(0);
+                $st = $view instanceof DOMElement ? $xpath->query('./start', $view)?->item(0) : null;
+                if (!$st instanceof DOMElement) { $missing[] = $m['scene'] . '/start'; continue; }
+                $fromPan = (float) $st->getAttribute('pan');
+                $fromTilt = (float) $st->getAttribute('tilt');
+                $fromFov = (float) $st->getAttribute('fov');
+                if (hcSame($fromPan, $m['pan']) && hcSame($fromTilt, $m['tilt']) && hcSame($fromFov, $m['fov'])) continue;
+                $st->setAttribute('pan', number_format($m['pan'], 1, '.', ''));
+                $st->setAttribute('tilt', number_format($m['tilt'], 1, '.', ''));
+                $st->setAttribute('fov', number_format($m['fov'], 1, '.', ''));
+                $mx = $xpath->query('./max', $view)?->item(0);
+                if ($mx instanceof DOMElement && (float) $mx->getAttribute('fov') < max(140.0, $m['fov'])) {
+                    $mx->setAttribute('fov', (string) max(140, (int) ceil($m['fov'])));
+                }
+                $journal[] = ['source' => 'startview', 'scene' => $m['scene'], 'id' => 'start', 'label' => $m['label'], 'kind' => 'view', 'from' => ['pan' => $fromPan, 'tilt' => $fromTilt, 'fov' => $fromFov], 'to' => ['pan' => $m['pan'], 'tilt' => $m['tilt'], 'fov' => $m['fov']]];
+                continue;
+            }
             $tag = $m['source'] === 'hotspot' ? 'hotspot' : 'webelement';
             $element = $xpath->query('//panorama[@id=' . hcLiteral($m['scene']) . ']//' . $tag . '[@id=' . hcLiteral($m['id']) . ']')?->item(0);
             if (!$element instanceof DOMElement) { $missing[] = $m['scene'] . '/' . $m['id']; continue; }
             $fromPan = (float) $element->getAttribute('pan'); $fromTilt = (float) $element->getAttribute('tilt');
             $wantSize = ($m['source'] === 'hotspot' && isset($m['size']) && panoHotspotCanSize($element)) ? (int) $m['size'] : null;
             $fromSize = $wantSize !== null ? panoHotspotSize($element) : null;
+            $hasTarget = $m['source'] === 'hotspot' && array_key_exists('target', $m);
+            $fromTarget = $hasTarget ? trim($element->getAttribute('target')) : null;
+            $hasTitle = $m['source'] === 'hotspot' && array_key_exists('title', $m);
+            $fromTitle = $hasTitle ? $element->getAttribute('title') : null;
+
             $posChanged = !hcSame($fromPan, $m['pan']) || !hcSame($fromTilt, $m['tilt']);
             $sizeChanged = $wantSize !== null && $fromSize !== $wantSize;
-            if (!$posChanged && !$sizeChanged) continue;   // tidak berubah
+            $targetChanged = $hasTarget && $fromTarget !== $m['target'];
+            $titleChanged = $hasTitle && $fromTitle !== $m['title'];
+            if (!$posChanged && !$sizeChanged && !$targetChanged && !$titleChanged) continue;   // tidak berubah
+
             if ($posChanged) {
                 $element->setAttribute('pan', hcFmt($m['pan']));
                 $element->setAttribute('tilt', hcFmt($m['tilt']));
             }
             if ($sizeChanged) panoHotspotSetSize($element, $wantSize);
+            if ($targetChanged) {
+                if ($m['target'] === '') $element->removeAttribute('target');
+                else $element->setAttribute('target', $m['target']);
+            }
+            if ($titleChanged) $element->setAttribute('title', $m['title']);
+
             $entry = ['source' => $m['source'], 'scene' => $m['scene'], 'id' => $m['id'], 'label' => $m['label'], 'kind' => $m['kind'], 'from' => ['pan' => $fromPan, 'tilt' => $fromTilt], 'to' => ['pan' => $m['pan'], 'tilt' => $m['tilt']]];
             if ($sizeChanged) { $entry['from']['size'] = $fromSize; $entry['to']['size'] = $wantSize; }
+            if ($targetChanged) { $entry['from']['target'] = $fromTarget; $entry['to']['target'] = $m['target']; }
+            if ($titleChanged) { $entry['from']['title'] = $fromTitle; $entry['to']['title'] = $m['title']; }
             $journal[] = $entry;
         }
     }
@@ -231,6 +284,8 @@ function hcRemember(string $tourDir, string $xmlBefore, string $xmlAfter, array 
         $key = $j['scene'] . '|' . $j['id'];
         $edits[$key] = ['pan' => hcFmt((float) $j['to']['pan']), 'tilt' => hcFmt((float) $j['to']['tilt']), 'ref' => (string) ($urls[$key] ?? '')];
         if (isset($j['to']['size'])) $edits[$key]['size'] = ((int) $j['to']['size']) === 100 ? '' : (string) ((int) $j['to']['size']);
+        if (array_key_exists('target', $j['to'])) $edits[$key]['target'] = (string) $j['to']['target'];
+        if (array_key_exists('title', $j['to'])) $edits[$key]['title'] = (string) $j['to']['title'];
     }
     if ($edits !== []) panoMemoryRecord($tourDir, ['hotspots' => $edits]);
     if (array_filter($journal, static fn(array $j): bool => $j['source'] === 'webelement') === []) return;
@@ -261,6 +316,9 @@ function hcUndo(string $projectRoot, string $assetsRoot, string $locationId, str
             $row['pan'] = $j['from']['pan'];
             $row['tilt'] = $j['from']['tilt'];
             if (isset($j['from']['size'])) $row['size'] = (int) $j['from']['size'];
+            if (isset($j['from']['fov'])) $row['fov'] = (float) $j['from']['fov'];
+            if (array_key_exists('target', $j['from'])) $row['target'] = (string) $j['from']['target'];
+            if (array_key_exists('title', $j['from'])) $row['title'] = (string) $j['from']['title'];
         } else {
             $row['pan'] = 0; $row['tilt'] = 0; $row['clear'] = true;
         }

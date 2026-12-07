@@ -1327,22 +1327,45 @@ if ($activeTab === 'kalibrasi' && $kalSub === 'layout' && isset($detectedTours[$
                 $can = panoHotspotCanSize($hsEl);
                 $sz = $can ? panoHotspotSize($hsEl) : 100;
                 $d3 = (float) $hsEl->getAttribute('distance3D');
-                $sizeMap[$nid . '|' . $hid] = ['canSize' => $can, 'size' => $sz, 'baseDist' => ($can && $d3 > 0) ? round($d3 * $sz / 100, 3) : 0];
+                $sizeMap[$nid . '|' . $hid] = [
+                    'canSize' => $can,
+                    'size' => $sz,
+                    'baseDist' => ($can && $d3 > 0) ? round($d3 * $sz / 100, 3) : 0,
+                    'target' => trim($hsEl->getAttribute('target')),
+                    'skin' => trim($hsEl->getAttribute('skinid')),
+                ];
+            }
+            $startMap = [];
+            foreach ($hlayXp->query('//panorama[@id]') ?: [] as $pEl) {
+                if (!$pEl instanceof DOMElement) continue;
+                $nid = (string) $pEl->getAttribute('id');
+                $st = $hlayXp->query('./view/start', $pEl)?->item(0);
+                if ($st instanceof DOMElement) {
+                    $startMap[$nid] = [
+                        'pan' => round((float) $st->getAttribute('pan'), 1),
+                        'tilt' => round((float) $st->getAttribute('tilt'), 1),
+                        'fov' => round((float) $st->getAttribute('fov'), 1),
+                    ];
+                }
             }
             foreach ($hlayGraph['nodes'] as $nid => $nd) {
                 $links = [];
                 foreach ($nd['links'] as $lk) {
-                    $meta = $sizeMap[$nid . '|' . $lk['id']] ?? ['canSize' => false, 'size' => 100, 'baseDist' => 0];
+                    $meta = $sizeMap[$nid . '|' . $lk['id']] ?? ['canSize' => false, 'size' => 100, 'baseDist' => 0, 'target' => '', 'skin' => ''];
                     $links[] = $lk + $meta;
                 }
+                $titleStr = (string) ($nd['title'] ?? '');
+                $isAir = (bool) $nd['air'] || (bool) preg_match('/^(drone|udara|panorama\s+udara)\b/iu', $titleStr);
                 $hlayNodes[$nid] = [
                     'id' => $nid,
-                    'title' => (string) ($nd['title'] ?? ''),
+                    'title' => $titleStr,
+                    'file' => (string) ($nd['file'] ?? ''),
                     'lat' => $nd['lat'] !== '' && $nd['lat'] !== null ? (float) $nd['lat'] : null,
                     'lng' => $nd['lng'] !== '' && $nd['lng'] !== null ? (float) $nd['lng'] : null,
                     'north' => $nd['north'] !== '' && $nd['north'] !== null ? (float) $nd['north'] : null,
-                    'air' => (bool) $nd['air'],
+                    'air' => $isAir,
                     'height' => $nd['height'] !== null ? (float) $nd['height'] : null,
+                    'start' => $startMap[$nid] ?? ['pan' => 0.0, 'tilt' => 0.0, 'fov' => 100.0],
                     'links' => $links,
                 ];
             }
