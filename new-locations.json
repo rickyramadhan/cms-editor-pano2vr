@@ -1,17 +1,24 @@
 {
-    "_keterangan": "Daftar lokasi baru per wilayah untuk tombol Semua / Baru di CMS. Kunci = skin_template project (atau nama folder project). Ikut di-commit supaya sama di semua komputer; new_locations di projects.json tetap dibaca dan digabung.",
+    "_keterangan": "Daftar lokasi baru per wilayah untuk tombol Semua / Baru di CMS dan Review. Kunci = skin_template project (atau nama folder project). Memuat slug resmi baru dan alias lama agar cocok di lokal maupun server.",
     "jakarta": [
-        "masjid-al-ikhlas",
-        "planetarium",
+        "masjid-al-ikhlas-pik",
+        "planetarium-jakarta",
         "taman-ismail-marzuki",
-        "gereja-katedral",
-        "museum-maritim",
+        "gereja-katedral-jakarta",
+        "museum-maritim-indonesia",
         "masjid-istiqlal",
         "museum-joang-45",
-        "museum-situs-marunda",
+        "situs-marunda-rumah-si-pitung",
         "museum-taman-prasasti",
         "vihara-avalokita",
-        "murugan-temple",
-        "taman-margasatwa-ragunan"
+        "murugan-temple-jakarta",
+        "taman-margasatwa-ragunan",
+        "masjid-al-ikhlas",
+        "planetarium",
+        "gereja-katedral",
+        "museum-maritim",
+        "masjid-istiqal",
+        "museum-situs-marunda",
+        "murugan-temple"
     ]
 }

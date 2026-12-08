@@ -170,18 +170,62 @@ function rvDatabase(array $project): array
     return is_file($file) ? cmsReadJsObject($file, 'GLOBAL_DATABASE') : [];
 }
 
-/** Nama scene Smart Kit (packs/<wilayah>/<lokasi>/content.json › SCENE_NAMES): cadangan nama panorama bila judul pano.xml kosong/placeholder, sama dengan tab Object CMS. */
+/** Nama scene Smart Kit: cadangan nama panorama bila judul pano.xml kosong/placeholder (cek content.json, scene-guide.json, lalu scenes.js). */
 function rvSceneNames(array $project, string $slug): array
 {
     $kit = (array) ($project['smartkit'] ?? []);
-    $path = rtrim((string) ($kit['path'] ?? ''), '/\\');
-    $file = $path . '/packs/' . cmsCleanKey((string) ($kit['wilayah'] ?? '')) . '/' . $slug . '/content.json';
-    if ($path === '' || !is_file($file)) return [];
-    $j = json_decode((string) @file_get_contents($file), true);
-    return is_array($j['SCENE_NAMES'] ?? null) ? array_map('strval', $j['SCENE_NAMES']) : [];
+    $wilayah = cmsCleanKey((string) ($kit['wilayah'] ?? ($project['id'] ?? '')));
+    $bases = array_filter([
+        rtrim((string) ($kit['path'] ?? ''), '/\\'),
+        rtrim((string) ($project['path'] ?? ''), '/\\') . '/smart-kit',
+    ]);
+    $out = [];
+    foreach ($bases as $path) {
+        $dir = $path . '/packs/' . $wilayah . '/' . $slug;
+        if (!is_dir($dir)) continue;
+        if (is_file($dir . '/content.json')) {
+            $j = json_decode((string) @file_get_contents($dir . '/content.json'), true);
+            if (is_array($j['SCENE_NAMES'] ?? null)) {
+                foreach ($j['SCENE_NAMES'] as $k => $v) if (trim((string) $v) !== '' && !isset($out[$k])) $out[(string) $k] = trim((string) $v);
+            }
+        }
+        if (is_file($dir . '/scene-guide.json')) {
+            $j = json_decode((string) @file_get_contents($dir . '/scene-guide.json'), true);
+            if (is_array($j['SCENE_GUIDE'] ?? null)) {
+                foreach ($j['SCENE_GUIDE'] as $k => $v) {
+                    $nm = trim((string) ($v['name'] ?? ''));
+                    if ($nm !== '' && !rvTitleMissing($nm) && !isset($out[$k])) $out[(string) $k] = $nm;
+                }
+            }
+        }
+        if (is_file($dir . '/scenes.js')) {
+            $raw = (string) @file_get_contents($dir . '/scenes.js');
+            if (preg_match('/window\.SMART_SCENES\s*=\s*(\{.*\})\s*;?/s', $raw, $m)) {
+                $j = json_decode($m[1], true);
+                if (is_array($j['byId'] ?? null)) {
+                    foreach ($j['byId'] as $k => $v) {
+                        $nm = trim((string) ($v['name'] ?? ''));
+                        if ($nm !== '' && !rvTitleMissing($nm) && !isset($out[$k])) $out[(string) $k] = $nm;
+                    }
+                }
+            }
+        }
+        if ($out) break;
+    }
+    return $out;
 }
 
 function rvHumanize(string $slug): string { return ucwords(str_replace(['-', '_'], ' ', $slug)); }
+
+/** Daftar slug lokasi baru per kota dari new-locations.json (untuk filter Lokasi Baru / Lokasi Lama di review.php). */
+function rvNewLocations(string $projectId): array
+{
+    $f = dirname(__DIR__) . '/new-locations.json';
+    if (!is_file($f)) return [];
+    $j = json_decode((string) @file_get_contents($f), true);
+    $list = $j[cmsCleanKey($projectId)] ?? [];
+    return is_array($list) ? array_values(array_filter(array_map('strval', $list))) : [];
+}
 
 /** Hotspot Video 360 lokasi ini dari assets/360/hotspots.json: [{node, video, title, thumb}]. */
 function rvVideo360(array $project, string $slug): array
@@ -258,6 +302,77 @@ function rvLinkRevoke(string $token): void
     rvLinksWrite(array_filter(rvLinks(), static fn($l) => !hash_equals((string) ($l['token'] ?? ''), $token)));
 }
 
+/** ---- Backend opsional Google Sheets (Apps Script Web App) agar komentar & catatan jalan tanpa izin tulis folder data/ ---- */
+function rvSheetUrl(): string
+{
+    $u = trim((string) (rvConfig()['sheet_url'] ?? ''));
+    if ($u === '') $u = trim((string) (getenv('REVIEW_SHEET_URL') ?: ''));
+    return $u;
+}
+
+function rvSheetSecret(): string
+{
+    $s = (string) (rvConfig()['sheet_secret'] ?? '');
+    if ($s === '') $s = (string) (getenv('REVIEW_SHEET_SECRET') ?: '');
+    return $s;
+}
+
+function &rvSheetCache(): array
+{
+    static $cache = [];
+    return $cache;
+}
+
+function rvSheetCall(array $payload): array
+{
+    $url = rvSheetUrl();
+    if ($url === '') throw new RuntimeException('URL Google Sheets Web App belum diatur.');
+    $payload['secret'] = rvSheetSecret();
+    $json = json_encode($payload, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES);
+    if ($json === false) throw new RuntimeException('Gagal menyusun data ke Google Sheets.');
+
+    $raw = false;
+    $err = '';
+    if (function_exists('curl_init')) {
+        $ch = curl_init($url);
+        curl_setopt_array($ch, [
+            CURLOPT_POST => true,
+            CURLOPT_POSTFIELDS => $json,
+            CURLOPT_HTTPHEADER => ['Content-Type: application/json'],
+            CURLOPT_RETURNTRANSFER => true,
+            CURLOPT_FOLLOWLOCATION => true,   // Google Apps Script selalu 302 redirect ke script.googleusercontent.com
+            CURLOPT_MAXREDIRS => 5,
+            CURLOPT_CONNECTTIMEOUT => 8,
+            CURLOPT_TIMEOUT => 15,
+        ]);
+        $raw = curl_exec($ch);
+        if ($raw === false) $err = curl_error($ch);
+        unset($ch);   // curl_close() deprecated di PHP 8.5 (no-op sejak PHP 8.0)
+    } else {
+        $ctx = stream_context_create([
+            'http' => [
+                'method' => 'POST',
+                'header' => "Content-Type: application/json\r\n",
+                'content' => $json,
+                'timeout' => 15,
+                'follow_location' => 1,
+                'max_redirects' => 5,
+                'ignore_errors' => true,
+            ],
+        ]);
+        $raw = @file_get_contents($url, false, $ctx);
+        if ($raw === false) $err = 'Koneksi HTTP gagal.';
+    }
+
+    if ($raw === false || trim((string) $raw) === '') {
+        throw new RuntimeException('Gagal terhubung ke Google Sheets' . ($err !== '' ? ': ' . $err : '.'));
+    }
+    $res = json_decode((string) $raw, true);
+    if (!is_array($res)) throw new RuntimeException('Respon Google Sheets tidak valid (pastikan Web App di-deploy dengan akses Anyone).');
+    if (empty($res['ok'])) throw new RuntimeException((string) ($res['error'] ?? 'Penyimpanan Google Sheets gagal.'));
+    return $res;
+}
+
 /** ---- Catatan review ---- */
 function rvStoreFile(string $projectId, bool $create = false): string
 {
@@ -268,6 +383,15 @@ function rvStoreFile(string $projectId, bool $create = false): string
 
 function rvLoad(string $projectId): array
 {
+    if (rvSheetUrl() !== '') {
+        $cache = &rvSheetCache();
+        $ck = 'rev:' . $projectId;
+        if (!array_key_exists($ck, $cache)) {
+            $res = rvSheetCall(['action' => 'reviews-load', 'project' => $projectId]);
+            $cache[$ck] = is_array($res['locations'] ?? null) ? $res['locations'] : [];
+        }
+        return $cache[$ck];
+    }
     $d = rvJsonRead(rvStoreFile($projectId)) ?? json_decode((string) @file_get_contents(dirname(rvStoreFile($projectId)) . '/' . cmsCleanKey($projectId) . '.json'), true);
     return is_array($d['locations'] ?? null) ? $d['locations'] : [];
 }
@@ -278,6 +402,15 @@ function rvSave(string $projectId, string $slug, string $item, string $label, st
     if (!preg_match(RV_ITEM_PATTERN, $item)) throw new RuntimeException('Item review tidak valid.');
     if (!in_array($status, ['', 'ok', 'fix'], true)) throw new RuntimeException('Status review tidak valid.');
     $note = trim(mb_substr($note, 0, 1000));
+    if (rvSheetUrl() !== '') {
+        $res = rvSheetCall([
+            'action' => 'reviews-save', 'project' => $projectId, 'slug' => $slug, 'item' => $item,
+            'label' => mb_substr($label, 0, 200), 'status' => $status, 'note' => $note, 'by' => $by, 'at' => date(DATE_ATOM),
+        ]);
+        $cache = &rvSheetCache();
+        unset($cache['rev:' . $projectId]);
+        return is_array($res['entry'] ?? null) ? $res['entry'] : null;
+    }
     $file = rvStoreFile($projectId, true);
     $h = @fopen($file, 'c+');
     if (!$h || !flock($h, LOCK_EX)) throw new RuntimeException('Data review tidak dapat dikunci.');
@@ -387,8 +520,21 @@ function rvCFile(string $projectId, bool $create = false): string
     return substr($f, 0, -strlen('.json.php')) . '.komentar.json.php';
 }
 
+function rvCLoadAll(string $projectId): array
+{
+    if (rvSheetUrl() !== '') {
+        $res = rvSheetCall(['action' => 'comments-load', 'project' => $projectId]);
+        return is_array($res['comments'] ?? null) ? $res['comments'] : [];
+    }
+    return rvJsonRead(rvCFile($projectId)) ?: [];
+}
+
 function rvCLoad(string $projectId, string $slug): array
 {
+    if (rvSheetUrl() !== '') {
+        $res = rvSheetCall(['action' => 'comments-load', 'project' => $projectId, 'slug' => $slug]);
+        return is_array($res['comments'] ?? null) ? array_values($res['comments']) : [];
+    }
     $d = rvJsonRead(rvCFile($projectId));
     return is_array($d[$slug] ?? null) ? array_values($d[$slug]) : [];
 }
@@ -445,10 +591,14 @@ function rvCAdd(string $projectId, string $slug, array $in, string $by, string $
     if (isset($in['pan'], $in['tilt'])) { $c['pan'] = round(max(-360.0, min(360.0, (float) $in['pan'])), 2); $c['tilt'] = round(max(-90.0, min(90.0, (float) $in['tilt'])), 2); }
     elseif (isset($in['x'], $in['y'])) { $c['x'] = round(max(0.0, min(1.0, (float) $in['x'])), 4); $c['y'] = round(max(0.0, min(1.0, (float) $in['y'])), 4); $c['t'] = round(max(0.0, min(86400.0, (float) ($in['t'] ?? 0))), 1); }
     else throw new RuntimeException('Titik komentar tidak valid.');
-    rvCMutate($projectId, $slug, static function (array &$list) use ($c): void {
-        if (count($list) >= 500) throw new RuntimeException('Komentar di lokasi ini sudah penuh.');
-        $list[] = $c;
-    });
+    if (rvSheetUrl() !== '') {
+        rvSheetCall(['action' => 'comments-add', 'project' => $projectId, 'slug' => $slug, 'comment' => $c]);
+    } else {
+        rvCMutate($projectId, $slug, static function (array &$list) use ($c): void {
+            if (count($list) >= 500) throw new RuntimeException('Komentar di lokasi ini sudah penuh.');
+            $list[] = $c;
+        });
+    }
     unset($c['sec']); $c['mine'] = true;
     return $c;
 }
@@ -456,13 +606,17 @@ function rvCAdd(string $projectId, string $slug, array $in, string $by, string $
 function rvCReply(string $projectId, string $slug, string $id, string $text, string $by, string $sec): array
 {
     $r = ['id' => bin2hex(random_bytes(6)), 'text' => rvCText($text), 'by' => $by, 'at' => date(DATE_ATOM), 'sec' => rvCSec($sec)];
-    rvCMutate($projectId, $slug, static function (array &$list) use ($id, $r): void {
-        foreach ($list as &$c) if (($c['id'] ?? '') === $id) {
-            if (count((array) ($c['replies'] ?? [])) >= 100) throw new RuntimeException('Balasan sudah penuh.');
-            $c['replies'][] = $r; return;
-        }
-        throw new RuntimeException('Komentar tidak ditemukan.');
-    });
+    if (rvSheetUrl() !== '') {
+        rvSheetCall(['action' => 'comments-reply', 'project' => $projectId, 'slug' => $slug, 'parent_id' => $id, 'reply' => $r]);
+    } else {
+        rvCMutate($projectId, $slug, static function (array &$list) use ($id, $r): void {
+            foreach ($list as &$c) if (($c['id'] ?? '') === $id) {
+                if (count((array) ($c['replies'] ?? [])) >= 100) throw new RuntimeException('Balasan sudah penuh.');
+                $c['replies'][] = $r; return;
+            }
+            throw new RuntimeException('Komentar tidak ditemukan.');
+        });
+    }
     unset($r['sec']); $r['mine'] = true;
     return $r;
 }
@@ -471,6 +625,10 @@ function rvCReply(string $projectId, string $slug, string $id, string $text, str
 function rvCDelete(string $projectId, string $slug, string $id, string $sec): void
 {
     $me = rvCSec($sec);
+    if (rvSheetUrl() !== '') {
+        rvSheetCall(['action' => 'comments-del', 'project' => $projectId, 'slug' => $slug, 'id' => $id, 'sec' => $me]);
+        return;
+    }
     rvCMutate($projectId, $slug, static function (array &$list) use ($id, $me): void {
         foreach ($list as $i => &$c) {
             if (($c['id'] ?? '') === $id) {

@@ -110,7 +110,7 @@
 
 
     // --- komentar bertitik (seperti komentar Google Slides): klik titik di panorama/video, tulis nama + komentar; hanya penulis yang bisa menghapus ---
-    const layer = $('rvVPins'), comBtn = $('rvVCom'), comN = $('rvVComN');
+    const layer = $('rvVPins'), comBtn = $('rvVCom'), comN = $('rvVComN'), capBtn = $('rvVCap');
     let comments = [], comOn = false, openId = null, draft = null, loaded = false;
     const sec = (() => { let v = ''; try { v = localStorage.getItem('rvSec') || ''; } catch (e) {} if (!/^[a-f0-9]{32}$/.test(v)) { v = [...crypto.getRandomValues(new Uint8Array(16))].map(b => b.toString(16).padStart(2, '0')).join(''); try { localStorage.setItem('rvSec', v); } catch (e) {} } return v; })();
     const keyOf = it => it.video ? 'v:' + it.video.split('/').pop().replace(/[^A-Za-z0-9_.@-]/g, '_').slice(0, 100) : (!it.play && it.node ? 'n:' + it.node : '');
@@ -121,7 +121,7 @@
     const ago = iso => { const m = Math.round((Date.now() - new Date(iso)) / 60000); return m < 1 ? 'baru saja' : m < 60 ? m + ' mnt lalu' : m < 1440 ? Math.round(m / 60) + ' jam lalu' : new Date(iso).toLocaleDateString('id-ID', { day: 'numeric', month: 'short' }); };
     const cpost = (action, extra) => post({ action, k: main.dataset.k || '', project: main.dataset.project, lokasi: main.dataset.lokasi, sec, by: (who ? who.value : '').trim(), ...extra });
 
-    // proyeksi pan/tilt <-> piksel pemutar (kamera: pan lalu tilt; rectilinear = proyeksi 4, selain itu stereografik)
+    // proyeksi pan/tilt <-> piksel pemutar (Pano2VR: pan CCW positif, pan 0 = +z, kanan = +x; rectilinear = proyeksi 4, selain itu stereografik)
     const cam = () => {
       const w = frame && frame.contentWindow, p = w && w.pano, it = cur();
       if (!p || !p.getPan || !it.node || (p.getCurrentNode && String(p.getCurrentNode()).replace(/[{}]/g, '') !== it.node)) return null;
@@ -129,8 +129,8 @@
       return { p, W, H, pan: p.getPan() * rad, tilt: p.getTilt() * rad, rect, f: rect ? (H / 2) / Math.tan(v * rad / 2) : (H / 4) / Math.tan(v * rad / 4) };
     };
     const toScreen = (c, pan, tilt) => {
-      const a = pan * rad, b = tilt * rad, x = Math.sin(a) * Math.cos(b), y = Math.sin(b), z = Math.cos(a) * Math.cos(b);
-      const x1 = x * Math.cos(c.pan) - z * Math.sin(c.pan), z1 = x * Math.sin(c.pan) + z * Math.cos(c.pan);
+      const a = pan * rad, b = tilt * rad, x = -Math.sin(a) * Math.cos(b), y = Math.sin(b), z = Math.cos(a) * Math.cos(b);
+      const x1 = x * Math.cos(c.pan) + z * Math.sin(c.pan), z1 = -x * Math.sin(c.pan) + z * Math.cos(c.pan);
       const y2 = y * Math.cos(c.tilt) - z1 * Math.sin(c.tilt), z2 = y * Math.sin(c.tilt) + z1 * Math.cos(c.tilt);
       if (c.rect) return z2 > 0.05 ? [c.W / 2 + c.f * x1 / z2, c.H / 2 - c.f * y2 / z2] : null;
       const al = Math.acos(Math.max(-1, Math.min(1, z2))), s = Math.hypot(x1, y2) || 1, r = 2 * c.f * Math.tan(al / 2);
@@ -142,8 +142,8 @@
       else { const dx = sx - c.W / 2, dy = -(sy - c.H / 2), r = Math.hypot(dx, dy), al = 2 * Math.atan(r / (2 * c.f)); x1 = r ? Math.sin(al) * dx / r : 0; y2 = r ? Math.sin(al) * dy / r : 0; z2 = Math.cos(al); }
       const n = Math.hypot(x1, y2, z2); x1 /= n; y2 /= n; z2 /= n;
       const y = y2 * Math.cos(c.tilt) + z2 * Math.sin(c.tilt), z1 = -y2 * Math.sin(c.tilt) + z2 * Math.cos(c.tilt);
-      const x = x1 * Math.cos(c.pan) + z1 * Math.sin(c.pan), z = -x1 * Math.sin(c.pan) + z1 * Math.cos(c.pan);
-      return [Math.atan2(x, z) / rad, Math.asin(Math.max(-1, Math.min(1, y))) / rad];
+      const x = x1 * Math.cos(c.pan) - z1 * Math.sin(c.pan), z = x1 * Math.sin(c.pan) + z1 * Math.cos(c.pan);
+      return [Math.atan2(-x, z) / rad, Math.asin(Math.max(-1, Math.min(1, y))) / rad];
     };
     // area video yang benar-benar berisi gambar (object-fit: contain)
     const vidRect = () => { const v = body.querySelector('video'); if (!v) return null; const W = layer.clientWidth, H = layer.clientHeight, r = (v.videoWidth || 16) / (v.videoHeight || 9); let w = W, h = W / r; if (h > H) { h = H; w = H * r; } return { x: (W - w) / 2, y: (H - h) / 2, w, h, v }; };
@@ -214,7 +214,7 @@
     layer.addEventListener('pointermove', e => {
       if (!g) return; const dx = e.clientX - g.x, dy = e.clientY - g.y;
       if (Math.hypot(dx, dy) > 5) g.moved = true;
-      if (g.moved && g.k) { const dpp = g.k.p.getVFov() / g.k.H; g.k.p.setPanTilt(g.pan - dx * dpp, Math.max(-89, Math.min(89, g.tilt + dy * dpp))); }
+      if (g.moved && g.k) { const dpp = g.k.p.getVFov() / g.k.H; g.k.p.setPanTilt(g.pan + dx * dpp, Math.max(-89, Math.min(89, g.tilt + dy * dpp))); }
     });
     layer.addEventListener('pointerup', e => {
       if (!g) return; const o = g; g = null; if (o.moved) return;
@@ -225,8 +225,76 @@
       const [pan, tilt] = toPanTilt(k, sx, sy); openDraft({ pan: Math.round(pan * 100) / 100, tilt: Math.round(tilt * 100) / 100 });
     });
     layer.addEventListener('wheel', e => { if (!comOn) return; const k = cam(); if (!k) return; e.preventDefault(); k.p.setFov(Math.max(30, Math.min(120, k.p.getFov() * (e.deltaY > 0 ? 1.08 : 0.92)))); }, { passive: false });
+    // --- capture 1 klik: salin nilai Pan (Yaw) / Tilt / FoV + unduh PNG panorama beserta bar info nilai ---
+    if (capBtn) {
+      const stampAndDownload = (src, sx, sy, sw, sh, info) => {
+        const barH = 54, w = Math.max(1, Math.round(sw)), h = Math.max(1, Math.round(sh));
+        const cv = document.createElement('canvas'); cv.width = w; cv.height = h + barH;
+        const ctx = cv.getContext('2d');
+        ctx.drawImage(src, sx, sy, sw, sh, 0, 0, w, h);
+        ctx.fillStyle = '#0f172a'; ctx.fillRect(0, h, w, barH);
+        ctx.fillStyle = '#f8fafc'; ctx.font = '600 15px system-ui, -apple-system, sans-serif';
+        ctx.fillText(`${info.loc} · ${info.scene} (${info.node})`, 14, h + 22);
+        ctx.fillStyle = '#93c5fd'; ctx.font = '500 13px ui-monospace, Consolas, monospace';
+        ctx.fillText(`Pan (Yaw): ${info.pan}°  |  Tilt: ${info.tilt}°  |  FoV: ${info.fov}°  |  Proj: ${info.proj}`, 14, h + 43);
+        const url = cv.toDataURL('image/png');
+        const a = document.createElement('a');
+        a.href = url; a.download = `${info.slug}_${info.node}_pan${info.pan}_tilt${info.tilt}_fov${info.fov}.png`;
+        document.body.appendChild(a); a.click(); a.remove();
+      };
+      const captureTabFallback = async info => {
+        if (!navigator.mediaDevices || !navigator.mediaDevices.getDisplayMedia) throw new Error('Browser tidak mendukung tangkap layar.');
+        const stream = await navigator.mediaDevices.getDisplayMedia({ video: { preferCurrentTab: true }, audio: false });
+        try {
+          const v = document.createElement('video'); v.srcObject = stream; v.muted = true;
+          await new Promise(r => { v.onloadedmetadata = r; }); await v.play();
+          await new Promise(r => requestAnimationFrame(() => requestAnimationFrame(r)));
+          const rect = body.getBoundingClientRect();
+          const scaleX = v.videoWidth / window.innerWidth, scaleY = v.videoHeight / window.innerHeight;
+          stampAndDownload(v, rect.left * scaleX, rect.top * scaleY, rect.width * scaleX, rect.height * scaleY, info);
+        } finally { stream.getTracks().forEach(t => t.stop()); }
+      };
+      capBtn.addEventListener('click', async () => {
+        const w = frame && frame.contentWindow, p = w && w.pano, it = cur();
+        if (!p || !p.getPan || !it.node) return toast('Panorama belum siap.', true);
+        const fmt = n => Number(n || 0).toFixed(2);
+        const info = {
+          slug: main.dataset.lokasi || 'lokasi',
+          loc: main.dataset.name || main.dataset.lokasi || '',
+          scene: it.name || it.node,
+          node: (p.getCurrentNode ? String(p.getCurrentNode()).replace(/[{}]/g, '') : '') || it.node,
+          pan: fmt(p.getPan()),
+          tilt: fmt(p.getTilt()),
+          fov: fmt(p.getFov ? p.getFov() : 100),
+          proj: p.getProjection ? p.getProjection() : 4,
+        };
+        const clip = [
+          `Lokasi: ${info.loc} (${info.slug})`,
+          `Panorama: ${info.scene} (${info.node})`,
+          `Pan (Yaw): ${info.pan} | Tilt: ${info.tilt} | FoV: ${info.fov} | Projection: ${info.proj}`,
+          `<start pan="${info.pan}" tilt="${info.tilt}" fov="${info.fov}" projection="${info.proj}"/>`,
+        ].join('\n');
+        let copied = false;
+        try { if (navigator.clipboard) { await navigator.clipboard.writeText(clip); copied = true; } } catch (e) {}
+        capBtn.disabled = true;
+        try {
+          const cvs = w.document && [...w.document.querySelectorAll('canvas')].sort((a, b) => (b.width * b.height) - (a.width * a.height))[0];
+          if (!cvs || !cvs.width) throw new Error('no-canvas');
+          try {
+            stampAndDownload(cvs, 0, 0, cvs.width, cvs.height, info);
+          } catch (secErr) {
+            await captureTabFallback(info);   // cadangan bila tile lintas domain tanpa CORS
+          }
+          toast(`Tercapture! Pan ${info.pan}° · Tilt ${info.tilt}° · FoV ${info.fov}°` + (copied ? ' (gambar diunduh & nilai disalin)' : ' (gambar diunduh)'));
+        } catch (e) {
+          toast(copied ? `Nilai disalin (Pan ${info.pan}°, Tilt ${info.tilt}°, FoV ${info.fov}°), gambar gagal: ${e.message}` : `Capture gagal: ${e.message}`, true);
+        } finally { capBtn.disabled = false; }
+      });
+    }
+
     const onShow = () => {   // dipanggil tiap pindah item
       closePop(); sig = ''; comBtn.hidden = !keyOf(cur()); if (comBtn.hidden) setCom(false);
+      if (capBtn) capBtn.hidden = !(!cur().video && !cur().play && cur().node);
       refreshCount(); if (comOn) { const v = body.querySelector('video'); v && v.pause(); }
     };
     const load = async () => { if (loaded) return; loaded = true; try { comments = (await cpost('c-list', {})).comments || []; } catch (e) { loaded = false; } refreshCount(); render(); };
@@ -273,7 +341,7 @@
     const apply = () => {
       const q = (search.value || '').toLowerCase().trim();
       list.querySelectorAll('.rv-loc').forEach(a => {
-        const ok = (!q || a.dataset.name.includes(q)) && (f === 'all' || (f === 'flag' && a.dataset.flag === '1') || (f === 'fix' && a.dataset.state === 'fix') || (f === 'todo' && a.dataset.state === 'todo'));
+        const ok = (!q || a.dataset.name.includes(q)) && (f === 'all' || (f === 'new' && a.dataset.batch === 'new') || (f === 'old' && a.dataset.batch === 'old') || (f === 'flag' && a.dataset.flag === '1') || (f === 'fix' && a.dataset.state === 'fix') || (f === 'todo' && a.dataset.state === 'todo'));
         a.hidden = !ok;
       });
       stagger(list.querySelectorAll('.rv-loc'));

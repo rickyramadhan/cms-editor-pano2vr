@@ -69,7 +69,7 @@ $totalComments = 0;
 if ($project) {
     try {
         $tours = rvTours((string) $project['path']);
-        $all = rvJsonRead(rvCFile($pid)) ?: [];
+        $all = rvCLoadAll($pid);
         foreach ($all as $slug => $list) {
             $slug = (string) $slug;
             if (!is_array($list) || !$list || !isset($tours[$slug])) continue;

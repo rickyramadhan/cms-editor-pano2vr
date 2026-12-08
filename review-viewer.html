@@ -23,6 +23,12 @@
   // atau URL https absolut hanya ke subdomain govirtual.id (tur di subdomain lain; daftar putih agar viewer tidak bisa dipakai memuat skrip situs asing)
   const rel = /^(?:\.\.\/)*(?:[A-Za-z0-9_%-][A-Za-z0-9._%-]*\/)+$/.test(t), abs = /^https:\/\/(?:[a-z0-9-]+\.)*govirtual\.id\/(?:[A-Za-z0-9_%-][A-Za-z0-9._%-]*\/)+$/i.test(t);
   if (!(rel || abs) || (n && !/^[A-Za-z0-9_-]{1,80}$/.test(n))) return fail('Alamat panorama tidak valid.');
+  // Paksa preserveDrawingBuffer:true pada WebGL agar tombol Capture di Review Hub bisa langsung ekspor gambar panorama
+  const _gc = HTMLCanvasElement.prototype.getContext;
+  HTMLCanvasElement.prototype.getContext = function(type, attrs) {
+    if (type === 'webgl' || type === 'webgl2' || type === 'experimental-webgl') attrs = Object.assign({}, attrs, { preserveDrawingBuffer: true });
+    return _gc.call(this, type, attrs);
+  };
   const s = document.createElement('script');
   s.src = t + 'pano2vr_player.js';
   s.onerror = () => fail('Pemutar panorama tidak ditemukan di folder tur.');

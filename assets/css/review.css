@@ -176,7 +176,7 @@ main section[hidden] { display:none; }
 @media (prefers-reduced-motion: no-preference) { .rv-card[data-st]::after { animation:rvPop .3s cubic-bezier(.3,1.6,.5,1) both; } .rv-card { transition:border-color .3s, background .3s, box-shadow .3s, transform .22s; } }
 
 /* ---- komentar bertitik di viewer ---- */
-.rv-vbar #rvVCom { position:relative; } .rv-vbar #rvVCom[hidden] { display:none; }
+.rv-vbar #rvVCom { position:relative; } .rv-vbar #rvVCom[hidden], .rv-vbar #rvVCap[hidden] { display:none; }
 .rv-vbar #rvVCom[aria-pressed=true] { background:var(--brand); border-color:var(--brand); }
 .rv-vbar #rvVCom i { position:absolute; top:-6px; right:-6px; min-width:18px; height:18px; padding:0 4px; border-radius:9px; background:#e5484d; color:#fff; font:700 .7rem/18px system-ui; text-align:center; font-style:normal; } .rv-vbar #rvVCom i:empty { display:none; }
 .rv-vpins { position:absolute; inset:0; z-index:1; pointer-events:none; overflow:hidden; }

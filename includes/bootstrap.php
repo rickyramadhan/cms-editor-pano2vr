@@ -62,6 +62,39 @@ function cmsEscape(mixed $value): string
     return htmlspecialchars((string) $value, ENT_QUOTES, 'UTF-8');
 }
 
+function cmsJsObjectSpan(string $content, string $variable): ?array
+{
+    if (!preg_match('/window\.' . preg_quote($variable, '/') . '\s*=\s*/', $content, $m, PREG_OFFSET_CAPTURE)) {
+        return null;
+    }
+    $stmtStart = (int) $m[0][1];
+    $valStart = $stmtStart + strlen($m[0][0]);
+    $open = $content[$valStart] ?? '';
+    if ($open !== '{' && $open !== '[') return null;
+    $close = $open === '{' ? '}' : ']';
+    $len = strlen($content);
+    $depth = 0; $inStr = false; $esc = false;
+    for ($i = $valStart; $i < $len; $i++) {
+        $ch = $content[$i];
+        if ($inStr) {
+            if ($esc) $esc = false;
+            elseif ($ch === '\\') $esc = true;
+            elseif ($ch === '"') $inStr = false;
+            continue;
+        }
+        if ($ch === '"') { $inStr = true; continue; }
+        if ($ch === $open) $depth++;
+        elseif ($ch === $close && --$depth === 0) {
+            $end = $i + 1;
+            $stmtEnd = $end;
+            while ($stmtEnd < $len && ctype_space($content[$stmtEnd])) $stmtEnd++;
+            if (($content[$stmtEnd] ?? '') === ';') $stmtEnd++;
+            return [$stmtStart, $stmtEnd, $valStart, $end];
+        }
+    }
+    return null;
+}
+
 function cmsReadJsObject(string $file, string $variable): array
 {
     $content = @file_get_contents($file);
@@ -69,12 +102,12 @@ function cmsReadJsObject(string $file, string $variable): array
         throw new RuntimeException('Asset project belum lengkap: ' . basename($file) . ' tidak ditemukan. Kembali ke pemilih project lalu buka project ini lagi untuk memasang asset bawaan.');
     }
 
-    $pattern = '/window\.' . preg_quote($variable, '/') . '\s*=\s*(\{.*?\}|\[.*?\])\s*;/s';
-    if (!preg_match($pattern, $content, $matches)) {
+    $span = cmsJsObjectSpan($content, $variable);
+    if (!$span) {
         throw new RuntimeException('Format ' . basename($file) . ' tidak dikenali.');
     }
 
-    $data = json_decode($matches[1], true, 512, JSON_THROW_ON_ERROR);
+    $data = json_decode(substr($content, $span[2], $span[3] - $span[2]), true, 512, JSON_THROW_ON_ERROR);
     return is_array($data) ? $data : [];
 }
 
@@ -85,14 +118,13 @@ function cmsReplaceJsObject(string $file, string $variable, array $data): void
         throw new RuntimeException('Tidak dapat membaca ' . basename($file));
     }
 
-    $json = json_encode($data, JSON_PRETTY_PRINT | JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES | JSON_THROW_ON_ERROR);
-    $replacement = 'window.' . $variable . ' = ' . $json . ';';
-    $pattern = '/window\.' . preg_quote($variable, '/') . '\s*=\s*(?:\{.*?\}|\[.*?\])\s*;/s';
-    $updated = preg_replace($pattern, $replacement, $content, 1, $count);
-
-    if ($updated === null || $count !== 1) {
+    $span = cmsJsObjectSpan($content, $variable);
+    if (!$span) {
         throw new RuntimeException('Gagal memperbarui ' . basename($file));
     }
+    $json = json_encode($data, JSON_PRETTY_PRINT | JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES | JSON_THROW_ON_ERROR);
+    $replacement = 'window.' . $variable . ' = ' . $json . ';';
+    $updated = substr($content, 0, $span[0]) . $replacement . substr($content, $span[1]);
     if (file_put_contents($file, $updated, LOCK_EX) === false) {
         throw new RuntimeException('Gagal menyimpan ' . basename($file) . '. Periksa izin folder assets.');
     }
