@@ -870,8 +870,8 @@ function smartKitDashboardTour(array $status, array $tour, array $settings): arr
 // Smart Hub dan Optimasi Loading tidak memerlukan database CMS: project tanpa assets CMS (mis. Semarang) tetap dapat membukanya tanpa galat.
 $cmsRuntimeReady = projectAssetsValid($assetsBaseRoot);
 // Project tanpa runtime CMS (assets/global-database.js) hanya dapat memakai tab yang tidak membutuhkannya; sisanya dialihkan ke AI Guide Hub.
-if (!$cmsRuntimeReady && !in_array((string) ($_GET['tab'] ?? ''), ['smart', 'loading', 'aihub', 'inspector'], true)) $_GET['tab'] = 'aihub';
-$lightTab = in_array((string) ($_GET['tab'] ?? ''), ['smart', 'loading', 'aihub', 'inspector'], true) && !$cmsRuntimeReady;
+if (!$cmsRuntimeReady && !in_array((string) ($_GET['tab'] ?? ''), ['smart', 'loading', 'aihub', 'inspector', 'versions'], true)) $_GET['tab'] = 'aihub';
+$lightTab = in_array((string) ($_GET['tab'] ?? ''), ['smart', 'loading', 'aihub', 'inspector', 'versions'], true) && !$cmsRuntimeReady;
 try {
     if ($lightTab) {
         $database = []; $languageRegistry = []; $config = ['base_url' => '', 'links' => []]; $oiDatabase = []; $customCss = '';
@@ -1192,7 +1192,7 @@ if ($newLocationIds !== []) {
 }
 $selectedId = cleanKey((string) ($_GET['lokasi'] ?? array_key_first($detectedTours) ?? array_key_first($database) ?? ''));
 $requestedTab = (string) ($_GET['tab'] ?? 'dashboard');
-$activeTab = in_array($requestedTab, ['dashboard', 'inventaris', 'translations', 'lokasi', 'languages', 'custom', 'skin', 'object', 'urlloc', 'kalibrasi', 'voice', 'video', 'video360', 'audit', 'smart', 'aihub', 'inspector', 'loading', 'dsd'], true) ? $requestedTab : 'dashboard';
+$activeTab = in_array($requestedTab, ['dashboard', 'inventaris', 'translations', 'lokasi', 'languages', 'custom', 'skin', 'object', 'urlloc', 'kalibrasi', 'voice', 'video', 'video360', 'audit', 'smart', 'aihub', 'inspector', 'loading', 'dsd', 'versions'], true) ? $requestedTab : 'dashboard';
 $smartHubState = null;
 if ($activeTab === 'smart') {
     // Smart Hub: integrasi Smart Kit untuk wilayah project aktif (lihat smart-hub.php)
@@ -1667,7 +1667,7 @@ if ($activeTab === 'dashboard') {
     }
     unset($dashboardTour);
     usort($dashboardTours, static fn(array $a, array $b): int => $a['score'] <=> $b['score'] ?: strnatcasecmp((string) $a['name'], (string) $b['name']));
-} elseif (!in_array($activeTab, ['config', 'languages', 'translations', 'custom', 'skin', 'smart', 'aihub', 'inspector', 'loading', 'dsd', 'video360', 'inventaris'], true)) {   // tab tanpa daftar status per lokasi: jangan mengurai pano.xml semua tur
+} elseif (!in_array($activeTab, ['config', 'languages', 'translations', 'custom', 'skin', 'smart', 'aihub', 'inspector', 'loading', 'dsd', 'versions', 'video360', 'inventaris'], true)) {   // tab tanpa daftar status per lokasi: jangan mengurai pano.xml semua tur
     foreach ($detectedTours as $id => $tour) {
         $sidebarTourStatus[$id] = analyzeTourCompletion($projectRoot, $id, $tour, $database[$id] ?? [], $oiDatabase[$id] ?? [], false);
     }
