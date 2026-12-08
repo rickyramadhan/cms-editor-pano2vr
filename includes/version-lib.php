@@ -520,7 +520,8 @@ function vmFetchOnline(array $project): array
     }
 
     $components = [
-        'smart-kit' => $skJson ?? ($rootJson['components']['smart-kit'] ?? ($skTxt !== [] ? $skTxt : null)),
+        // Prioritas file di dalam folder komponen sendiri agar push root version.json tidak menutupi folder gitignored (mis. smart-kit) yang berbeda
+        'smart-kit' => $skJson ?? ($skTxt !== [] ? $skTxt : ($rootJson['components']['smart-kit'] ?? null)),
         'govirtual-ai' => $aiJson ?? ($rootJson['components']['govirtual-ai'] ?? null),
         'assets' => $asJson ?? ($rootJson['components']['assets'] ?? null),
         'locations' => $rootJson['components']['locations'] ?? null,
