@@ -288,13 +288,25 @@
   }
 
   /* ukuran tersimpan (atribut cmssize) tidak dibaca pemutar, jadi dibaca langsung dari pano.xml tur; tanpa cmssize = 100% */
-  async function readSizes(nodeId) {
+  /* Asal penitikan satu <hotspot>, aturan sama dengan hlHotspotOrigin (includes/hotspot-load.php): 'ai' bila urutan atribut baku generator AI
+     (skinid id title url pan tilt) atau pan DAN tilt bilangan bulat; selain itu 'p2vr' (export Pano2VR: urutan atribut acak, sudut desimal). */
+  const AI_ATTR_ORDER = 'skinid,id,title,url,pan,tilt', WHOLE_DEG = /^-?\d+(?:\.0+)?$/;
+  function originOf(h) {
+    if ([...h.attributes].slice(0, 6).map((a) => a.name.toLowerCase()).join(',') === AI_ATTR_ORDER) return 'ai';
+    return h.hasAttribute('pan') && h.hasAttribute('tilt') && WHOLE_DEG.test(h.getAttribute('pan').trim()) && WHOLE_DEG.test(h.getAttribute('tilt').trim()) ? 'ai' : 'p2vr';
+  }
+  /* pano.xml terbaru: ukuran (cmssize) dan asal penitikan tiap hotspot panorama ini */
+  async function readPanoInfo(nodeId) {
     const r = await fetch(S.tourBase + 'pano.xml?v=' + Date.now(), { cache: 'no-store' });
     if (!r.ok) throw new Error('pano.xml tidak dapat dibaca');
-    const doc = new DOMParser().parseFromString(await r.text(), 'application/xml'), out = {};
+    const doc = new DOMParser().parseFromString(await r.text(), 'application/xml'), sizes = {}, origin = {};
     const pano = [...doc.getElementsByTagName('panorama')].find((p) => p.getAttribute('id') === nodeId);
-    if (pano) for (const h of pano.getElementsByTagName('hotspot')) { const v = Number(h.getAttribute('cmssize')); if (v >= SIZE_MIN && v <= SIZE_MAX) out[h.getAttribute('id')] = v; }
-    return out;
+    if (pano) for (const h of pano.getElementsByTagName('hotspot')) {
+      const id = h.getAttribute('id'), v = Number(h.getAttribute('cmssize'));
+      if (v >= SIZE_MIN && v <= SIZE_MAX) sizes[id] = v;
+      origin[id] = originOf(h);
+    }
+    return { sizes, origin };
   }
 
   async function pipeline(alive, warn) {
@@ -312,10 +324,11 @@
       console.warn('[hotspot-live]', e); warn.push(e.message); list = w.__HSLIVE.list();
     }
     alive();
-    const sizes = (await soft('Membaca ukuran hotspot', 10000, () => readSizes(node), warn)) || {}; alive();
+    const info = (await soft('Membaca ukuran hotspot', 10000, () => readPanoInfo(node), warn)) || {}; alive();
+    const sizes = info.sizes || {}, origins = info.origin || {};
     for (const h of list) {
       const size = sizes[h.id] || 100;   // base = jarak 3D pada 100%; 0 = bukan hotspot 3D (ukurannya diatur skin, tidak bisa diubah di sini)
-      items.set(h.id, { id: h.id, kind: h.kind, skin: h.skin, isNew: false, deleted: false, base: h.d3 > 0 ? h.d3 * size / 100 : 0, orig: { title: h.title, url: h.url, pan: h.pan, tilt: h.tilt, size }, cur: { title: h.title, url: h.url, pan: h.pan, tilt: h.tilt, size } });
+      items.set(h.id, { id: h.id, kind: h.kind, skin: h.skin, origin: origins[h.id] || '', isNew: false, deleted: false, base: h.d3 > 0 ? h.d3 * size / 100 : 0, orig: { title: h.title, url: h.url, pan: h.pan, tilt: h.tilt, size }, cur: { title: h.title, url: h.url, pan: h.pan, tilt: h.tilt, size } });
       order.push(h.id);
     }
     if (order.length) { progress('Mengarahkan kamera'); await soft('Mengarahkan kamera', 4000, () => w.__HSLIVE.focus(order[0])); alive(); }   // kamera ke hotspot pertama; gagal = tidak masalah
@@ -351,11 +364,16 @@
     const a = el('article', 'hl-item' + (it.deleted ? ' is-deleted' : '') + (selected === it.id ? ' is-selected' : '')); a.dataset.id = it.id;
     const head = el('header'); head.append(el('span', 'hl-kind k-' + it.kind, KIND[it.kind] || skinLabel(it.skin)));
     const [flagText, flagCls] = statusOf(it); const flag = el('span', 'hl-flag ' + flagCls, flagText); flag.hidden = !flagText; head.append(flag);
-    head.append(el('small', 'hl-pos', posText(it)));
     const copyBtn = el('button', 'hl-link', 'Salin'); copyBtn.type = 'button'; copyBtn.dataset.act = 'copy'; copyBtn.disabled = it.deleted; copyBtn.title = 'Salin hotspot ini untuk ditempel di panorama lain (Ctrl+C)';
     const focusBtn = el('button', 'hl-link', 'Fokus'); focusBtn.type = 'button'; focusBtn.dataset.act = 'focus'; focusBtn.disabled = it.deleted;
     const delBtn = el('button', 'hl-link is-danger', it.deleted ? 'Batal hapus' : 'Hapus'); delBtn.type = 'button'; delBtn.dataset.act = 'delete';
     head.append(copyBtn, focusBtn, delBtn); a.append(head);
+    const meta = el('div', 'hl-meta');   // baris keterangan: asal penitikan menurut pano.xml tersimpan (kotak penuh = AI, berongga = Pano2VR; sama dengan daftar Audit) + posisi
+    if (it.origin) {
+      const o = el('span', 'hl-origin is-' + it.origin); o.title = it.origin === 'ai' ? 'Penitikan AI: ditempatkan generator AI / skrip' : 'Penitikan Pano2VR: bawaan export Pano2VR';
+      o.append(el('i'), it.origin === 'ai' ? 'Penitikan AI' : 'Penitikan Pano2VR'); meta.append(o);
+    }
+    meta.append(el('small', 'hl-pos', posText(it))); a.append(meta);
     const fields = el('div', 'hl-fields');   // judul dan tujuan berdampingan supaya satu kartu pendek
     const lt = el('label'); lt.title = 'Judul hotspot'; const ti = el('input'); ti.type = 'text'; ti.maxLength = 120; ti.value = it.cur.title; ti.dataset.field = 'title'; ti.placeholder = 'Judul hotspot'; ti.setAttribute('aria-label', 'Judul hotspot'); ti.disabled = it.deleted; lt.append(ti);
     const lu = el('label'); lu.title = 'Panorama tujuan';

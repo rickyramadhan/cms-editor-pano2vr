@@ -123,6 +123,9 @@
                         <option value="links">Link hotspot kosong</option>
                         <option value="objects">Object Informasi belum lengkap</option>
                         <option value="pinning">Penitikan hotspot baru</option>
+                        <option value="origin-ai">Penitikan AI (semua/sebagian)</option>
+                        <option value="origin-p2vr">Penitikan bawaan Pano2VR</option>
+                        <option value="origin-none">Belum ada penitikan</option>
                         <option value="unsaved">Belum disimpan</option>
                     </select>
                 </div>
@@ -149,10 +152,13 @@
                     $pinInfo = $sidebarPinningStatus[$id] ?? null;
                     $hasPinningNew = is_array($pinInfo) && !empty($pinInfo['hasChange']);
                     if ($hasPinningNew) $statusAttrs .= ' data-pinning="1"';
+                    $originChips = hlOriginChips(is_array($pinInfo) ? $pinInfo : null);   // asal penitikan: AI vs bawaan Pano2VR (includes/hotspot-load.php)
+                    $originChip = $originChips['origin'];
+                    if ($originChip !== null) $statusAttrs .= ' data-origin="' . e($originChip['kind']) . '"';
                     $topicStatus = array_filter(locationTopicStatus($tourStatus, oiSafeIs((string) $id)), static fn(array $topic): bool => in_array($topic['state'], ['miss', 'idle'], true)); // topik yang belum lengkap (+ penanda netral "Drone nonaktif") ?>
                     <a class="location <?= $id === $selectedId ? 'active' : '' ?> <?= $isUnsaved ? 'unsaved' : '' ?> <?= $isComplete ? 'complete' : '' ?>" data-location-category="<?= e(tourCategory($id)) ?>" data-location-search="<?= e(strtolower($locationName . ' ' . $id)) ?>"<?= $statusAttrs ?> href="?tab=<?= e($activeTab) ?>&lokasi=<?= e($id) ?>">
                         <span class="location-title"><strong><?= e($locationName) ?></strong><?php foreach (($tourStatus['hints'] ?? []) as $hintText): ?><i class="hint-info" data-tip="<?= e((string) $hintText) ?>" data-state="hint">i</i><?php endforeach; ?><?php if ($isUnsaved): ?><i>Belum disimpan</i><?php elseif ($isComplete): ?><i class="complete-badge" title="Semua komponen lengkap">✓ Lengkap</i><?php elseif ($tourStatus !== null): ?><i class="progress-badge" title="<?= e(implode("\n", $issues ?? [])) ?>"><?= e($tourStatus['score']) ?>%</i><?php endif; ?></span>
-                        <?php if ($topicStatus !== [] || $hasPinningNew): $topicShort = ['data' => 'Data', 'voice' => 'Voice Over', 'video' => 'Video', 'audit' => 'Audit', 'object' => 'Object Info', 'drone' => 'Drone']; ?><span class="loc-meta" aria-label="Topik yang belum lengkap"><?php if ($hasPinningNew): ?><span class="loc-chip seg-pinning" data-pinning-chip="<?= e($id) ?>" data-tip="<?= e('Penitikan hotspot baru di pano.xml: ' . ($pinInfo['summaryText'] !== '' ? $pinInfo['summaryText'] : 'ada perubahan penitikan') . ' (Video, Object Info & URL Konten tetap aman).') ?>" data-href="?tab=audit&amp;lokasi=<?= e($id) ?>" role="link" tabindex="0"><i></i>Penitikan baru</span><?php endif; ?><?php $chipTabs = ['data' => 'lokasi', 'voice' => 'voice', 'video' => 'video', 'audit' => 'audit', 'object' => 'object', 'drone' => 'lokasi']; foreach ($topicStatus as $topicKey => $topic):
+                        <?php if ($topicStatus !== [] || $hasPinningNew || $originChip !== null): $topicShort =['data' => 'Data', 'voice' => 'Voice Over', 'video' => 'Video', 'audit' => 'Audit', 'object' => 'Object Info', 'drone' => 'Drone']; ?><span class="loc-meta" aria-label="Topik yang belum lengkap"><?php if ($hasPinningNew): ?><span class="loc-chip seg-pinning" data-pinning-chip="<?= e($id) ?>" data-change-origin="<?= e($originChips['change']['kind'] ?? '') ?>" data-tip="<?= e('Penitikan hotspot baru di pano.xml: ' . ($pinInfo['summaryText'] !== '' ? $pinInfo['summaryText'] : 'ada perubahan penitikan') . ' (Video, Object Info & URL Konten tetap aman).' . ($originChips['change']['note'] ?? '')) ?>" data-href="?tab=audit&amp;lokasi=<?= e($id) ?>" role="link" tabindex="0"><i></i><?= e($originChips['change']['label'] ?? 'Penitikan baru') ?></span><?php endif; ?><?php if ($originChip !== null): // asal penitikan seluruh tur; disembunyikan CSS selama chip "Penitikan baru" ada, muncul lagi bila chip itu dihapus (Abaikan) ?><span class="loc-chip seg-origin is-<?= e($originChip['kind']) ?>" data-origin-chip="<?= e($id) ?>" data-tip="<?= e($originChip['tip']) ?>" data-href="?tab=audit&amp;lokasi=<?= e($id) ?>" role="link" tabindex="0"><i></i><?= e($originChip['label']) ?></span><?php endif; ?><?php $chipTabs = ['data' => 'lokasi', 'voice' => 'voice', 'video' => 'video', 'audit' => 'audit', 'object' => 'object', 'drone' => 'lokasi']; foreach ($topicStatus as $topicKey => $topic):
                             // klik label = langsung ke tab topik itu (Voice Over & Object Informasi hanya bila data lokasinya sudah ada)
                             $chipHref = (!in_array($topicKey, ['voice', 'object'], true) || isset($database[$id])) ? '?tab=' . $chipTabs[$topicKey] . '&lokasi=' . $id : ''; ?><span class="loc-chip seg-<?= e($topicKey) ?> lv-<?= e($topic['level'] ?? 'partial') ?>" data-tip="<?= e($topic['tip']) ?>" data-state="<?= e($topic['state']) ?>"<?= $chipHref !== '' ? ' data-href="' . e($chipHref) . '" role="link" tabindex="0"' : '' ?>><i></i><?= e($topicShort[$topicKey] ?? $topic['label']) ?></span><?php endforeach; ?></span><?php endif; ?>
                     </a>
@@ -1191,11 +1197,12 @@
                 <nav class="pano-editor-tabs"><button type="button" class="active" data-pano-editor-tab="main">Panorama &amp; Hotspot <span><?= count($selectedPanoramas) ?> panorama</span><span data-tab-hotspot-count><?= count($auditResult['hotspots']) ?> hotspot</span></button><button type="button" data-pano-editor-tab="translation">Terjemahan <span><?= count($auditResult['translations']) ?></span></button></nav>
                 <?php $needsTarget = static fn(array $hotspot): bool => trim((string) ($hotspot['url'] ?? '')) === '' && !str_contains(strtolower((string) ($hotspot['skinId'] ?? '')), '360_video_experience'); ?>
                 <?php $missingHotspotCount = count(array_filter($auditResult['hotspots'], $needsTarget)); ?>
+                <?php $originCount = array_count_values(array_filter(array_map(static fn(array $hotspot): string => (string) ($hotspot['origin'] ?? ''), $auditResult['hotspots']))); ?>
                 <?php $hotspotsByNode = []; foreach ($auditResult['hotspots'] as $hotspotItem) $hotspotsByNode[strtolower((string) $hotspotItem['nodeId'])][] = $hotspotItem; ?><?php $hotspotEdits = []; try { if (isset($memoryTourDir)) $hotspotEdits = hotspotEditsLoad($memoryTourDir); } catch (Throwable $hotspotEditsError) { $hotspotEdits = []; } ?>
                 <section class="pano-editor-panel active" data-pano-editor-panel="main">
                     <div class="pe-toolbar">
                         <input type="search" class="pe-search" id="hotspotSearch" placeholder="Cari panorama, hotspot, atau node ID…" aria-label="Cari panorama atau hotspot">
-                        <div class="pe-chips"><button type="button" class="active" data-hotspot-filter="all">Semua</button><button type="button" data-hotspot-filter="missing">Belum ada tujuan <b data-missing-count><?= e($missingHotspotCount) ?></b></button><button type="button" data-hotspot-filter="untitled">Belum ada judul</button><button type="button" data-hotspot-filter="nogeo">Belum ada koordinat</button></div>
+                        <div class="pe-chips"><button type="button" class="active" data-hotspot-filter="all">Semua</button><button type="button" data-hotspot-filter="missing">Belum ada tujuan <b data-missing-count><?= e($missingHotspotCount) ?></b></button><button type="button" data-hotspot-filter="untitled">Belum ada judul</button><button type="button" data-hotspot-filter="nogeo">Belum ada koordinat</button><button type="button" data-hotspot-filter="ai" title="Hotspot yang ditempatkan generator AI atau skrip (urutan atribut baku / sudut bulat di pano.xml)"><i class="pe-origin-dot is-ai" aria-hidden="true"></i>Penitikan AI <b class="pe-n"><?= e((string) ($originCount['ai'] ?? 0)) ?></b></button><button type="button" data-hotspot-filter="p2vr" title="Hotspot bawaan export Pano2VR (posisi diklik di editor Pano2VR)"><i class="pe-origin-dot is-p2vr" aria-hidden="true"></i>Penitikan Pano2VR <b class="pe-n"><?= e((string) ($originCount['p2vr'] ?? 0)) ?></b></button></div>
                         <div class="pe-toolbar-end"><button type="button" class="pe-link" data-hotspot-expand="1">Buka semua</button><button type="button" class="pe-link" data-hotspot-expand="0">Tutup semua</button></div>
                     </div>
                     <div class="pano-hotspot-groups" id="panoHotspotEditor">
@@ -1205,7 +1212,7 @@
                         <summary>
                             <span class="pano-group-thumb" data-preview-node="<?= e($sourcePanorama['nodeId']) ?>" title="Klik untuk preview 360°"><?php if ($sourcePanorama['thumbnail'] !== ''): ?><img src="<?= e($sourcePanorama['thumbnail']) ?>" alt="" loading="lazy"><?php else: ?><i>360°</i><?php endif; ?></span>
                             <span class="pe-group-text"><strong data-group-title><?= e($sourcePanorama['title'] !== '' ? $sourcePanorama['title'] : 'Panorama ' . $sourcePanorama['nodeId']) ?></strong><small data-group-ids><?= e($sourcePanorama['nodeId']) ?><?= $sourcePanorama['customNodeId'] !== '' ? ' · ' . e($sourcePanorama['customNodeId']) : '' ?></small></span>
-                            <span class="pe-group-meta"><?php if ($hotspotLiveState !== null): ?><button type="button" class="pe-live-btn" data-hotspot-live="<?= e($sourcePanorama['nodeId']) ?>" title="Buka panorama ini dengan HUD asli Smart Kit untuk menggeser, menambah, menghapus, dan mengganti nama hotspot">Edit di panorama</button><?php endif; ?><?php $hsEdit = $hotspotEdits[strtolower((string) $sourcePanorama['nodeId'])] ?? null; if (is_array($hsEdit)): ?><b class="pe-done" title="Hotspot panorama ini sudah disimpan lewat Edit di panorama <?= e((string) (int) ($hsEdit['saves'] ?? 1)) ?> kali (<?= e((string) (int) ($hsEdit['changes'] ?? 0)) ?> perubahan). Terakhir: <?= e(hotspotEditsLabel((string) ($hsEdit['at'] ?? ''))) ?>">&#10003; Sudah diedit · <?= e(hotspotEditsLabel((string) ($hsEdit['at'] ?? ''))) ?></b><?php endif; ?><b class="pe-count"><?= count($sourceHotspots) ?> hotspot</b><b class="pe-warn" data-group-missing <?= $groupMissing === 0 ? 'hidden' : '' ?>><?= $groupMissing ?> belum ada tujuan</b><b class="pe-warn" data-group-untitled <?= $sourcePanorama['title'] !== '' ? 'hidden' : '' ?>>belum ada judul</b><b class="pe-warn" data-group-nogeo <?= $sourcePanorama['latitude'] !== '' && $sourcePanorama['longitude'] !== '' ? 'hidden' : '' ?>>belum ada koordinat</b></span>
+                            <span class="pe-group-meta"><?php if ($hotspotLiveState !== null): ?><button type="button" class="pe-live-btn" data-hotspot-live="<?= e($sourcePanorama['nodeId']) ?>" title="Buka panorama ini dengan HUD asli Smart Kit untuk menggeser, menambah, menghapus, dan mengganti nama hotspot">Edit di panorama</button><?php endif; ?><?php $hsEdit = $hotspotEdits[strtolower((string) $sourcePanorama['nodeId'])] ?? null; if (is_array($hsEdit)): ?><b class="pe-done" title="Hotspot panorama ini sudah disimpan lewat Edit di panorama <?= e((string) (int) ($hsEdit['saves'] ?? 1)) ?> kali (<?= e((string) (int) ($hsEdit['changes'] ?? 0)) ?> perubahan). Terakhir: <?= e(hotspotEditsLabel((string) ($hsEdit['at'] ?? ''))) ?>">&#10003; Sudah diedit · <?= e(hotspotEditsLabel((string) ($hsEdit['at'] ?? ''))) ?></b><?php endif; ?><b class="pe-count"><?= count($sourceHotspots) ?> hotspot</b><?php $groupAi = count(array_filter($sourceHotspots, static fn(array $hotspot): bool => ($hotspot['origin'] ?? '') === 'ai')); $groupP2vr = count(array_filter($sourceHotspots, static fn(array $hotspot): bool => ($hotspot['origin'] ?? '') === 'p2vr')); $groupOriginTotal = $groupAi + $groupP2vr; ?><?php if ($groupOriginTotal > 0): $groupOrigin = $groupP2vr === 0 ? 'ai' : ($groupAi === 0 ? 'p2vr' : 'mix'); ?><b class="pe-origin is-<?= $groupOrigin ?>" title="<?= e(['ai' => 'Semua ' . $groupOriginTotal . ' hotspot panorama ini ditempatkan AI (generator AI / skrip).', 'p2vr' => 'Semua ' . $groupOriginTotal . ' hotspot panorama ini bawaan export Pano2VR.', 'mix' => $groupAi . ' dari ' . $groupOriginTotal . ' hotspot ditempatkan AI, sisanya bawaan Pano2VR.'][$groupOrigin]) ?>"><i aria-hidden="true"></i><?= e(['ai' => 'AI', 'p2vr' => 'Pano2VR', 'mix' => 'AI ' . $groupAi . '/' . $groupOriginTotal][$groupOrigin]) ?></b><?php endif; ?><b class="pe-warn" data-group-missing <?= $groupMissing === 0 ? 'hidden' : '' ?>><?= $groupMissing ?> belum ada tujuan</b><b class="pe-warn" data-group-untitled <?= $sourcePanorama['title'] !== '' ? 'hidden' : '' ?>>belum ada judul</b><b class="pe-warn" data-group-nogeo <?= $sourcePanorama['latitude'] !== '' && $sourcePanorama['longitude'] !== '' ? 'hidden' : '' ?>>belum ada koordinat</b></span>
                             <span class="pe-chevron" aria-hidden="true"></span>
                         </summary>
                         <section class="pe-pano-data" data-panorama-node-id="<?= e($sourcePanorama['nodeId']) ?>">
@@ -1239,8 +1246,8 @@
                             $isPanoTarget = $hotspot['url'] === '' || $targetPanorama !== null;
                             $cardNeedsTarget = $hotspot['url'] === '' && $hsKind !== 'video360';
                             $kindLabel = ['pano' => 'Ke panorama', 'url' => 'Ke URL', 'video360' => 'Video 360'][$hsKind]; ?>
-                            <article class="pano-edit-card <?= $cardNeedsTarget ? 'needs-attention' : '' ?> <?= $isEst ? 'est-hotspot' : '' ?>" data-node-id="<?= e($hotspot['nodeId']) ?>" data-hotspot-id="<?= e($hotspot['id']) ?>" data-hs-kind="<?= e($hsKind) ?>">
-                                <header><div><strong data-hs-heading><?= e($hotspot['title'] !== '' ? $hotspot['title'] : $hotspot['id']) ?></strong><small title="Skin: <?= e($hotspot['skinId']) ?>">ID <?= e($hotspot['id']) ?> · <?= e($kindLabel) ?></small></div><span class="pe-status" data-hs-status <?= $cardNeedsTarget ? '' : 'hidden' ?>>Belum ada tujuan</span><span class="pe-dirty-badge">Diubah</span><span class="pe-delete-badge">Akan dihapus</span><button type="button" class="pe-hs-delete" data-hs-delete title="Hapus hotspot ini dari pano.xml" aria-label="Hapus hotspot <?= e($hotspot['id']) ?>">Hapus</button><button type="button" class="pe-hs-restore" data-hs-restore>Batal hapus</button></header>
+                            <article class="pano-edit-card <?= $cardNeedsTarget ? 'needs-attention' : '' ?> <?= $isEst ? 'est-hotspot' : '' ?>" data-node-id="<?= e($hotspot['nodeId']) ?>" data-hotspot-id="<?= e($hotspot['id']) ?>" data-hs-kind="<?= e($hsKind) ?>" data-hs-origin="<?= e((string) ($hotspot['origin'] ?? '')) ?>">
+                                <header><div><strong data-hs-heading><?= e($hotspot['title'] !== '' ? $hotspot['title'] : $hotspot['id']) ?></strong><small title="Skin: <?= e($hotspot['skinId']) ?>">ID <?= e($hotspot['id']) ?> · <?= e($kindLabel) ?><?php $hsOrigin = (string) ($hotspot['origin'] ?? ''); if ($hsOrigin === 'ai' || $hsOrigin === 'p2vr'): ?> · <span class="pe-origin-tag is-<?= $hsOrigin ?>" title="<?= $hsOrigin === 'ai' ? 'Ditempatkan AI (generator AI / skrip menulis pano.xml langsung)' : 'Bawaan export Pano2VR (posisi diklik di editor Pano2VR)' ?>"><i aria-hidden="true"></i><?= $hsOrigin === 'ai' ? 'AI' : 'Pano2VR' ?></span><?php endif; ?></small></div><span class="pe-status" data-hs-status <?= $cardNeedsTarget ? '' : 'hidden' ?>>Belum ada tujuan</span><span class="pe-dirty-badge">Diubah</span><span class="pe-delete-badge">Akan dihapus</span><button type="button" class="pe-hs-delete" data-hs-delete title="Hapus hotspot ini dari pano.xml" aria-label="Hapus hotspot <?= e($hotspot['id']) ?>">Hapus</button><button type="button" class="pe-hs-restore" data-hs-restore>Batal hapus</button></header>
                                 <input type="hidden" data-pano-field="deleted" value="">
                                 <label class="pe-field"><span>Judul hotspot</span><input data-pano-field="title" value="<?= e($hotspot['title']) ?>" placeholder="mis. Menuju area parkir"></label>
                                 <?php if ($hsKind === 'url'): $estUrls = array_map(static fn(string $slug): string => 'https://jakarta.govirtual.id/' . $slug, EST_DESTINATIONS); ?>
@@ -1837,21 +1844,26 @@ window.cmsTranslateKeepingLinks = async (text, translate) => {
     const close = () => { if (running) return; modal.classList.remove('open'); modal.setAttribute('aria-hidden', 'true'); document.body.classList.remove('modal-open'); openButton.focus(); };
     const load = async () => {
         const current = ++requestId; plan = null; finished = false;
-        summary.className = 'bulk-translate-summary'; summary.textContent = 'Memeriksa terjemahan di semua lokasi…';
-        list.hidden = true; list.innerHTML = ''; bar.hidden = true; startButton.disabled = true; startButton.textContent = 'Terjemahkan & simpan';
+        summary.className = 'bulk-translate-summary'; summary.textContent = 'Memeriksa terjemahan di semua lokasi… biasanya beberapa detik.';
+        list.hidden = true; list.innerHTML = ''; bar.hidden = false; bar.classList.add('is-loading'); bar.querySelector('span').style.width = '';
+        startButton.disabled = true; startButton.textContent = 'Terjemahkan & simpan';
         try {
             const response = await fetch('audit-translate-all.php', {headers: {Accept: 'application/json'}});
             const result = await response.json().catch(() => ({}));
             if (current !== requestId) return;
+            bar.classList.remove('is-loading'); bar.hidden = true;
             if (!response.ok || !result.success) throw new Error(result.message || 'HTTP ' + response.status);
             plan = result;
             if (!result.locations.length) { summary.textContent = 'Semua ' + result.tours + ' lokasi sudah lengkap: tidak ada terjemahan Audit yang kosong.'; return; }
             const machine = result.fields - result.known;
-            summary.textContent = result.locations.length + ' dari ' + result.tours + ' lokasi punya terjemahan kosong, total ' + result.fields + ' isian. ' + result.known + ' memakai terjemahan yang sudah ada untuk teks yang sama (lokasi lain atau kamus Smart Kit)' + (machine ? ', ' + machine + ' diterjemahkan mesin.' : '.');
-            list.innerHTML = result.locations.map((tour, index) => '<li data-index="' + index + '"><span class="bt-name">' + escapeHtml(tour.label) + '</span><span class="bt-count">' + tour.missing + ' kosong</span><span class="bt-state">Menunggu</span></li>').join('');
+            summary.innerHTML = escapeHtml(result.locations.length + ' dari ' + result.tours + ' lokasi punya terjemahan kosong, total ' + result.fields + ' isian. ' + result.known + ' memakai terjemahan yang sudah ada untuk teks yang sama (lokasi lain atau kamus Smart Kit)' + (machine ? ', ' + machine + ' diterjemahkan mesin.' : '.'))
+                + '<span class="bt-cta"><b>Belum berjalan.</b> Tekan <b>Terjemahkan &amp; simpan</b> untuk mulai; progres tiap lokasi tampil di daftar ini.</span>';
+            const machineOf = tour => tour.rows.reduce((sum, row) => sum + row.todo.filter(todo => !todo.known).length, 0);
+            list.innerHTML = result.locations.map((tour, index) => { const viaMachine = machineOf(tour); return '<li data-index="' + index + '"><span class="bt-name">' + escapeHtml(tour.label) + '</span><span class="bt-count">' + tour.missing + ' kosong' + (viaMachine ? ' · ' + viaMachine + ' lewat mesin' : '') + '</span><span class="bt-state">Siap</span></li>'; }).join('');
             list.hidden = false; startButton.disabled = false; startButton.focus();
         } catch (error) {
             if (current !== requestId) return;
+            bar.classList.remove('is-loading'); bar.hidden = true;
             summary.className = 'bulk-translate-summary error'; summary.textContent = 'Gagal memeriksa lokasi: ' + error.message;
         }
     };
@@ -1862,11 +1874,19 @@ window.cmsTranslateKeepingLinks = async (text, translate) => {
     startButton.addEventListener('click', async () => {
         if (finished) { window.location.reload(); return; }
         if (!plan || running || !plan.locations.length) return;
-        if (window.cmsPanoEditorDirty) { cmsToast('Simpan atau batalkan dulu perubahan di Audit sebelum menerjemahkan semua lokasi.', 'error'); return; }
+        if (window.cmsPanoEditorDirty) {
+            const message = 'Ada perubahan di Audit halaman ini yang belum disimpan. Simpan atau batalkan dulu, lalu tekan Terjemahkan & simpan lagi.';
+            summary.className = 'bulk-translate-summary warn'; summary.textContent = message; cmsToast(message, 'error'); return;
+        }
         running = true; startButton.disabled = true; closers.forEach(element => { element.disabled = true; });
-        const cache = new Map(), barFill = bar.querySelector('span'), total = plan.fields;
-        let done = 0, filledKnown = 0, filledMachine = 0, failedFields = 0, savedLocations = 0, failedLocations = 0, reason = '';
-        bar.hidden = false; barFill.style.width = '0%';
+        startButton.classList.add('is-busy'); startButton.textContent = 'Memproses…';
+        list.querySelectorAll('li').forEach(item => setState(item, 'queued', 'Antre'));
+        const cache = new Map(), barFill = bar.querySelector('span'), total = plan.fields, startedAt = Date.now();
+        let done = 0, filledKnown = 0, filledMachine = 0, failedFields = 0, savedLocations = 0, failedLocations = 0, reason = '', currentLocation = 0;
+        const clock = () => { const seconds = Math.floor((Date.now() - startedAt) / 1000); return Math.floor(seconds / 60) + ':' + String(seconds % 60).padStart(2, '0'); };
+        const showProgress = () => { summary.className = 'bulk-translate-summary is-running'; summary.textContent = 'Memproses lokasi ' + currentLocation + ' dari ' + plan.locations.length + ' · ' + done + ' dari ' + total + ' isian · berjalan ' + clock() + '. Jangan tutup halaman ini sampai selesai.'; };
+        const ticker = setInterval(showProgress, 1000);
+        bar.hidden = false; bar.classList.remove('is-loading'); barFill.style.width = '0%';
         // Teks + bahasa yang sama hanya diterjemahkan sekali untuk semua lokasi (janji disimpan di cache).
         const translate = (source, target) => {
             const key = target + '\u0001' + source;
@@ -1875,6 +1895,7 @@ window.cmsTranslateKeepingLinks = async (text, translate) => {
         };
         for (const [index, tour] of plan.locations.entries()) {
             const item = list.querySelector('[data-index="' + index + '"]'); item.scrollIntoView({block: 'nearest'});
+            currentLocation = index + 1; showProgress();
             const queue = []; tour.rows.forEach(row => row.todo.forEach(todo => queue.push({row, todo})));
             const jobs = queue.length; let finishedJobs = 0, fromKnown = 0, fromMachine = 0, failedHere = 0;
             setState(item, 'running', 'Menerjemahkan 0/' + jobs);
@@ -1889,7 +1910,7 @@ window.cmsTranslateKeepingLinks = async (text, translate) => {
                     } catch (error) { failedHere++; reason ||= String(error?.message || ''); }
                     finishedJobs++; done++;
                     barFill.style.width = (total ? done / total * 100 : 100).toFixed(1) + '%';
-                    setState(item, 'running', 'Menerjemahkan ' + finishedJobs + '/' + jobs);
+                    setState(item, 'running', 'Menerjemahkan ' + finishedJobs + '/' + jobs); showProgress();
                 }
             };
             await Promise.all([worker(), worker(), worker()]);
@@ -1908,6 +1929,7 @@ window.cmsTranslateKeepingLinks = async (text, translate) => {
                 setState(item, failedHere ? 'partial' : 'done', failedHere ? filled + ' tersimpan, ' + failedHere + ' gagal' : '✓ ' + filled + ' tersimpan');
             } catch (error) { failedLocations++; setState(item, 'error', 'Gagal menyimpan: ' + error.message); }
         }
+        clearInterval(ticker); startButton.classList.remove('is-busy');
         running = false; finished = true; closers.forEach(element => { element.disabled = false; });
         barFill.style.width = '100%';
         summary.className = 'bulk-translate-summary ' + (failedFields || failedLocations ? 'warn' : 'ok');
@@ -2110,7 +2132,8 @@ if (panoSaveButton) {
             let visible = 0;
             group.querySelectorAll('.pano-edit-card').forEach(card => {
                 const text = lower(card.querySelector('[data-pano-field="title"]').value + ' ' + card.dataset.hotspotId + ' ' + card.querySelector('[data-pano-field="url"]').value);
-                const show = (hotspotFilter !== 'missing' || card.classList.contains('needs-attention')) && (groupMatch || text.includes(query));
+                const filterOk = hotspotFilter === 'missing' ? card.classList.contains('needs-attention') : hotspotFilter === 'ai' || hotspotFilter === 'p2vr' ? card.dataset.hsOrigin === hotspotFilter : true;   // ai/p2vr = asal penitikan hotspot
+                const show = filterOk && (groupMatch || text.includes(query));
                 card.hidden = !show; if (show) visible++;
             });
             group.hidden = panoFilter ? !panoramaMatchesFilter(group) || !(groupMatch || visible > 0) : filtering && visible === 0 && !(hotspotFilter === 'all' && groupMatch);

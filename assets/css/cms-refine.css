@@ -321,6 +321,14 @@ input:not([type=checkbox]):not([type=radio]), select, textarea { border-color: #
 .audit-editor .pe-group-meta .pe-warn { color:#9a5b12;background:#fff3d6; }
 .audit-editor .pe-group-meta .pe-done { color:#0f6b4f;background:#dcf5ea; }   /* panorama yang hotspotnya sudah disimpan lewat Edit di panorama */
 .audit-editor .pe-group-meta [hidden] { display:none; }
+/* Asal penitikan hotspot (AI vs bawaan Pano2VR): kotak penuh = AI, berongga = Pano2VR, setengah = campuran; sama dengan chip di daftar Lokasi */
+.audit-editor .pe-group-meta .pe-origin { display:inline-flex;align-items:center;gap:6px;color:#344054;background:#fff;box-shadow:inset 0 0 0 1px #d0d5dd; }
+.audit-editor .pe-group-meta .pe-origin.is-ai { color:#1e293b;background:#f1f5f9;box-shadow:inset 0 0 0 1px #cbd5e1; }
+.audit-editor .pe-origin i, .audit-editor .pe-origin-tag i, .audit-editor .pe-origin-dot { flex:none;display:inline-block;width:8px;height:8px;border-radius:2px;background:#334155; }
+.audit-editor .pe-origin.is-p2vr i, .audit-editor .pe-origin-tag.is-p2vr i, .audit-editor .pe-origin-dot.is-p2vr { background:#fff;box-shadow:inset 0 0 0 1.5px #64748b; }
+.audit-editor .pe-origin.is-mix i { background:linear-gradient(90deg,#334155 50%,#fff 50%);box-shadow:inset 0 0 0 1.5px #334155; }
+.audit-editor .pano-edit-card .pe-origin-tag { display:inline-flex;align-items:center;gap:4px;color:#344054;font-weight:600; }
+.audit-editor .pe-chips b.pe-n { color:#475467;background:#f1f3f6; }
 .audit-editor .pe-chevron { width:9px;height:9px;justify-self:center;border-right:2px solid #98a2b3;border-bottom:2px solid #98a2b3;transform:rotate(45deg) translateY(-2px);transition:transform .2s; }
 .audit-editor .pano-hotspot-group[open] .pe-chevron { transform:rotate(-135deg) translateY(-2px); }
 .audit-editor .pano-hotspot-group .pano-editor-grid { grid-template-columns:repeat(auto-fill,minmax(min(100%,290px),1fr));gap:12px;padding:14px; }
@@ -893,6 +901,14 @@ body.oi-fit .cms-app-frame > .shell { padding-bottom:12px!important; }
 .memory-banner.is-pinning .memory-icon { background:#fef0c7;color:#b54708; }
 .memory-banner.is-done { border-color:#a7e3c4;background:#f1fbf5; }
 .loc-chip.seg-pinning { --c:#d97706;color:#92400e;border-color:#fde68a;background:#fffbeb; }
+/* chip asal penitikan (hlOriginChips): informasi, bukan kekurangan. AI = kotak penuh, bawaan Pano2VR = kotak berongga, campuran = setengah penuh.
+   Warna grafit supaya tidak tertukar dengan warna topik (Data/Voice/Video/Audit/Object/Drone) maupun oranye "Penitikan baru". */
+.loc-chip.seg-origin { --c:#334155;color:#344054;background:#fff; }
+.loc-chip.seg-origin.is-ai { border-color:#cbd5e1;background:#f1f5f9;color:#1e293b; }
+.loc-chip.seg-origin.is-p2vr i { background:#fff;box-shadow:inset 0 0 0 1.5px #64748b; }
+.loc-chip.seg-origin.is-mix i { background:linear-gradient(90deg,#334155 50%,#fff 50%);box-shadow:inset 0 0 0 1.5px #334155; }
+.loc-chip.seg-origin.is-none { --c:#98a2b3;color:#667085;border-style:dashed; }
+.loc-chip[data-pinning-chip] ~ .loc-chip.seg-origin { display:none; }   /* selama ada "Penitikan baru · AI/Pano2VR", chip asal tidak diulang */
 .pinning-pill { display:inline-block;margin-top:4px;padding:2px 8px;border-radius:999px;background:#fff4dc;color:#92400e;border:1px solid #fde68a;font-size:10.5px;font-weight:700;line-height:1.4; }
 .memory-banner-head { display:flex;align-items:center;gap:14px;padding:14px 16px; }
 .memory-icon { display:grid;flex:none;width:38px;height:38px;place-items:center;border-radius:12px;color:#fff;background:linear-gradient(135deg,#3b82f6,#1d4ed8);font-size:22px;font-weight:800; }
@@ -1735,12 +1751,18 @@ body.hl-open { overflow:hidden; }
 .hl-item.is-deleted { background:#fdf4f3; }
 .hl-item.is-deleted input[data-field="title"] { text-decoration:line-through; }
 .hl-item header { display:flex;align-items:center;gap:6px;min-height:24px; }
-.hl-item header .hl-pos { margin-left:auto;margin-right:4px;white-space:nowrap; }
+.hl-item header .hl-link:first-of-type { margin-left:auto; }   /* Salin · Fokus · Hapus rata kanan */
+.hl-meta { display:flex;align-items:center;gap:6px;min-width:0;margin-top:-2px; }   /* asal penitikan · posisi */
+.hl-meta .hl-pos { white-space:nowrap; }
+.hl-meta .hl-origin + .hl-pos::before { content:'·';margin-right:6px;color:#c0c6d0; }
 .hl-fields { display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:8px; }
-.hl-kind { padding:2px 8px;border-radius:999px;font-size:10.5px;font-weight:700;color:#475467;background:#f1f3f6; }
+.hl-kind { flex:none;white-space:nowrap;padding:2px 8px;border-radius:999px;font-size:10.5px;font-weight:700;color:#475467;background:#f1f3f6; }
 .hl-kind.k-land { color:#1f6b4a;background:#e3f3ea; }
 .hl-kind.k-air { color:#1d4e89;background:#e3edfa; }
 .hl-kind.k-dg { color:#7a4a14;background:#fbeedd; }
+.hl-origin { display:inline-flex;align-items:center;gap:5px;flex:none;color:#344054;font-size:11px;font-weight:700;white-space:nowrap; }   /* asal penitikan hotspot */
+.hl-origin i { width:8px;height:8px;border-radius:2px;background:#334155; }
+.hl-origin.is-p2vr i { background:#fff;box-shadow:inset 0 0 0 1.5px #64748b; }
 .hl-flag { padding:2px 8px;border-radius:999px;font-size:10.5px;font-weight:700; }
 .hl-flag[hidden] { display:none; }
 .hl-flag.is-new { color:#1f6b4a;background:#e3f3ea; }
@@ -2154,3 +2176,15 @@ body.hl-open .pts-preview { z-index:11610; }
 .video-upload-bar[hidden] { display:none; }
 .video-upload-bar > span { display:block;width:0;height:100%;border-radius:inherit;background:var(--ui-accent,#2f7f74);transition:width .25s linear; }
 @media (prefers-reduced-motion:reduce) { .video-upload-bar > span { transition:none; } }
+
+/* Terjemahkan semua lokasi: tanda memuat, "Belum berjalan", antre/proses (dulu semua baris "Menunggu" sebelum tombol ditekan) */
+.bulk-translate-summary .bt-cta { display:block;margin-top:6px;color:var(--ui-accent-strong,#1f5f56); }
+.bulk-translate-summary.is-running { color:var(--ui-accent-strong,#1f5f56);background:#f1f8f6;font-variant-numeric:tabular-nums; }
+.bulk-translate-bar.is-loading span { width:35%;animation:bt-indeterminate 1.2s ease-in-out infinite; }
+@keyframes bt-indeterminate { from { transform:translateX(-100%); } to { transform:translateX(290%); } }
+.bulk-translate-list li.is-queued .bt-state { color:#98a2b3;font-weight:600; }
+.bulk-translate-list li.is-running .bt-state::before,
+.bulk-translate-actions .save.is-busy::before { content:'';display:inline-block;width:9px;height:9px;margin-right:6px;vertical-align:-1px;border:2px solid currentColor;border-right-color:transparent;border-radius:50%;animation:bt-spin .8s linear infinite; }
+.bulk-translate-actions .save.is-busy:disabled { opacity:1;cursor:progress; }
+@keyframes bt-spin { to { transform:rotate(360deg); } }
+@media (prefers-reduced-motion:reduce) { .bulk-translate-bar.is-loading span, .bulk-translate-list li.is-running .bt-state::before, .bulk-translate-actions .save.is-busy::before { animation:none; } }

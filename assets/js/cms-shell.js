@@ -30,6 +30,10 @@
         links: below('links'),
         objects: below('objects'),
         pinning: (location) => location.dataset.pinning === '1',
+        // asal penitikan hotspot (data-origin dari views/app.php): ai | mix | p2vr | none
+        'origin-ai': (location) => location.dataset.origin === 'ai' || location.dataset.origin === 'mix',
+        'origin-p2vr': (location) => location.dataset.origin === 'p2vr',
+        'origin-none': (location) => location.dataset.origin === 'none',
         unsaved: (location) => location.dataset.unsaved === '1',
     };
     const nameOf = (location) => (location.querySelector('.location-title strong')?.textContent || '').trim();
@@ -66,16 +70,32 @@
         if (emptyState) emptyState.hidden = visible > 0;
     };
 
+    // Jumlah lokasi di tiap pilihan saringan ("Sudah lengkap · 12/50"): dihitung dalam kategori aktif, tidak ikut kolom cari supaya angkanya tetap.
+    const updateFilterCounts = () => {
+        if (!filterSelect) return;
+        const pool = locations.filter(location => category === 'all' || location.dataset.locationCategory === category);
+        Array.from(filterSelect.options).forEach(option => {
+            const test = FILTERS[option.value];
+            if (!test) return;
+            if (option.dataset.label === undefined) option.dataset.label = option.textContent.trim();
+            option.textContent = option.value === 'all'
+                ? `${option.dataset.label} · ${pool.length}`
+                : `${option.dataset.label} · ${pool.filter(test).length}/${pool.length}`;
+        });
+    };
+
     buttons.forEach(button => button.addEventListener('click', event => {
         event.preventDefault();
         category = button.dataset.sidebarCategory || 'all';
         buttons.forEach(item => item.classList.toggle('active', item === button));
+        updateFilterCounts();
         applyLocationFilter();
     }));
     search.addEventListener('input', applyLocationFilter);
     sortSelect?.addEventListener('change', () => { applyLocationSort(); remember(); list.scrollTop = 0; });
     filterSelect?.addEventListener('change', () => { applyLocationFilter(); remember(); list.scrollTop = 0; });
     applyLocationSort();
+    updateFilterCounts();
     applyLocationFilter();
     // lokasi aktif tetap terlihat setelah daftar diurutkan ulang
     list.querySelector('.location.active:not([hidden])')?.scrollIntoView({ block: 'nearest' });

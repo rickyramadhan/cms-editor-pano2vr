@@ -84,15 +84,63 @@ function hlParseAttrs(string $attrText): array
 }
 
 /**
+ * Asal penitikan satu hotspot navigasi, dibaca dari atribut <hotspot> pano.xml (urutan atribut seperti di berkas):
+ *  'ai'   = ditulis generator AI langsung (urutan atribut baku: skinid, id, title, url, pan, tilt) atau posisinya ditata AI/skrip
+ *           (pan DAN tilt bilangan bulat, mis. pan="-8.000" tilt="-16.000");
+ *  'p2vr' = bawaan export Pano2VR: urutan atribut acak khas Pano2VR dan sudut desimal hasil klik di editor (mis. pan="-242.137").
+ * Hotspot Pano2VR yang digeser manual lewat editor CMS (kelipatan 0,01°) tetap terbaca 'p2vr'.
+ */
+function hlHotspotOrigin(array $attrs): string
+{
+    if (array_slice(array_keys($attrs), 0, 6) === ['skinid', 'id', 'title', 'url', 'pan', 'tilt']) return 'ai';
+    $whole = static fn(mixed $v): bool => (bool) preg_match('/^-?\d+(?:\.0+)?$/', trim((string) $v));
+    return isset($attrs['pan'], $attrs['tilt']) && $whole($attrs['pan']) && $whole($attrs['tilt']) ? 'ai' : 'p2vr';
+}
+
+/**
+ * Ringkasan asal penitikan sebuah snapshot (hlSnapshotFromXml): jumlah hotspot AI / Pano2VR dan jenisnya
+ * ('ai' semua AI, 'p2vr' semua Pano2VR, 'mix' campuran, 'none' belum ada hotspot navigasi). $keys = batasi ke hotspot tertentu (mis. yang berubah).
+ *
+ * @return array{ai:int, p2vr:int, total:int, kind:string}
+ */
+function hlOriginSummary(array $snap, ?array $keys = null): array
+{
+    $origin = is_array($snap['origin'] ?? null) ? $snap['origin'] : [];
+    if ($keys !== null) $origin = array_intersect_key($origin, array_fill_keys($keys, true));
+    $counts = array_count_values(array_values($origin));
+    $ai = (int) ($counts['ai'] ?? 0);
+    $p2vr = (int) ($counts['p2vr'] ?? 0);
+    $total = $ai + $p2vr;
+    return ['ai' => $ai, 'p2vr' => $p2vr, 'total' => $total, 'kind' => $total === 0 ? 'none' : ($p2vr === 0 ? 'ai' : ($ai === 0 ? 'p2vr' : 'mix'))];
+}
+
+/** Kunci hotspot ('node|id') di $now yang baru atau berubah tujuan/posisinya dibanding snapshot $old. */
+function hlChangedKeys(array $old, array $now): array
+{
+    $oldH = is_array($old['hotspots'] ?? null) ? $old['hotspots'] : [];
+    $out = [];
+    foreach ((array) ($now['hotspots'] ?? []) as $k => $cur) {
+        $prev = $oldH[$k] ?? null;
+        if (!is_array($prev)
+            || trim((string) ($prev['url'] ?? '')) !== trim((string) ($cur['url'] ?? ''))
+            || hlAngleDiff((float) ($prev['pan'] ?? 0), (float) ($cur['pan'] ?? 0)) > 0.15
+            || abs((float) ($prev['tilt'] ?? 0) - (float) ($cur['tilt'] ?? 0)) > 0.15) $out[] = (string) $k;
+    }
+    return $out;
+}
+
+/**
  * Snapshot deterministik KHUSUS penitikan hotspot navigasi + daftar panorama dari teks pano.xml.
  * Perubahan Video 360, Object Info (<webelement>), URL Konten (box_ui_location/http), maupun judul/terjemahan TIDAK mengubah hash ini.
+ * 'origin' (asal penitikan per hotspot, lihat hlHotspotOrigin) hanya informasi tampilan: tidak ikut hash dan tidak disimpan ke memori.
  *
- * @return array{hash:string, panoramas:string[], hotspots:array<string, array{url:string, pan:float, tilt:float, skin:string}>}
+ * @return array{hash:string, panoramas:string[], hotspots:array<string, array{url:string, pan:float, tilt:float, skin:string}>, origin:array<string, string>}
  */
 function hlSnapshotFromXml(string $xml): array
 {
     $panoramas = [];
     $hotspots = [];
+    $origin = [];
     if (preg_match_all('/<panorama\b((?:[^>"]|"[^"]*")*)>(.*?)<\/panorama>/is', $xml, $nodes, PREG_SET_ORDER)) {
         foreach ($nodes as $node) {
             $pa = hlParseAttrs($node[1]);
@@ -113,6 +161,7 @@ function hlSnapshotFromXml(string $xml): array
                         'tilt' => round((float) ($ha['tilt'] ?? 0), 2),
                         'skin' => $skin,
                     ];
+                    $origin[$nid . '|' . $hid] = hlHotspotOrigin($ha);
                 }
             }
         }
@@ -120,7 +169,7 @@ function hlSnapshotFromXml(string $xml): array
     sort($panoramas, SORT_NATURAL);
     ksort($hotspots, SORT_NATURAL);
     $hash = $panoramas === [] && $hotspots === [] ? '' : sha1((string) json_encode(['p' => $panoramas, 'h' => $hotspots], JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES));
-    return ['hash' => $hash, 'panoramas' => $panoramas, 'hotspots' => $hotspots];
+    return ['hash' => $hash, 'panoramas' => $panoramas, 'hotspots' => $hotspots, 'origin' => $origin];
 }
 
 /** Baca snapshot penitikan dari berkas pano.xml (di-cache per request berdasarkan jalur + mtime; $fresh=true memaksa baca ulang). */
@@ -320,7 +369,10 @@ function hlDetectPinningChange(string $tourDir, ?array $memory = null, ?string $
         'canRestoreOld' => false, 'differ' => 0, 'restorable' => 0, 'warn' => 0, 'orphans' => 0,
         'addedNodes' => 0, 'removedNodes' => 0, 'addedHotspots' => 0, 'removedHotspots' => 0, 'movedHotspots' => 0, 'relinkedHotspots' => 0,
         'totalChanges' => 0, 'summaryText' => '', 'updated' => (string) ($memory['updated'] ?? ''),
+        // asal penitikan seluruh tur (AI vs bawaan Pano2VR) + asal hotspot yang berubah (null = tidak diketahui per hotspot); untuk chip daftar Lokasi
+        'origin' => hlOriginSummary($now), 'changeOrigin' => null,
     ];
+    $changedKeys = [];
     if ($now['hash'] === '') return $base;
 
     // Jika pengguna sudah memilih "Abaikan / Pakai penitikan baru" untuk hash persis ini, sembunyikan notifikasi sampai pano.xml berubah lagi.
@@ -355,6 +407,7 @@ function hlDetectPinningChange(string $tourDir, ?array $memory = null, ?string $
             $toPan = $entry['pan'] ?? $cur['pan']; $toTilt = $entry['tilt'] ?? $cur['tilt'];
             if (hlAngleDiff((float) $cur['pan'], (float) $toPan) <= 0.05 && abs((float) $cur['tilt'] - (float) $toTilt) <= 0.05) continue;
             $differ++;
+            $changedKeys[] = $target;
             if ($match === 'id' && $entry['ref'] !== '' && $cur['url'] !== $entry['ref']) $warn++;
         }
     }
@@ -363,6 +416,7 @@ function hlDetectPinningChange(string $tourDir, ?array $memory = null, ?string $
     $diff = ['addedNodes' => 0, 'removedNodes' => 0, 'addedHotspots' => 0, 'removedHotspots' => 0, 'movedHotspots' => 0, 'relinkedHotspots' => 0];
     if (!empty($pinMem['hash']) && $pinMem['hash'] !== $now['hash'] && is_array($pinMem['hotspots'] ?? null)) {
         $diff = hlCompareSnapshots($pinMem, $now);
+        $changedKeys = array_merge($changedKeys, hlChangedKeys($pinMem, $now));
     } elseif (empty($pinMem['hash']) && $packDir !== null && is_file(rtrim($packDir, '/\\') . '/scenes.js')) {
         // Tur lama yang belum pernah punya snapshot pinning di memory.json: deteksi bila jumlah/daftar scene atau link di pano.xml sudah berubah dari paket lama.
         $sp = hlCompareWithSmartPack($now, $packDir);
@@ -386,7 +440,43 @@ function hlDetectPinningChange(string $tourDir, ?array $memory = null, ?string $
     $info['orphans'] = $orphans;
     $info['totalChanges'] = $structTotal > 0 ? max($structTotal, $differ) : ($differ + $orphans);
     $info['summaryText'] = $hasChange ? hlFormatChangeSummary($info) : '';
+    if ($hasChange && $changedKeys !== []) $info['changeOrigin'] = hlOriginSummary($now, array_values(array_unique($changedKeys)));
     return $info;
+}
+
+/**
+ * Chip asal penitikan untuk kartu daftar Lokasi (views/app.php), dari hasil hlDetectPinningChange.
+ * Mengembalikan ['origin' => chip asal seluruh tur, 'change' => label & catatan asal penitikan baru (null bila tidak ada perubahan)].
+ * kind: ai | p2vr | mix | none.
+ */
+function hlOriginChips(?array $pin): array
+{
+    $o = is_array($pin['origin'] ?? null) ? $pin['origin'] : null;
+    if ($o === null) return ['origin' => null, 'change' => null];
+    $count = static fn(array $s): string => $s['ai'] . ' hotspot oleh AI, ' . $s['p2vr'] . ' bawaan Pano2VR';
+    $rule = ' AI = ditulis generator AI atau sudut bulat hasil penataan otomatis; Pano2VR = posisi hasil klik di editor Pano2VR.';
+    $origin = match ($o['kind']) {
+        'ai' => ['kind' => 'ai', 'label' => 'Penitikan AI', 'tip' => 'Penitikan AI: semua ' . $o['total'] . ' hotspot navigasi ditempatkan AI.' . $rule],
+        'p2vr' => ['kind' => 'p2vr', 'label' => 'Penitikan Pano2VR', 'tip' => 'Penitikan bawaan Pano2VR: semua ' . $o['total'] . ' hotspot navigasi dari hasil export Pano2VR.' . $rule],
+        'mix' => ['kind' => 'mix', 'label' => 'Penitikan AI ' . $o['ai'] . '/' . $o['total'], 'tip' => 'Penitikan campuran: ' . $count($o) . '.' . $rule],
+        default => ['kind' => 'none', 'label' => 'Belum ada penitikan', 'tip' => 'pano.xml belum punya hotspot navigasi antar-panorama.'],
+    };
+    $change = null;
+    if (!empty($pin['hasChange'])) {
+        $c = is_array($pin['changeOrigin'] ?? null) ? $pin['changeOrigin'] : null;
+        $kind = $c !== null && $c['total'] > 0 ? $c['kind'] : '';
+        $note = $kind !== '' ? ' Asal hotspot yang berubah: ' . $count($c) . '.' : '';
+        if ($kind === '' && in_array($o['kind'], ['ai', 'p2vr'], true)) {   // perubahan tidak terlacak per hotspot (mis. dibanding paket Smart Kit lama), tapi seluruh tur sejenis
+            $kind = $o['kind'];
+            $note = ' Seluruh ' . $o['total'] . ' hotspot navigasi tur ini ' . ($kind === 'ai' ? 'ditempatkan AI' : 'bawaan Pano2VR') . '.';
+        }
+        $change = [
+            'kind' => $kind,
+            'label' => 'Penitikan baru' . (['ai' => ' · AI', 'p2vr' => ' · Pano2VR', 'mix' => ' · campuran'][$kind] ?? ''),
+            'note' => $note,
+        ];
+    }
+    return ['origin' => $origin, 'change' => $change];
 }
 
 /**
