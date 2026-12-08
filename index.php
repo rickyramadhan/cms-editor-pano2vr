@@ -905,6 +905,8 @@ try {
             $keys[$routeKey] = true; $labels = [];
             foreach (cmsLanguages() as $code => $label) $labels[$code] = trim((string) ($record['labelTeks'][$code] ?? ''));
             $cleanRecord = ['route_key' => $routeKey, 'infoID' => oiCleanInfoId((string) ($record['infoID'] ?? '')), 'nodeID' => trim((string) ($record['nodeID'] ?? '')), 'targetID' => trim((string) ($record['targetID'] ?? '')), 'category' => trim((string) ($record['category'] ?? 'umum')), 'arah' => trim((string) ($record['arah'] ?? 'luruskanan')), 'versi' => '1', 'ukuran' => trim((string) ($record['ukuran'] ?? '500px')), 'labelTeks' => $labels, 'isActive' => (bool) ($record['isActive'] ?? true), 'title' => trim((string) ($record['title'] ?? ''))];
+            // `dimensi` = panah ukuran (tinggi/lebar) yang digambar tur; tak ada di form CMS, jadi dibawa apa adanya agar tidak terbuang saat simpan
+            if (is_array($record['dimensi'] ?? null) && $record['dimensi'] !== []) $cleanRecord['dimensi'] = $record['dimensi'];
             // `konten` = isi popup objek dari Smart Hub (per bahasa: title, sub, desc, kv[l,v]); tampil langsung tanpa iframe webview
             if (is_array($record['konten'] ?? null)) {
                 $konten = [];
@@ -919,6 +921,8 @@ try {
                     $kv = [];
                     foreach (array_slice((array) ($block['kv'] ?? []), 0, 12) as $row) if (is_array($row) && trim((string) ($row['l'] ?? '')) !== '') $kv[] = ['l' => mb_substr(trim((string) $row['l']), 0, 80), 'v' => mb_substr(trim((string) ($row['v'] ?? '')), 0, 160)];
                     $konten[$langCode] = ['title' => mb_substr(trim((string) ($block['title'] ?? '')), 0, 160), 'sub' => mb_substr(trim((string) ($block['sub'] ?? '')), 0, 240), 'desc' => mb_substr(trim((string) ($block['desc'] ?? '')), 0, 2000), 'kv' => $kv];
+                    // video (autoplay di atas kartu) & audio narasi: tak ada di form CMS, dibawa apa adanya (hanya URL http(s) atau path relatif aman)
+                    foreach (['video', 'audio'] as $mediaKey) { $mediaUrl = trim((string) ($block[$mediaKey] ?? '')); if ($mediaUrl !== '' && strlen($mediaUrl) <= 500 && preg_match('#^(https?://[^\s"<>]+|[A-Za-z0-9._/%-]+)$#', $mediaUrl) && !str_contains($mediaUrl, '..')) $konten[$langCode][$mediaKey] = $mediaUrl; }
                 }
                 if ($konten) $cleanRecord['konten'] = $konten;
             }

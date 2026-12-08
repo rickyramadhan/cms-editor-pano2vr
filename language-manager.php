@@ -1,7 +1,8 @@
 <?php
 declare(strict_types=1);
 
-require_once __DIR__ . '/includes/backup-store.php';   // cadangan di folder pusat CMS (data/backups), bukan di folder tur/wilayah
+require_once __DIR__ . '/includes/backup-store.php';
+require_once __DIR__ . '/includes/js-object.php';   // cadangan di folder pusat CMS (data/backups), bukan di folder tur/wilayah
 
 function languageRegistry(string $root): array
 {
@@ -35,16 +36,17 @@ function synchronizeHtmlSkinLanguages(string $root, array $registry): int
 function languageReadJs(string $file, string $variable): array
 {
     $content = (string) file_get_contents($file);
-    if (!preg_match('/window\.' . preg_quote($variable, '/') . '\s*=\s*(\{.*?\}|\[.*?\])\s*;/s', $content, $matches)) throw new RuntimeException('Format ' . basename($file) . ' tidak dikenali.');
-    return json_decode($matches[1], true, 512, JSON_THROW_ON_ERROR);
+    $loc = cmsLocateJsObject($content, $variable);
+    if ($loc === null) throw new RuntimeException('Format ' . basename($file) . ' tidak dikenali.');
+    return json_decode($loc['json'], true, 512, JSON_THROW_ON_ERROR);
 }
 
 function languageWriteJs(string $file, string $variable, array $data): void
 {
     $content = (string) file_get_contents($file);
     $json = json_encode($data, JSON_PRETTY_PRINT | JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES | JSON_THROW_ON_ERROR);
-    $updated = preg_replace('/window\.' . preg_quote($variable, '/') . '\s*=\s*(?:\{.*?\}|\[.*?\])\s*;/s', 'window.' . $variable . ' = ' . $json . ';', $content, 1, $count);
-    if ($updated === null || $count !== 1 || file_put_contents($file, $updated, LOCK_EX) === false) throw new RuntimeException('Gagal memperbarui ' . basename($file));
+    $updated = cmsReplaceJsAssignment($content, $variable, $json);
+    if ($updated === null || file_put_contents($file, $updated, LOCK_EX) === false) throw new RuntimeException('Gagal memperbarui ' . basename($file));
 }
 
 function languageJsonObject(string $content, int $start): ?array

@@ -272,9 +272,8 @@ function resetCopiedJsAssignment(string $file, string $variable, string $emptyVa
 {
     $content = file_get_contents($file);
     if ($content === false) throw new RuntimeException(basename($file) . ' hasil template tidak dapat dibaca.');
-    $pattern = '/window\.' . preg_quote($variable, '/') . '\s*=\s*(?:\{.*?\}|\[.*?\])\s*;/s';
-    $updated = preg_replace($pattern, 'window.' . $variable . ' = ' . $emptyValue . ';', $content, 1, $count);
-    if ($updated === null || $count !== 1 || file_put_contents($file, $updated, LOCK_EX) === false) throw new RuntimeException('Data ' . basename($file) . ' gagal dikosongkan.');
+    $updated = cmsReplaceJsAssignment($content, $variable, $emptyValue);
+    if ($updated === null || file_put_contents($file, $updated, LOCK_EX) === false) throw new RuntimeException('Data ' . basename($file) . ' gagal dikosongkan.');
 }
 
 function resetCopiedAssetData(string $assetsRoot): void

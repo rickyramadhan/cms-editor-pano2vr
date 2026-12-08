@@ -197,6 +197,65 @@ function heEnsureHotspotMedia(string $tourDir, DOMDocument $dom): array
 }
 
 /**
+ * Thumbnail hotspot navigasi (skin ht_node: images/ht_node_thumb_{1,10,11,12}_<node>_<PointXX>.webp = cuplikan panorama tujuan).
+ * Pano2VR membuatnya saat publish; hotspot baru dari editor tidak punya, jadi gambarnya rusak. Di sini: salin dari hotspot lain bertujuan
+ * sama di tur ini, atau buat dari tile panorama tujuan (cf_0). Hanya untuk skin yang memang memakai thumbnail. Mengembalikan daftar file dibuat.
+ */
+function heEnsureHotspotThumbs(string $tourDir, DOMDocument $dom): array
+{
+    $images = rtrim($tourDir, '/\\') . '/images';
+    if (!is_dir($images)) return [];
+    $variants = [1, 10, 11, 12];
+    $xpath = new DOMXPath($dom);
+    $rows = []; $skinsWithThumb = []; $byUrl = [];
+    foreach ($xpath->query('//panorama') ?: [] as $pano) {
+        if (!$pano instanceof DOMElement) continue;
+        $node = $pano->getAttribute('id');
+        foreach ($xpath->query('./hotspots/hotspot', $pano) ?: [] as $hs) {
+            if (!$hs instanceof DOMElement || preg_match('/^\{([^}]+)\}$/', trim($hs->getAttribute('url')), $m) !== 1) continue;
+            $rows[] = [$node, $hs->getAttribute('id'), $hs->getAttribute('skinid'), $m[1]];
+            $file = $images . '/ht_node_thumb_1_' . $node . '_' . $hs->getAttribute('id') . '.webp';
+            if (is_file($file)) { $skinsWithThumb[$hs->getAttribute('skinid')] = true; $byUrl[$m[1]] ??= $file; }
+        }
+    }
+    $made = [];
+    foreach ($rows as [$node, $id, $skin, $target]) {
+        if (!isset($skinsWithThumb[$skin])) continue;
+        $missing = array_filter($variants, static fn(int $v): bool => !is_file($images . '/ht_node_thumb_' . $v . '_' . $node . '_' . $id . '.webp'));
+        if ($missing === []) continue;
+        $source = $byUrl[$target] ?? null;
+        if ($source === null) {
+            $source = heBuildThumbFromTiles($tourDir, $target, $images . '/ht_node_thumb_1_' . $node . '_' . $id . '.webp');
+            if ($source === null) continue;
+            $byUrl[$target] = $source;
+        }
+        foreach ($missing as $v) {
+            $dest = $images . '/ht_node_thumb_' . $v . '_' . $node . '_' . $id . '.webp';
+            if (@copy($source, $dest)) $made[] = basename($dest);
+        }
+    }
+    return $made;
+}
+
+/** Cuplikan 500x276 dari tile terkecil sisi depan (cf_0) panorama tujuan; null bila tidak bisa dibuat. */
+function heBuildThumbFromTiles(string $tourDir, string $target, string $dest): ?string
+{
+    if (!function_exists('imagecreatefromwebp') || !function_exists('imagewebp')) return null;
+    $tile = rtrim($tourDir, '/\\') . '/tiles/' . $target . '/cf_0/l_0/c_0/tile_0.webp';
+    if (!is_file($tile)) return null;
+    $src = @imagecreatefromwebp($tile);
+    if (!$src) return null;
+    $w = imagesx($src); $h = imagesy($src);
+    $ratio = 500 / 276;
+    $cw = $w; $ch = (int) round($w / $ratio);
+    if ($ch > $h) { $ch = $h; $cw = (int) round($h * $ratio); }
+    $out = imagecreatetruecolor(500, 276);
+    imagecopyresampled($out, $src, 0, 0, intdiv($w - $cw, 2), intdiv($h - $ch, 2), 500, 276, $cw, $ch);
+    $ok = imagewebp($out, $dest, 80);
+    return $ok && is_file($dest) ? $dest : null;
+}
+
+/**
  * Format hotspot proyek (skin Badung): menuju panorama drone = skin drone_icon_project, menuju panorama darat = hotspot_darat_project
  * (dari panorama drone pun tetap skin darat; tur menggambarnya sebagai "drone ke darat"). Skin tur mengenali panorama drone dari tujuan
  * hotspot drone_icon_project, jadi skin drone yang menuju panorama darat membuat panorama darat itu ikut dianggap drone (gaya semua
@@ -252,6 +311,7 @@ function heApply(string $projectRoot, string $locationId, array $in): array
     $xml = $dom->saveXML();
     if ($xml === false || file_put_contents($panoFile, $xml, LOCK_EX) === false) throw new RuntimeException('pano.xml gagal disimpan.');
     heEnsureHotspotMedia($tourDir, $dom);
+    try { heEnsureHotspotThumbs($tourDir, $dom); } catch (Throwable) { /* thumbnail opsional: simpan hotspot tetap berhasil */ }
     try { if ($memory !== []) panoMemoryRecord($tourDir, ['hotspots' => $memory]); }
     catch (Throwable) { /* memori hanya cadangan pemulihan */ }
     return $result;
@@ -281,7 +341,7 @@ function heEditNode(DOMDocument $dom, array $in, array &$memory, array $availabl
         if ($find($id) === null) throw new RuntimeException('Hotspot ' . $id . ' tidak ditemukan di ' . $nodeId . ' (mungkin tur sudah di-export ulang). Tidak ada yang diubah.');
         $fields = [];
         if (array_key_exists('title', $u)) $fields['title'] = heTitle($u['title']);
-        if (array_key_exists('url', $u)) { $fields['url'] = heUrl($u['url']); heCheckFormat($kinds, $find($id)->getAttribute('skinid'), $fields['url'], 'Hotspot ' . $id); heCheckLocationTarget($projectRoot, $fields['url'], 'Hotspot ' . $id); }
+        if (array_key_exists('url', $u)) { $fields['url'] = heUrl($u['url']); heCheckFormat($kinds, $find($id)->getAttribute('skinid'), $fields['url'], 'Hotspot ' . $id); if ($projectRoot !== '') heCheckLocationTarget($projectRoot, $fields['url'], 'Hotspot ' . $id); }
         if (array_key_exists('pan', $u)) $fields['pan'] = heAngle($u['pan'], 'Pan hotspot ' . $id, 3600);
         if (array_key_exists('tilt', $u)) $fields['tilt'] = heAngle($u['tilt'], 'Tilt hotspot ' . $id, 90);
         if (array_key_exists('size', $u)) {
@@ -305,7 +365,7 @@ function heEditNode(DOMDocument $dom, array $in, array &$memory, array $availabl
             'keepTarget' => !empty($a['keepTarget']), 'size' => array_key_exists('size', $a) ? heSize($a['size'], 'Ukuran hotspot baru') : 100];   // hasil Salin-Tempel: arah tiba (target) hotspot asal ikut, bila tujuannya sama
         if ($row['title'] === '') throw new RuntimeException('Hotspot baru #' . ($i + 1) . ' belum diberi judul.');
         heCheckFormat($kinds, $skin, $row['url'], 'Hotspot baru "' . $row['title'] . '"');
-        heCheckLocationTarget($projectRoot, $row['url'], 'Hotspot baru "' . $row['title'] . '"');
+        if ($projectRoot !== '') heCheckLocationTarget($projectRoot, $row['url'], 'Hotspot baru "' . $row['title'] . '"');
         $row['template'] = heTemplate($xpath, $pano, $skin, $row['fromNode'], $row['fromId']);
         if (!$row['template'] && in_array($skin, $availableSkins, true)) {
             $row['template'] = $dom->createElement('hotspot');
