@@ -1,5 +1,6 @@
 <?php
 declare(strict_types=1);
+ini_set('display_errors', '0');
 require_once __DIR__ . '/includes/bootstrap.php';
 require_once __DIR__ . '/project-manager.php';
 require_once __DIR__ . '/includes/hotspot-connect.php';

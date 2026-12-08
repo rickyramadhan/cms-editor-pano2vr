@@ -49,6 +49,7 @@ function markEmpty() {
         const message = none ? 'Belum ada hotspot · centang minimal satu'
             : closed.has(id) ? 'Buntu · tidak ada jalan kembali ke jalur utama'
             : unreached.has(id) ? 'Belum bisa dicapai dari jalur utama' : '';
+        entry.none = none;
         entry.row.classList.toggle('is-empty', !!message);
         entry.note.classList.toggle('is-empty', !!message);
         entry.note.textContent = message || entry.base;
@@ -66,6 +67,23 @@ function markEmpty() {
     for (const c of choices) if (c.check.checked && !c.item.id) kinds.set(c.from + '>' + c.item.to, c.item.journey ? 'journey' : 'new');
     map.update({nodes: scanned, edges, kinds, route, ok, text, label: name});
     return {empty, groups: route.groups};
+}
+// Panorama tanpa hotspot keluar ("Belum ada hotspot · centang minimal satu") ditaruh paling atas agar langsung terlihat.
+// Dijalankan sekali setelah pemeriksaan selesai supaya baris tidak meloncat saat pengguna mencentang.
+function prioritizeEmptyRows() {
+    const hasEmpty = {air: false, ground: false};
+    for (const [kind, group] of Object.entries(groupBoxes)) {
+        const emptyRows = [];
+        for (const entry of rows.values()) {
+            if (entry.node && (entry.node.air ? 'air' : 'ground') === kind && entry.none) emptyRows.push(entry.row);
+        }
+        if (!emptyRows.length) continue;
+        hasEmpty[kind] = true;
+        group.box.firstElementChild?.after(...emptyRows);
+    }
+    if (hasEmpty.ground && !hasEmpty.air && groupBoxes.air?.box && groupBoxes.ground?.box) {
+        list.insertBefore(groupBoxes.ground.box, groupBoxes.air.box);
+    }
 }
 // Dari peta: tutup peta, gulir ke baris panorama itu dan sorot sebentar.
 function showRow(id) {
@@ -211,6 +229,7 @@ async function scan() {
         const summary = Object.keys(KIND).filter(k => kinds[k]).map(k => kinds[k] + ' ' + KIND[k].toLowerCase()).join(', ');
         setPhase('review');
         const {empty, groups} = markEmpty(), fromPhoto = nodes.filter(n => n.gpsFrom === 'photo').length;
+        prioritizeEmptyRows();
         status.textContent = nodes.length + ' panorama diperiksa (' + drones + ' drone, ' + (nodes.length - drones) + ' darat). '
             + (fromPhoto ? 'GPS ' + fromPhoto + ' panorama diambil dari foto aslinya. ' : '')
             + (choices.length ? 'Usulan: ' + summary + '. Periksa arah, pilihan, dan judul sebelum menyimpan.' : 'Tidak ada usulan perubahan.')

@@ -1645,6 +1645,16 @@ if ($activeTab === 'skin') {
 }
 $dashboardTours = [];
 $sidebarTourStatus = [];
+$sidebarPinningStatus = [];
+$selectedPinningInfo = null;
+$selectedPackDir = null;
+$cmsPackBaseDir = null;
+try {
+    if (!defined('SMART_HUB_INCLUDE_ONLY')) define('SMART_HUB_INCLUDE_ONLY', true);
+    require_once __DIR__ . '/smart-hub.php';
+    $cmsShSettings = shSettings($activeProject);
+    $cmsPackBaseDir = rtrim((string) $cmsShSettings['path'], '/\\') . '/packs/' . $cmsShSettings['wilayah'];
+} catch (Throwable) { $cmsPackBaseDir = null; }
 if ($activeTab === 'dashboard') {
     if (!defined('SMART_HUB_INCLUDE_ONLY')) define('SMART_HUB_INCLUDE_ONLY', true);
     require_once __DIR__ . '/smart-hub.php';
@@ -1654,7 +1664,11 @@ if ($activeTab === 'dashboard') {
     foreach ($dashboardStatuses as $status) {
         $id = (string) $status['id'];
         if ($locationScope === 'baru' && !isset($detectedTours[$id])) continue;
-        $dashboardTours[] = smartKitDashboardTour($status, $detectedTours[$id] ?? [], $dashboardSettings);
+        $row = smartKitDashboardTour($status, $detectedTours[$id] ?? [], $dashboardSettings);
+        $cmsPin = isset($detectedTours[$id]) ? hlDetectPinningChange($projectRoot . '/' . $detectedTours[$id]['path'], null, $cmsPackBaseDir !== null ? $cmsPackBaseDir . '/' . $id : null) : null;
+        $row['pinning_changed'] = !empty($cmsPin['hasChange']) || !empty($status['pinning']['changed']);
+        $row['pinning_summary'] = (string) (($cmsPin['summaryText'] ?? '') ?: ($status['pinning']['summary'] ?? ''));
+        $dashboardTours[] = $row;
     }
     // Jumlah Object Informasi & Video 360 per lokasi untuk kolom dashboard.
     $oiCounts = []; $oiOffCounts = [];   // hanya Object Informasi AKTIF yang dihitung sebagai "dipakai"; yang nonaktif dihitung terpisah
@@ -1670,6 +1684,14 @@ if ($activeTab === 'dashboard') {
 } elseif (!in_array($activeTab, ['config', 'languages', 'translations', 'custom', 'skin', 'smart', 'aihub', 'inspector', 'loading', 'dsd', 'versions', 'video360', 'inventaris'], true)) {   // tab tanpa daftar status per lokasi: jangan mengurai pano.xml semua tur
     foreach ($detectedTours as $id => $tour) {
         $sidebarTourStatus[$id] = analyzeTourCompletion($projectRoot, $id, $tour, $database[$id] ?? [], $oiDatabase[$id] ?? [], false);
+        try {
+            $pDir = $cmsPackBaseDir !== null ? $cmsPackBaseDir . '/' . $id : null;
+            $sidebarPinningStatus[$id] = hlDetectPinningChange($projectRoot . '/' . $tour['path'], null, $pDir);
+        } catch (Throwable) { $sidebarPinningStatus[$id] = null; }
+    }
+    if ($selectedId !== 'baru' && isset($detectedTours[$selectedId])) {
+        $selectedPackDir = $cmsPackBaseDir !== null ? $cmsPackBaseDir . '/' . $selectedId : null;
+        $selectedPinningInfo = $sidebarPinningStatus[$selectedId] ?? null;
     }
 }
 

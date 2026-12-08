@@ -51,6 +51,11 @@ try {
     if (!copy($panoFile, $backupDirectory . '/pano-before-memory-restore-' . date('Ymd-His') . '.xml')) throw new RuntimeException('Backup pano.xml gagal dibuat.');
     if ($dom->save($panoFile) === false) throw new RuntimeException('Gagal menyimpan pano.xml.');
     $data['ignored'] = '';
+    require_once __DIR__ . '/includes/hotspot-load.php';
+    $snap = hlSnapshotFromFile($panoFile);
+    if ($snap['hash'] !== '') {
+        $data['pinning'] = ['hash' => $snap['hash'], 'panoramas' => $snap['panoramas'], 'hotspots' => $snap['hotspots'], 'at' => date('c'), 'ignoredHash' => ''];
+    }
     panoMemoryWrite($tourDir, $data);
     cmsAudit('pano.memory.restore', ['lokasi' => $locationId, 'diterapkan' => $applied]);
     cmsJsonResponse(['success' => true, 'applied' => $applied, 'message' => $applied . ' perubahan tersimpan diterapkan ulang ke pano.xml.']);

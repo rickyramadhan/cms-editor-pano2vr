@@ -45,6 +45,7 @@
         else if (event.target.closest('[data-hs-retry]')) run();
         else if (event.target.closest('[data-hs-all]')) toggleAll();
         else if (event.target.closest('[data-hs-apply]')) apply();
+        else if (event.target.closest('[data-hs-ignore]')) ignorePinning();
       });
       dialog.addEventListener('change', (event) => { if (event.target.matches('.hs-load-pick')) refreshApply(); });
       dialog.addEventListener('cancel', (event) => { if (busy) event.preventDefault(); });
@@ -67,15 +68,20 @@
       : '';
 
     function renderResult(result) {
-      const sum = result.summary, items = result.items || [];
-      if (!sum.remembered) {
+      const sum = result.summary, items = result.items || [], pin = result.pinning || {};
+      const pinNote = pin.hasChange && pin.summaryText
+        ? '<p class="oi-load-note"><b>Penitikan baru terdeteksi:</b> ' + esc(pin.summaryText) + ' (hanya penitikan hotspot panorama — Video 360, Object Info, dan URL Konten tidak terpengaruh).</p>'
+        : '';
+      const ignoreBtn = pin.hasChange ? '<button type="button" class="oi-load-secondary" data-hs-ignore>Pakai penitikan baru (Abaikan)</button>' : '';
+      if (!sum.remembered && !pin.hasChange) {
         body().innerHTML = '<p class="oi-load-ok"><b>Belum ada posisi hotspot yang tersimpan untuk tur ini.</b> Posisi dicatat otomatis setiap Anda menggeser hotspot lewat Kalibrasi Hotspot, “Edit di panorama”, atau editor Object Informasi. Bila tur di-export ulang dari Pano2VR setelah itu, tombol ini memuatnya kembali.</p>';
         foot().innerHTML = close; return;
       }
       if (!sum.differ) {
-        body().innerHTML = '<p class="oi-load-ok"><b>Semua posisi sudah sesuai.</b> ' + sum.same + ' hotspot yang pernah Anda atur posisinya sudah berada di tempat yang tersimpan di pano.xml, tidak ada yang perlu dimuat.</p>' + orphanNote(sum, result.orphans) +
-          '<p class="oi-load-note">Bila tur di-export ulang dari Pano2VR dan posisinya kembali ke bawaan, tombol ini akan menyala dan memuatnya kembali.</p>';
-        foot().innerHTML = close; return;
+        body().innerHTML = (pin.hasChange
+          ? '<p class="oi-load-lead"><b>Proyek tur ini memiliki penitikan hotspot baru dari export ulang Pano2VR.</b></p>' + pinNote + orphanNote(sum, result.orphans) + '<p class="oi-load-note">Tidak ada posisi lama yang perlu ditimpa. Klik <b>Pakai penitikan baru (Abaikan)</b> untuk menerima penitikan terbaru dan menyembunyikan notifikasi.</p>'
+          : '<p class="oi-load-ok"><b>Semua posisi sudah sesuai.</b> ' + sum.same + ' hotspot yang pernah Anda atur posisinya sudah berada di tempat yang tersimpan di pano.xml, tidak ada yang perlu dimuat.</p>' + orphanNote(sum, result.orphans) + '<p class="oi-load-note">Bila tur di-export ulang dari Pano2VR dan posisinya kembali ke bawaan, tombol ini akan menyala dan memuatnya kembali.</p>');
+        foot().innerHTML = close + ignoreBtn; return;
       }
       let lastNode = null;
       const rows = items.map((item, index) => {
@@ -87,11 +93,12 @@
         const pos = '<span class="hs-load-pos"><span>pan ' + deg(item.from.pan) + ' → <b>' + deg(item.to.pan) + '</b></span><span>tilt ' + deg(item.from.tilt) + ' → <b>' + deg(item.to.tilt) + '</b></span></span>';
         return head + '<li class="' + (item.warn ? 'is-warn' : '') + '"><label><input type="checkbox" class="oi-load-pick hs-load-pick" data-i="' + index + '"' + (item.warn ? '' : ' checked') + '><span class="oi-load-name"><b>' + esc(item.title) + '</b><span class="oi-load-meta">' + esc(item.id) + (item.url ? ' · ' + esc(item.url) : '') + '</span>' + pos + tags + warn + '</span></label></li>';
       }).join('');
-      body().innerHTML = '<p class="oi-load-lead"><b>' + sum.differ + ' hotspot posisinya berbeda dari yang tersimpan.</b> Biasanya terjadi setelah tur di-export ulang dari Pano2VR: posisi hasil kalibrasi/edit Anda kembali ke bawaan. Pilih yang akan dikembalikan ke posisi tersimpan (kolom <b>tebal</b>).</p>' +
+      body().innerHTML = '<p class="oi-load-lead"><b>' + sum.differ + ' hotspot posisinya berbeda dari yang tersimpan.</b> Biasanya terjadi setelah tur di-export ulang dari Pano2VR: posisi hasil kalibrasi/edit Anda kembali ke bawaan. Pilih yang ingin dikembalikan ke posisi lama (kolom <b>tebal</b>), atau klik <b>Pakai penitikan baru (Abaikan)</b> bila ingin memakai penitikan dari export terbaru.</p>' +
+        pinNote +
         '<div class="oi-load-bar"><button type="button" class="oi-load-link" data-hs-all></button></div>' +
         '<ul class="oi-load-list hs-load-list">' + rows + '</ul>' + orphanNote(sum, result.orphans) +
         '<p class="oi-load-note">Posisi ditulis langsung ke pano.xml dan dicadangkan dulu (jenis media); halaman dimuat ulang sesudahnya. Hotspot bertanda kuning tidak dicentang: tujuannya berbeda dari saat posisinya dicatat, jadi periksa dulu.</p>';
-      foot().innerHTML = '<button type="button" class="oi-load-secondary" data-hs-close>Batal</button><button type="button" class="oi-load-primary" data-hs-apply></button>';
+      foot().innerHTML = '<button type="button" class="oi-load-secondary" data-hs-close>Batal</button>' + ignoreBtn + '<button type="button" class="oi-load-primary" data-hs-apply></button>';
       refreshApply();
     }
     const picks = () => Array.from(dialog.querySelectorAll('.hs-load-pick'));
@@ -116,8 +123,23 @@
       try {
         const data = await post({ mode: 'scan' });
         if (mine !== requestId) return;
-        scan = data; setBadge(data.summary.differ); renderResult(data);
+        scan = data;
+        const badgeCount = data.pinning && data.pinning.ignored ? 0 : (data.summary.differ || (data.pinning && data.pinning.hasChange ? data.pinning.totalChanges : 0));
+        setBadge(badgeCount);
+        renderResult(data);
       } catch (error) { if (mine === requestId) renderError(error.message); }
+    }
+    async function ignorePinning() {
+      if (busy) return;
+      busy = true; renderLoading('Menyimpan penitikan baru sebagai baseline…');
+      try {
+        const data = await post({ mode: 'ignore' });
+        busy = false; dialog.close();
+        setBadge(0);
+        document.getElementById('hsPinningBanner')?.remove();
+        document.querySelector('[data-pinning-chip=' + JSON.stringify(opts.locationId) + ']')?.remove();
+        toast(data.message || 'Penitikan baru diterima.', 'success');
+      } catch (error) { busy = false; renderError(error.message); }
     }
     async function apply() {
       if (!scan || busy) return;
@@ -144,13 +166,20 @@
     // ── keadaan awal dari server (lencana + pemberitahuan sekali per sesi) ──
     const initial = opts.initial;
     if (initial && initial.summary) {
-      setBadge(initial.summary.differ);
-      if (initial.summary.differ > 0) {
+      const pin = initial.pinning || {};
+      const activeCount = pin.ignored ? 0 : (initial.summary.differ || (pin.hasChange ? pin.totalChanges : 0));
+      setBadge(activeCount);
+      if (activeCount > 0 && !pin.ignored) {
         let seen = false;
-        const flag = 'hsLoadHint:' + opts.locationId;
+        const flag = 'hsLoadHint:' + opts.locationId + ':' + (pin.hash || '');
         try { seen = sessionStorage.getItem(flag) === '1'; sessionStorage.setItem(flag, '1'); } catch (e) { /* penyimpanan tidak tersedia: tampilkan saja */ }
-        if (!seen) toast(initial.summary.differ + ' hotspot posisinya berbeda dari yang pernah Anda atur (biasanya setelah export ulang Pano2VR). Klik Load Hotspot untuk memuatnya kembali.', 'warn');
+        if (!seen) toast(initial.summary.differ > 0
+          ? initial.summary.differ + ' hotspot posisinya berbeda dari yang pernah Anda atur (export ulang Pano2VR). Klik Load Hotspot untuk memuat lama atau abaikan.'
+          : 'Terdeteksi penitikan hotspot baru di pano.xml (' + (pin.summaryText || activeCount + ' perubahan') + ').', 'warn');
       }
+    }
+    if (new URLSearchParams(location.search).get('open') === 'hsload') {
+      queueMicrotask(() => button.click());
     }
     return { rescan: run, setBadge };
   }

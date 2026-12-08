@@ -16,8 +16,8 @@ function respond(int $status, array $body): never
 }
 
 /**
- * Tombol "Load Hotspot" (Audit › Editor pano.xml): panggil kembali posisi hotspot yang pernah diatur lewat CMS setelah tur di-export ulang.
- * POST JSON: csrf, id_lokasi, mode = scan (hanya membandingkan, tidak menulis) | apply (keys = kunci 'node|id' dari hasil scan).
+ * Tombol "Load Hotspot" & notifikasi penitikan baru:
+ * POST JSON: csrf, id_lokasi, mode = scan | apply (keys) | ignore (terima penitikan baru & sembunyikan notifikasi).
  */
 try {
     if ($_SERVER['REQUEST_METHOD'] !== 'POST') respond(405, ['success' => false, 'message' => 'Metode tidak diizinkan.']);
@@ -26,12 +26,26 @@ try {
     $locationId = strtolower((string) preg_replace('/[^a-z0-9_-]/i', '', (string) ($payload['id_lokasi'] ?? '')));
     if ($locationId === '') respond(422, ['success' => false, 'message' => 'Lokasi tidak valid.']);
     $mode = (string) ($payload['mode'] ?? 'scan');
-    if (!in_array($mode, ['scan', 'apply'], true)) respond(422, ['success' => false, 'message' => 'Mode tidak dikenal.']);
+    if (!in_array($mode, ['scan', 'apply', 'ignore'], true)) respond(422, ['success' => false, 'message' => 'Mode tidak dikenal.']);
     $project = activeProject();
     $panoFile = hcFindPano((string) $project['path'], $locationId);
     if ($panoFile === null) respond(404, ['success' => false, 'message' => 'pano.xml lokasi tidak ditemukan.']);
+    $tourDir = dirname($panoFile);
+    $packDir = null;
+    try {
+        if (!defined('SMART_HUB_INCLUDE_ONLY')) define('SMART_HUB_INCLUDE_ONLY', true);
+        require_once __DIR__ . '/smart-hub.php';
+        $st = shSettings($project);
+        $cand = $st['path'] . '/packs/' . $st['wilayah'] . '/' . $locationId;
+        if (is_dir($cand)) $packDir = $cand;
+    } catch (Throwable) { $packDir = null; }
 
-    if ($mode === 'scan') respond(200, ['success' => true] + hlScanTour(dirname($panoFile)));
+    if ($mode === 'scan') respond(200, ['success' => true] + hlScanTour($tourDir, $packDir));
+    if ($mode === 'ignore') {
+        $res = hlIgnorePinning($tourDir);
+        cmsAudit('hotspot.pinning.ignore', ['lokasi' => $locationId, 'hash' => $res['hash']]);
+        respond(200, ['success' => true, 'message' => 'Penitikan baru diterima. Notifikasi disembunyikan sampai ada perubahan penitikan lagi.', 'result' => $res]);
+    }
 
     $result = hlApply($panoFile, is_array($payload['keys'] ?? null) ? array_values($payload['keys']) : []);
     $setupNote = '';

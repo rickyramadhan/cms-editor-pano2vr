@@ -78,7 +78,7 @@ function heLocationThumb(string $projectRoot, string $url): string
 /** Hotspot lokasi lain tanpa foto, atau dengan foto otomatis (thumbnail paket) dari tujuan lama: foto = thumbnail tujuan sekarang. Foto pilihan sendiri (media/…) tidak diubah. */
 function heApplyLocationThumb(DOMElement $hotspot, string $projectRoot): void
 {
-    if (!str_starts_with(strtolower($hotspot->getAttribute('skinid')), 'box_ui_location')) return;
+    if ($projectRoot === '' || !str_starts_with(strtolower($hotspot->getAttribute('skinid')), 'box_ui_location')) return;
     $current = trim($hotspot->getAttribute('customimage'));
     if ($current !== '' && !str_starts_with($current, '../smart-kit/packs/')) return;
     $thumb = heLocationThumb($projectRoot, trim($hotspot->getAttribute('url')));
@@ -245,7 +245,7 @@ function heApply(string $projectRoot, string $locationId, array $in): array
         $in[$field] = array_slice((array) ($in[$field] ?? []), 0, $limit);
     }
     $memory = [];
-    $result = heEditNode($dom, $in, $memory);
+    $result = heEditNode($dom, $in, $memory, [], null, $projectRoot);
     if (!$result['changed']) return $result;
     $backupDirectory = cmsBackupEnsure($tourDir, 'media');
     if (!copy($panoFile, $backupDirectory . '/pano-before-hotspot-editor-' . date('Ymd-His') . '.xml')) throw new RuntimeException('Cadangan pano.xml gagal dibuat.');
@@ -258,7 +258,7 @@ function heApply(string $projectRoot, string $locationId, array $in): array
 }
 
 /** Siapkan perubahan di memori. Pemanggil menentukan kapan seluruh dokumen disimpan. */
-function heEditNode(DOMDocument $dom, array $in, array &$memory, array $availableSkins = [], ?array $kinds = null): array
+function heEditNode(DOMDocument $dom, array $in, array &$memory, array $availableSkins = [], ?array $kinds = null, string $projectRoot = ''): array
 {
     $nodeId = heId($in['nodeId'] ?? '', 'Panorama');
     $updates = (array) ($in['update'] ?? []);

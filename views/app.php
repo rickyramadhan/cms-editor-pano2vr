@@ -99,7 +99,7 @@
     <?php if (!in_array($activeTab, ['dashboard', 'languages', 'translations', 'custom', 'video360', 'inventaris', 'smart', 'aihub', 'inspector', 'loading', 'dsd', 'versions'], true)): ?>
     <div class="layout">
         <aside class="sidebar card">
-            <div class="sidebar-title"><div><h2>Lokasi</h2><small><?= count($detectedTours) ?> tur terdeteksi</small></div><span class="sidebar-title-actions"><button type="button" class="rail-toggle" id="railToggle" aria-pressed="false" aria-label="Lebarkan daftar lokasi" title="Lebarkan daftar lokasi"><svg class="rt-expand" viewBox="0 0 24 24" aria-hidden="true"><path d="M15 4h5v5"/><path d="m20 4-6 6"/><path d="M9 20H4v-5"/><path d="m4 20 6-6"/></svg><svg class="rt-shrink" viewBox="0 0 24 24" aria-hidden="true"><path d="M20 9h-5V4"/><path d="m15 9 6-6"/><path d="M4 15h5v5"/><path d="m9 15-6 6"/></svg></button><a href="?tab=lokasi&lokasi=baru" class="add">＋ Baru</a></span></div>
+            <div class="sidebar-title"><div><h2>Lokasi</h2><small><?= count($detectedTours) ?> tur<span class="sidebar-count-extra"> terdeteksi</span></small></div><span class="sidebar-title-actions"><button type="button" class="bulk-translate-open" id="bulkTranslateOpen" aria-label="Terjemahkan semua lokasi" title="Terjemahkan terjemahan Audit yang kosong di semua lokasi, lalu simpan pano.xml"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m5 8 6 6"/><path d="m4 14 6-6 2-3"/><path d="M2 5h12"/><path d="M7 2h1"/><path d="m22 22-5-10-5 10"/><path d="M14 18h6"/></svg><span>Terjemahkan</span></button><button type="button" class="rail-toggle" id="railToggle" aria-pressed="false" aria-label="Lebarkan daftar lokasi" title="Lebarkan daftar lokasi"><svg class="rt-expand" viewBox="0 0 24 24" aria-hidden="true"><path d="M15 4h5v5"/><path d="m20 4-6 6"/><path d="M9 20H4v-5"/><path d="m4 20 6-6"/></svg><svg class="rt-shrink" viewBox="0 0 24 24" aria-hidden="true"><path d="M20 9h-5V4"/><path d="m15 9 6-6"/><path d="M4 15h5v5"/><path d="m9 15-6 6"/></svg></button><a href="?tab=lokasi&lokasi=baru" class="add">＋ Baru</a></span></div>
             <div class="sidebar-tools">
                 <?php if (!empty($newLocationIds)): $scopeQs = static fn(string $scope): string => '?' . http_build_query(array_merge($_GET, ['scope' => $scope])); ?><div class="loc-scope" role="group" aria-label="Lingkup lokasi" style="display:inline-flex;gap:2px;padding:2px;border-radius:999px;background:rgba(127,127,127,.15);font-size:12px"><a href="<?= e($scopeQs('semua')) ?>" style="padding:3px 10px;border-radius:999px;text-decoration:none;<?= $locationScope === 'semua' ? 'background:#6d3fc7;color:#fff' : 'color:inherit' ?>">Semua</a><a href="<?= e($scopeQs('baru')) ?>" style="padding:3px 10px;border-radius:999px;text-decoration:none;<?= $locationScope === 'baru' ? 'background:#6d3fc7;color:#fff' : 'color:inherit' ?>">Baru (<?= count($newLocationIds) ?>)</a></div><?php endif; ?>
                 <input type="search" id="locationSearch" placeholder="Cari lokasi…" aria-label="Cari lokasi">
@@ -122,6 +122,7 @@
                         <option value="suspect">Terjemahan mencurigakan</option>
                         <option value="links">Link hotspot kosong</option>
                         <option value="objects">Object Informasi belum lengkap</option>
+                        <option value="pinning">Penitikan hotspot baru</option>
                         <option value="unsaved">Belum disimpan</option>
                     </select>
                 </div>
@@ -145,10 +146,13 @@
                         $statusAttrs .= ' data-issues="' . e(implode("\n", $issues)) . '"';
                     }
                     if ($isUnsaved) $statusAttrs .= ' data-unsaved="1"';
+                    $pinInfo = $sidebarPinningStatus[$id] ?? null;
+                    $hasPinningNew = is_array($pinInfo) && !empty($pinInfo['hasChange']);
+                    if ($hasPinningNew) $statusAttrs .= ' data-pinning="1"';
                     $topicStatus = array_filter(locationTopicStatus($tourStatus, oiSafeIs((string) $id)), static fn(array $topic): bool => in_array($topic['state'], ['miss', 'idle'], true)); // topik yang belum lengkap (+ penanda netral "Drone nonaktif") ?>
                     <a class="location <?= $id === $selectedId ? 'active' : '' ?> <?= $isUnsaved ? 'unsaved' : '' ?> <?= $isComplete ? 'complete' : '' ?>" data-location-category="<?= e(tourCategory($id)) ?>" data-location-search="<?= e(strtolower($locationName . ' ' . $id)) ?>"<?= $statusAttrs ?> href="?tab=<?= e($activeTab) ?>&lokasi=<?= e($id) ?>">
                         <span class="location-title"><strong><?= e($locationName) ?></strong><?php foreach (($tourStatus['hints'] ?? []) as $hintText): ?><i class="hint-info" data-tip="<?= e((string) $hintText) ?>" data-state="hint">i</i><?php endforeach; ?><?php if ($isUnsaved): ?><i>Belum disimpan</i><?php elseif ($isComplete): ?><i class="complete-badge" title="Semua komponen lengkap">✓ Lengkap</i><?php elseif ($tourStatus !== null): ?><i class="progress-badge" title="<?= e(implode("\n", $issues ?? [])) ?>"><?= e($tourStatus['score']) ?>%</i><?php endif; ?></span>
-                        <?php if ($topicStatus !== []): $topicShort = ['data' => 'Data', 'voice' => 'Voice Over', 'video' => 'Video', 'audit' => 'Audit', 'object' => 'Object Info', 'drone' => 'Drone']; ?><span class="loc-meta" aria-label="Topik yang belum lengkap"><?php $chipTabs = ['data' => 'lokasi', 'voice' => 'voice', 'video' => 'video', 'audit' => 'audit', 'object' => 'object', 'drone' => 'lokasi']; foreach ($topicStatus as $topicKey => $topic):
+                        <?php if ($topicStatus !== [] || $hasPinningNew): $topicShort = ['data' => 'Data', 'voice' => 'Voice Over', 'video' => 'Video', 'audit' => 'Audit', 'object' => 'Object Info', 'drone' => 'Drone']; ?><span class="loc-meta" aria-label="Topik yang belum lengkap"><?php if ($hasPinningNew): ?><span class="loc-chip seg-pinning" data-pinning-chip="<?= e($id) ?>" data-tip="<?= e('Penitikan hotspot baru di pano.xml: ' . ($pinInfo['summaryText'] !== '' ? $pinInfo['summaryText'] : 'ada perubahan penitikan') . ' (Video, Object Info & URL Konten tetap aman).') ?>" data-href="?tab=audit&amp;lokasi=<?= e($id) ?>" role="link" tabindex="0"><i></i>Penitikan baru</span><?php endif; ?><?php $chipTabs = ['data' => 'lokasi', 'voice' => 'voice', 'video' => 'video', 'audit' => 'audit', 'object' => 'object', 'drone' => 'lokasi']; foreach ($topicStatus as $topicKey => $topic):
                             // klik label = langsung ke tab topik itu (Voice Over & Object Informasi hanya bila data lokasinya sudah ada)
                             $chipHref = (!in_array($topicKey, ['voice', 'object'], true) || isset($database[$id])) ? '?tab=' . $chipTabs[$topicKey] . '&lokasi=' . $id : ''; ?><span class="loc-chip seg-<?= e($topicKey) ?> lv-<?= e($topic['level'] ?? 'partial') ?>" data-tip="<?= e($topic['tip']) ?>" data-state="<?= e($topic['state']) ?>"<?= $chipHref !== '' ? ' data-href="' . e($chipHref) . '" role="link" tabindex="0"' : '' ?>><i></i><?= e($topicShort[$topicKey] ?? $topic['label']) ?></span><?php endforeach; ?></span><?php endif; ?>
                     </a>
@@ -178,6 +182,50 @@
             </nav>
             <?php if ($selectedId !== 'baru' && isset($detectedTours[$selectedId])): ?><a class="location-local-tour" href="<?= e(projectUrl(trim($detectedTours[$selectedId]['path'], '/') . '/')) ?>" target="_blank" rel="noopener"><i data-lucide="external-link" aria-hidden="true"></i><span>Kunjungi tur lokal</span></a><?php endif; ?>
             </div>
+            <?php if (is_array($selectedPinningInfo ?? null) && !empty($selectedPinningInfo['hasChange'])): ?>
+            <div class="memory-banner is-pinning" id="hsPinningBanner" role="status">
+                <div class="memory-banner-head">
+                    <span class="memory-icon is-pinning" aria-hidden="true">!</span>
+                    <div>
+                        <strong>Terdeteksi penitikan hotspot baru di pano.xml</strong>
+                        <small><?= e($selectedPinningInfo['summaryText'] !== '' ? $selectedPinningInfo['summaryText'] . ' · ' : '') ?>Biasanya muncul setelah proyek tur di-generate ulang dari Pano2VR. Hanya mendeteksi <b>penitikan hotspot panorama</b> (Video 360, Object Info, dan URL Konten tetap aman).</small>
+                    </div>
+                    <div class="memory-actions">
+                        <?php if (!empty($selectedPinningInfo['canRestoreOld'])): ?>
+                            <?php if ($activeTab === 'audit'): ?>
+                                <button type="button" class="save" id="hsPinningOpenLoad">Pakai penitikan lama (<?= (int) $selectedPinningInfo['differ'] ?>)</button>
+                            <?php else: ?>
+                                <a class="save" href="?tab=audit&amp;lokasi=<?= e($selectedId) ?>&amp;open=hsload">Pakai penitikan lama (<?= (int) $selectedPinningInfo['differ'] ?>)</a>
+                            <?php endif; ?>
+                        <?php endif; ?>
+                        <button type="button" class="pe-link" id="hsPinningIgnore">Pakai penitikan baru (Abaikan)</button>
+                    </div>
+                </div>
+            </div>
+            <script>
+            (() => {
+                const banner = document.getElementById('hsPinningBanner'); if (!banner) return;
+                document.getElementById('hsPinningOpenLoad')?.addEventListener('click', () => document.getElementById('hsLoadBtn')?.click());
+                document.getElementById('hsPinningIgnore')?.addEventListener('click', async () => {
+                    const btns = banner.querySelectorAll('button, a'); btns.forEach(b => { b.disabled = true; });
+                    try {
+                        const res = await fetch('hotspot-load.php', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ csrf: <?= json_encode($_SESSION['cms_csrf']) ?>, id_lokasi: <?= json_encode($selectedId) ?>, mode: 'ignore' }) });
+                        const data = await res.json();
+                        if (!res.ok || !data.success) throw new Error(data.message || 'Gagal mengabaikan.');
+                        banner.classList.add('is-done');
+                        banner.querySelector('.memory-banner-head strong').textContent = '\u2713 ' + data.message;
+                        document.querySelector('[data-pinning-chip=' + JSON.stringify(<?= json_encode($selectedId) ?>) + ']')?.remove();
+                        document.querySelectorAll('#hsLoadBtn .oi-load-count').forEach(el => { el.hidden = true; el.textContent = ''; });
+                        document.getElementById('hsLoadBtn')?.classList.remove('has-missing');
+                        setTimeout(() => banner.remove(), 900);
+                    } catch (err) {
+                        window.cmsToast?.('Gagal: ' + err.message, 'error');
+                        btns.forEach(b => { b.disabled = false; });
+                    }
+                });
+            })();
+            </script>
+            <?php endif; ?>
     <?php endif; ?>
 
     <?php if (in_array($activeTab, ['languages', 'translations'], true)): ?>
@@ -201,7 +249,7 @@
                 <article class="card"><i aria-hidden="true"><span data-lucide="circle-check"></span></i><div><span>Data lengkap</span><strong><?= $completeTours ?></strong><small>Profil Smart Kit lengkap</small></div></article>
             </div>
             <section class="card dashboard-list">
-                <div class="dashboard-heading"><div><h2>Daftar Produksi Virtual Tour</h2><p>Status dan kategori bersumber dari paket Smart Kit setiap lokasi.</p></div><div class="dashboard-controls"><label><span>Cari lokasi</span><input type="search" id="dashboardSearch" placeholder="Nama, ID, atau kategori…"></label><label><span>Status data</span><select id="dashboardFilter"><option value="all">Semua status</option><option value="incomplete">Belum lengkap</option><option value="complete">Data lengkap</option></select></label></div></div>
+                <div class="dashboard-heading"><div><h2>Daftar Produksi Virtual Tour</h2><p>Status dan kategori bersumber dari paket Smart Kit setiap lokasi.</p></div><div class="dashboard-controls"><label><span>Cari lokasi</span><input type="search" id="dashboardSearch" placeholder="Nama, ID, atau kategori…"></label><label><span>Status data</span><select id="dashboardFilter"><option value="all">Semua status</option><option value="incomplete">Belum lengkap</option><option value="complete">Data lengkap</option><option value="pinning">Penitikan baru</option></select></label></div></div>
                 <?php $dashboardCategories = []; foreach ($dashboardTours as $item) { $dashboardCategories[$item['category']] = $item['category_label']; } asort($dashboardCategories, SORT_NATURAL | SORT_FLAG_CASE); ?>
                 <nav class="dashboard-category-tabs" aria-label="Kategori lokasi Smart Kit">
                     <button type="button" class="active" data-dashboard-category="all" aria-pressed="true">Semua <span><?= count($dashboardTours) ?></span></button>
@@ -213,8 +261,8 @@
                 <div class="bulk-progress" id="bulkProgress" data-cms-toast hidden></div>
                 <div class="bulk-production-results" id="bulkProductionResults" hidden aria-live="polite"></div>
                 <div class="dashboard-table-wrap"><table class="dashboard-table"><thead><tr><th class="select-column"></th><th>Lokasi</th><th>Kategori Smart Kit</th><th>Panorama</th><th>OI</th><th>Video 360</th><th>Kelengkapan data</th><th>Bundle</th><th>Implementasi</th><th>URL Local</th><th>URL Deploy</th><th class="dashboard-actions-column">Aksi</th></tr></thead><tbody id="tourStatusList">
-                    <?php foreach ($dashboardTours as $tour): ?><tr class="tour-status-card" data-href="?tab=lokasi&lokasi=<?= e($tour['id']) ?>" title="Buka halaman <?= e($tour['name']) ?>" data-location-id="<?= e($tour['id']) ?>" data-dashboard-category-row="<?= e($tour['category']) ?>" data-dashboard-name="<?= e($tour['search_text']) ?>" data-dashboard-score="<?= $tour['score'] ?>">
-                        <td class="select-column"><input type="checkbox" class="bulk-location" value="<?= e($tour['id']) ?>" aria-label="Pilih <?= e($tour['name']) ?>"></td><td><a class="dashboard-tour-link" href="?tab=lokasi&lokasi=<?= e($tour['id']) ?>"><strong><?= e($tour['name']) ?></strong><small><?= e($tour['id']) ?></small></a></td><td><span class="smartkit-category"><?= e($tour['category_label']) ?></span></td><td><b class="dashboard-count"><?= (int) ($tour['panoramas'] ?? 0) ?></b></td><td><b class="dashboard-count"><?= (int) ($tour['oi_count'] ?? 0) ?></b><?php if ((int) ($tour['oi_off_count'] ?? 0) > 0): ?><small class="oi-off-inline" title="<?= e('Tidak aktif: tidak dipakai di tur, hanya data pendukung untuk AI Guide Node.') ?>">+<?= (int) $tour['oi_off_count'] ?> tidak aktif</small><?php endif; ?></td><td><b class="dashboard-count"><?= (int) ($tour['video360_count'] ?? 0) ?></b></td><td><span class="table-progress"><i style="--progress:<?= $tour['score'] ?>%"></i><b><?= $tour['score'] ?>%</b></span></td>
+                    <?php foreach ($dashboardTours as $tour): ?><tr class="tour-status-card" data-href="?tab=lokasi&lokasi=<?= e($tour['id']) ?>" title="Buka halaman <?= e($tour['name']) ?>" data-location-id="<?= e($tour['id']) ?>" data-dashboard-category-row="<?= e($tour['category']) ?>" data-dashboard-name="<?= e($tour['search_text']) ?>" data-dashboard-score="<?= $tour['score'] ?>" data-dashboard-pinning="<?= !empty($tour['pinning_changed']) ? '1' : '0' ?>">
+                        <td class="select-column"><input type="checkbox" class="bulk-location" value="<?= e($tour['id']) ?>" aria-label="Pilih <?= e($tour['name']) ?>"></td><td><a class="dashboard-tour-link" href="?tab=lokasi&lokasi=<?= e($tour['id']) ?>"><strong><?= e($tour['name']) ?></strong><small><?= e($tour['id']) ?></small><?php if (!empty($tour['pinning_changed'])): ?><span class="pinning-pill" title="<?= e('Penitikan hotspot baru: ' . ($tour['pinning_summary'] ?: 'pano.xml berubah') . ' (Video, Object Info & URL Konten tetap aman)') ?>">Penitikan baru</span><?php endif; ?></a></td><td><span class="smartkit-category"><?= e($tour['category_label']) ?></span></td><td><b class="dashboard-count"><?= (int) ($tour['panoramas'] ?? 0) ?></b></td><td><b class="dashboard-count"><?= (int) ($tour['oi_count'] ?? 0) ?></b><?php if ((int) ($tour['oi_off_count'] ?? 0) > 0): ?><small class="oi-off-inline" title="<?= e('Tidak aktif: tidak dipakai di tur, hanya data pendukung untuk AI Guide Node.') ?>">+<?= (int) $tour['oi_off_count'] ?> tidak aktif</small><?php endif; ?></td><td><b class="dashboard-count"><?= (int) ($tour['video360_count'] ?? 0) ?></b></td><td><span class="table-progress"><i style="--progress:<?= $tour['score'] ?>%"></i><b><?= $tour['score'] ?>%</b></span></td>
                         <td><span class="readiness-indicator <?= $tour['bundle_built'] ? 'is-ready' : 'is-pending' ?>" title="<?= $tour['bundle_built'] ? 'Bundle Smart Kit sudah dibuat' : 'Bundle Smart Kit belum dibuat' ?>"><i data-lucide="<?= $tour['bundle_built'] ? 'check' : 'minus' ?>" aria-hidden="true"></i></span></td><td><span class="readiness-indicator <?= $tour['implemented'] ? 'is-ready' : 'is-pending' ?>" title="<?= $tour['implemented'] ? 'Smart Kit sudah diterapkan' : 'Smart Kit belum diterapkan' ?>"><i data-lucide="<?= $tour['implemented'] ? 'check' : 'minus' ?>" aria-hidden="true"></i></span></td>
                         <td><div class="dashboard-preview-links"><button type="button" data-tour-preview="<?= e($tour['local_url']) ?>" data-preview-title="<?= e($tour['name']) ?> · Local">Preview</button></div></td><td><div class="dashboard-preview-links"><button type="button" data-tour-preview="<?= e($tour['deploy_url']) ?>" data-preview-title="<?= e($tour['name']) ?> · Deploy">Preview</button></div></td><td class="dashboard-actions-column"><div class="dashboard-row-actions"><button type="button" data-open-location="<?= e($tour['path']) ?>" title="Buka folder di File Explorer"><i data-lucide="folder-open" aria-hidden="true"></i></button><button type="button" data-zip-location="<?= e($tour['id']) ?>" data-zip-path="<?= e($tour['path']) ?>" data-zip-score="<?= e($tour['score']) ?>" title="ZIP semua isi lokasi"><span>ZIP</span></button><a class="dashboard-manage" href="?tab=lokasi&lokasi=<?= e($tour['id']) ?>">Kelola</a></div></td>
                     </tr><?php endforeach; ?>
@@ -274,7 +322,7 @@
                     rows.forEach(row => {
                         const score = Number(row.dataset.dashboardScore || 0);
                         const matchesCategory = category === 'all' || row.dataset.dashboardCategoryRow === category;
-                        const matchesStatus = status.value === 'all' || (status.value === 'complete' ? score === 100 : score < 100);
+                        const matchesStatus = status.value === 'all' || (status.value === 'pinning' ? row.dataset.dashboardPinning === '1' : (status.value === 'complete' ? score === 100 : score < 100));
                         const matchesSearch = !query || (row.dataset.dashboardName || '').includes(query);
                         const show = matchesCategory && matchesStatus && matchesSearch;
                         row.hidden = !show;
@@ -305,17 +353,17 @@
         </section>
     <?php elseif ($activeTab === 'translations'): ?>
         <section class="translation-center" id="translationCenter">
-            <section class="card section translation-center-hero"><div class="section-heading"><div><span class="step">TR</span><div><h2>Translation Center</h2><p>Kelola data CMS, seluruh pano.xml, dan data terjemahan generated skin.js.</p></div></div><div class="translation-summary"><strong id="translationCompletion">…</strong><span id="translationCount">Memuat data</span></div></div>
+            <section class="card section translation-center-hero"><div class="section-heading"><div><span class="step">TR</span><div><h2>Translation Center</h2><p>Kelola data CMS, seluruh pano.xml, data terjemahan generated skin.js, dan kamus konten Smart Kit per lokasi.</p></div></div><div class="translation-summary"><strong id="translationCompletion">…</strong><span id="translationCount">Memuat data</span></div></div>
                 <nav class="translation-language-tabs" id="translationLanguageTabs"><?php foreach ($languageRegistry as $code => $language): ?><button type="button" data-language="<?= e($code) ?>" class="<?= $code === array_key_first($languageRegistry) ? 'active' : '' ?>"><span><?= e($language['flag'] ?? '🌐') ?></span><?= e($language['label']) ?><small data-language-badge>…</small></button><?php endforeach; ?></nav>
             </section>
             <section class="card translation-center-body">
-                <div class="translation-toolbar"><input type="search" id="translationSearch" placeholder="Cari lokasi, teks sumber, atau terjemahan…"><select id="translationLocation"><option value="all">Semua lokasi</option><?php foreach ($sidebarLocations as $id => $location): ?><option value="<?= e($id) ?>"><?= e($location['bahasa']['id']['lokasi'] ?? humanizeLocationId($id)) ?></option><?php endforeach; ?></select><select id="translationSource"><option value="all">Semua sumber</option><option value="database">CMS location data</option><option value="pano">pano.xml</option><option value="skin">skin.js generated</option></select><label class="translation-missing-toggle"><input type="checkbox" id="translationMissingOnly"> Hanya yang kosong</label></div>
+                <div class="translation-toolbar"><input type="search" id="translationSearch" placeholder="Cari lokasi, teks sumber, atau terjemahan…"><select id="translationLocation"><option value="all">Semua lokasi</option><?php foreach ($sidebarLocations as $id => $location): ?><option value="<?= e($id) ?>"><?= e($location['bahasa']['id']['lokasi'] ?? humanizeLocationId($id)) ?></option><?php endforeach; ?></select><select id="translationSource"><option value="all">Semua sumber</option><option value="database">CMS location data</option><option value="pano">pano.xml</option><option value="skin">skin.js generated</option><option value="smartkit">Smart Kit (konten lokasi)</option></select><label class="translation-missing-toggle"><input type="checkbox" id="translationMissingOnly"> Hanya yang kosong</label></div>
                 <div class="translation-source-counts" id="translationSourceCounts"></div>
                 <div class="translation-list-head"><label><input type="checkbox" id="translationSelectAll"> Pilih yang tampil</label><span id="translationVisibleCount"></span></div>
                 <div class="translation-center-list" id="translationCenterList"><div class="translation-center-loading">Memindai seluruh data terjemahan…</div></div>
                 <div class="translation-pagination"><button type="button" id="translationPrevious">← Sebelumnya</button><span id="translationPage"></span><button type="button" id="translationNext">Berikutnya →</button></div>
             </section>
-            <div class="translation-save-bar"><span id="translationProgress" data-cms-toast>Centang field yang ingin disimpan.</span><button type="button" class="save" id="saveTranslations">Simpan Terpilih</button></div>
+            <div class="translation-save-bar"><span id="translationProgress" data-cms-toast>Centang field yang ingin disimpan.</span><div class="translation-save-actions"><button type="button" class="translation-auto-fill" id="autoTranslateVisible" title="Isi terjemahan mesin untuk field kosong yang sedang tampil, lalu centang; periksa dulu sebelum menyimpan">Terjemahkan otomatis yang kosong</button><button type="button" class="save" id="saveTranslations">Simpan Terpilih</button></div></div>
         </section>
     <?php elseif ($activeTab === 'lokasi'): ?>
         <?php // Folder tur yang belum tercatat di global-database.js: isian form hanya nilai bawaan, jadi tombol Simpan tetap aktif untuk mendaftarkannya. ?>
@@ -1043,10 +1091,14 @@
                             if ($memoryPlan !== null && ($memoryPlan['count'] === 0 || $memoryPlan['hash'] === ($memoryData['ignored'] ?? ''))) $memoryPlan = null;
                         }
                     } catch (Throwable $memoryError) { $memoryPlan = null; }
-                    // Load Hotspot: hotspot yang posisinya berbeda dari catatan memori (lencana + pemberitahuan di tombol "Load Hotspot")
+                    // Load Hotspot: hotspot yang posisinya berbeda dari catatan memori + deteksi penitikan baru (lencana + pemberitahuan di tombol "Load Hotspot")
                     $hotspotLoadInitial = null;
-                    try { if (isset($memoryDom, $memoryData) && $memoryData !== null) $hotspotLoadInitial = ['summary' => hlScan($memoryDom, $memoryData)['summary']]; }
-                    catch (Throwable $hotspotLoadError) { $hotspotLoadInitial = null; }
+                    try {
+                        if (isset($memoryDom, $memoryData) && $memoryData !== null) {
+                            $hlPin = $selectedPinningInfo ?? hlDetectPinningChange($memoryTourDir, $memoryData, $selectedPackDir ?? null);
+                            $hotspotLoadInitial = ['summary' => hlScan($memoryDom, $memoryData)['summary'], 'pinning' => $hlPin];
+                        }
+                    } catch (Throwable $hotspotLoadError) { $hotspotLoadInitial = null; }
                 ?>
                 <?php if ($memoryPlan !== null):
                     $memoryRows = [];
@@ -1289,6 +1341,17 @@
     <div class="category-create-backdrop" data-close-category-create></div>
     <div class="category-create-dialog"><span class="category-create-icon">✦</span><h2 id="categoryCreateTitle">Tambah kategori baru</h2><p>Kategori hanya akan tersedia pada project aktif.</p><label><span>Nama kategori</span><input id="newLocationCategory" placeholder="Contoh: Wisata Alam" maxlength="60"></label><div class="category-create-error" id="categoryCreateError" hidden></div><div class="category-create-actions"><button type="button" data-close-category-create>Batal</button><button type="button" class="save" id="saveLocationCategory">Tambah kategori</button></div></div>
 </div>
+<div class="bulk-translate-modal" id="bulkTranslateModal" aria-hidden="true" role="dialog" aria-modal="true" aria-labelledby="bulkTranslateTitle">
+    <div class="bulk-translate-backdrop" data-close-bulk-translate></div>
+    <div class="bulk-translate-dialog">
+        <div class="bulk-translate-head"><h2 id="bulkTranslateTitle">Terjemahkan semua lokasi</h2><button type="button" class="bulk-translate-x" data-close-bulk-translate aria-label="Tutup">×</button></div>
+        <p class="bulk-translate-lead">Mengisi terjemahan yang kosong di Audit › Terjemahan (judul panorama dan hotspot) di semua lokasi, lalu menyimpan pano.xml masing-masing seperti tombol Simpan di Audit. Cadangan dibuat otomatis.</p>
+        <div class="bulk-translate-summary" id="bulkTranslateSummary" aria-live="polite">Memeriksa lokasi…</div>
+        <div class="bulk-translate-bar" id="bulkTranslateBar" hidden><span></span></div>
+        <ol class="bulk-translate-list" id="bulkTranslateList" hidden></ol>
+        <div class="bulk-translate-actions"><button type="button" data-close-bulk-translate>Tutup</button><button type="button" class="save" id="bulkTranslateStart" disabled>Terjemahkan &amp; simpan</button></div>
+    </div>
+</div>
 <div class="unsaved-modal" id="unsavedModal" aria-hidden="true" role="dialog" aria-modal="true" aria-labelledby="unsavedModalTitle">
     <div class="unsaved-modal-backdrop" data-unsaved-stay></div>
     <div class="unsaved-modal-dialog">
@@ -1331,10 +1394,27 @@ const translationCenter = document.getElementById('translationCenter');
 if (translationCenter) {
     const list=document.getElementById('translationCenterList'), search=document.getElementById('translationSearch'), locationFilter=document.getElementById('translationLocation'), sourceFilter=document.getElementById('translationSource'), missingOnly=document.getElementById('translationMissingOnly'), selectAll=document.getElementById('translationSelectAll'), progress=document.getElementById('translationProgress');
     let language=document.querySelector('[data-language].active').dataset.language,page=1,pages=1,requestId=0,timer;
-    const loadTranslations=async()=>{const current=++requestId;list.innerHTML='<div class="translation-center-loading">Memindai data terjemahan…</div>';const params=new URLSearchParams({language,source:sourceFilter.value,location:locationFilter.value,search:search.value.trim(),missing:missingOnly.checked?'1':'0',page:String(page)});try{const response=await fetch('translation-center.php?'+params);const result=await response.json();if(current!==requestId)return;if(!response.ok||!result.success)throw new Error(result.message||'Data gagal dimuat.');pages=result.pages;document.getElementById('translationCompletion').textContent=(result.stats.total?Math.round(result.stats.completed/result.stats.total*100):100)+'%';document.getElementById('translationCount').textContent=result.stats.completed+' / '+result.stats.total+' field terisi';document.getElementById('translationVisibleCount').textContent=result.stats.filtered+' hasil';document.getElementById('translationSourceCounts').innerHTML='<span>CMS <b>'+result.stats.sourceCounts.database+'</b></span><span>pano.xml <b>'+result.stats.sourceCounts.pano+'</b></span><span>skin.js <b>'+result.stats.sourceCounts.skin+'</b></span>';document.getElementById('translationPage').textContent='Halaman '+page+' / '+pages;document.getElementById('translationPrevious').disabled=page<=1;document.getElementById('translationNext').disabled=page>=pages;selectAll.checked=false;list.innerHTML=result.rows.length?result.rows.map((row,index)=>'<article class="translation-center-row '+(!row.value.trim()?'missing':'')+'" data-index="'+index+'"><input type="checkbox" data-select-translation><div class="translation-row-meta"><span class="translation-source-badge '+row.sourceType+'">'+escapeHtml(row.label)+'</span><strong>'+escapeHtml(row.locationLabel)+'</strong><small>'+escapeHtml(row.location)+'</small></div><label><span>Sumber (Indonesia)</span><textarea readonly rows="2">'+escapeHtml(row.source)+'</textarea></label><label><span>Terjemahan</span><textarea rows="2" data-translation-value></textarea></label></article>').join(''):'<div class="translation-center-loading">Tidak ada data yang cocok.</div>';result.rows.forEach((row,index)=>{const card=list.querySelector('[data-index="'+index+'"]');card.dataset.row=JSON.stringify({sourceType:row.sourceType,location:row.location,key:row.key});card.querySelector('[data-translation-value]').value=row.value;});}catch(error){list.innerHTML='<div class="translation-center-loading error">'+escapeHtml(error.message)+'</div>';}};
+    const loadTranslations=async()=>{const current=++requestId;list.innerHTML='<div class="translation-center-loading">Memindai data terjemahan…</div>';const params=new URLSearchParams({language,source:sourceFilter.value,location:locationFilter.value,search:search.value.trim(),missing:missingOnly.checked?'1':'0',page:String(page)});try{const response=await fetch('translation-center.php?'+params);const result=await response.json();if(current!==requestId)return;if(!response.ok||!result.success)throw new Error(result.message||'Data gagal dimuat.');pages=result.pages;document.getElementById('translationCompletion').textContent=(result.stats.total?Math.round(result.stats.completed/result.stats.total*100):100)+'%';document.getElementById('translationCount').textContent=result.stats.completed+' / '+result.stats.total+' field terisi';document.getElementById('translationVisibleCount').textContent=result.stats.filtered+' hasil';document.getElementById('translationSourceCounts').innerHTML='<span>CMS <b>'+result.stats.sourceCounts.database+'</b></span><span>pano.xml <b>'+result.stats.sourceCounts.pano+'</b></span><span>skin.js <b>'+result.stats.sourceCounts.skin+'</b></span><span>Smart Kit <b>'+(result.stats.sourceCounts.smartkit||0)+'</b></span>';document.getElementById('translationPage').textContent='Halaman '+page+' / '+pages;document.getElementById('translationPrevious').disabled=page<=1;document.getElementById('translationNext').disabled=page>=pages;selectAll.checked=false;list.innerHTML=result.rows.length?result.rows.map((row,index)=>'<article class="translation-center-row '+(!row.value.trim()?'missing':'')+'" data-index="'+index+'"><input type="checkbox" data-select-translation><div class="translation-row-meta"><span class="translation-source-badge '+row.sourceType+'">'+escapeHtml(row.label)+'</span><strong>'+escapeHtml(row.locationLabel)+'</strong><small>'+escapeHtml(row.location)+'</small></div><label><span>Sumber (Indonesia)</span><textarea readonly rows="2">'+escapeHtml(row.source)+'</textarea></label><label><span>Terjemahan</span><textarea rows="2" data-translation-value></textarea></label></article>').join(''):'<div class="translation-center-loading">Tidak ada data yang cocok.</div>';result.rows.forEach((row,index)=>{const card=list.querySelector('[data-index="'+index+'"]');card.dataset.row=JSON.stringify({sourceType:row.sourceType,location:row.location,key:row.key});card.querySelector('[data-translation-value]').value=row.value;});}catch(error){list.innerHTML='<div class="translation-center-loading error">'+escapeHtml(error.message)+'</div>';}};
     const reload=()=>{page=1;loadTranslations();}; search.addEventListener('input',()=>{clearTimeout(timer);timer=setTimeout(reload,250);});[locationFilter,sourceFilter,missingOnly].forEach(control=>control.addEventListener('change',reload));document.querySelectorAll('[data-language]').forEach(button=>button.addEventListener('click',()=>{document.querySelectorAll('[data-language]').forEach(item=>item.classList.remove('active'));button.classList.add('active');language=button.dataset.language;reload();}));
     selectAll.addEventListener('change',()=>list.querySelectorAll('[data-select-translation]').forEach(input=>{input.checked=selectAll.checked;}));document.getElementById('translationPrevious').addEventListener('click',()=>{if(page>1){page--;loadTranslations();}});document.getElementById('translationNext').addEventListener('click',()=>{if(page<pages){page++;loadTranslations();}});
     document.getElementById('saveTranslations').addEventListener('click',async function(){const selected=Array.from(list.querySelectorAll('[data-select-translation]:checked')).map(input=>input.closest('.translation-center-row'));if(!selected.length){progress.textContent='Pilih minimal satu field untuk disimpan.';return;}const changes=selected.map(row=>({...JSON.parse(row.dataset.row),value:row.querySelector('[data-translation-value]').value}));this.disabled=true;progress.textContent='Menyimpan '+changes.length+' perubahan dan membuat backup…';try{const response=await fetch('translation-center.php',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({csrf:<?= json_encode($_SESSION['cms_csrf']) ?>,language,changes})});const result=await response.json();if(!response.ok||!result.success)throw new Error(result.message||'Gagal menyimpan.');progress.textContent=result.message;await loadTranslations();}catch(error){progress.textContent='Gagal: '+error.message;}finally{this.disabled=false;}});loadTranslations();
+    // Terjemahan mesin untuk field KOSONG yang sedang tampil (Google, cadangan MyMemory: cmsTranslateRemote). Hasil dicentang tetapi BELUM disimpan,
+    // supaya diperiksa dulu (nama tempat kadang ikut diterjemahkan). Placeholder {x} wajib tetap ada; bila hilang, field dibiarkan kosong.
+    const tcTargets=<?= json_encode(array_map(static fn(array $l): string => (string) ($l['translate'] ?? ''), $languageRegistry), JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES) ?>;
+    document.getElementById('autoTranslateVisible').addEventListener('click',async function(){
+        const target=tcTargets[language]||'';if(language==='id'||!target){progress.textContent='Pilih bahasa tujuan selain Indonesia dulu.';return;}
+        const rows=Array.from(list.querySelectorAll('.translation-center-row')).filter(row=>!row.querySelector('[data-translation-value]').value.trim()&&row.querySelector('textarea[readonly]').value.trim());
+        if(!rows.length){progress.textContent='Tidak ada field kosong di halaman ini.';return;}
+        const holders=(text)=>(String(text).match(/\{[a-z]\w*\}/gi)||[]).sort().join('|');
+        this.disabled=true;let done=0,failed=0,why='';const queue=rows.slice(),total=rows.length;
+        const work=async()=>{while(queue.length){const row=queue.shift(),field=row.querySelector('[data-translation-value]'),source=row.querySelector('textarea[readonly]').value;
+            try{const out=String(await cmsTranslateKeepingLinks(source,text=>cmsTranslateRemote(text,target))).trim();if(!out)throw new Error('hasil kosong');if(holders(out)!==holders(source))throw new Error('placeholder {x} hilang');
+                if(!field.value.trim()){field.value=out;row.querySelector('[data-select-translation]').checked=true;row.classList.remove('missing');}done++;}
+            catch(error){failed++;why=error.message;}
+            progress.textContent='Menerjemahkan '+(done+failed)+' / '+total+'…';}};
+        try{await Promise.all([work(),work(),work()]);}finally{this.disabled=false;}
+        progress.textContent=done+' field terisi otomatis dan dicentang. Periksa, lalu klik Simpan Terpilih.'+(failed?' '+failed+' gagal ('+why+').':'');
+    });
 }
 const globalBaseUrl = document.getElementById('globalBaseUrl');
 if (globalBaseUrl) {
@@ -1743,6 +1823,101 @@ window.cmsTranslateKeepingLinks = async (text, translate) => {
     });
     return result;
 };
+
+// Tombol "Terjemahkan" di kepala daftar Lokasi = "Terjemahkan Semua" + "Simpan pano.xml" tab Audit untuk semua lokasi sekaligus.
+// Daftar isian kosong dari audit-translate-all.php (dihitung sama dengan tab Audit, plus terjemahan yang sudah ada untuk teks yang sama);
+// sisanya diterjemahkan mesin di sini, lalu tiap lokasi disimpan lewat save-pano.php (cadangan, pano-memory, cache tur ikut).
+(() => {
+    const openButton = document.getElementById('bulkTranslateOpen'), modal = document.getElementById('bulkTranslateModal');
+    if (!openButton || !modal) return;
+    const summary = document.getElementById('bulkTranslateSummary'), list = document.getElementById('bulkTranslateList'), bar = document.getElementById('bulkTranslateBar'), startButton = document.getElementById('bulkTranslateStart');
+    const closers = modal.querySelectorAll('[data-close-bulk-translate]');
+    let plan = null, running = false, finished = false, requestId = 0;
+    const setState = (item, state, text) => { item.className = state ? 'is-' + state : ''; item.querySelector('.bt-state').textContent = text; };
+    const close = () => { if (running) return; modal.classList.remove('open'); modal.setAttribute('aria-hidden', 'true'); document.body.classList.remove('modal-open'); openButton.focus(); };
+    const load = async () => {
+        const current = ++requestId; plan = null; finished = false;
+        summary.className = 'bulk-translate-summary'; summary.textContent = 'Memeriksa terjemahan di semua lokasi…';
+        list.hidden = true; list.innerHTML = ''; bar.hidden = true; startButton.disabled = true; startButton.textContent = 'Terjemahkan & simpan';
+        try {
+            const response = await fetch('audit-translate-all.php', {headers: {Accept: 'application/json'}});
+            const result = await response.json().catch(() => ({}));
+            if (current !== requestId) return;
+            if (!response.ok || !result.success) throw new Error(result.message || 'HTTP ' + response.status);
+            plan = result;
+            if (!result.locations.length) { summary.textContent = 'Semua ' + result.tours + ' lokasi sudah lengkap: tidak ada terjemahan Audit yang kosong.'; return; }
+            const machine = result.fields - result.known;
+            summary.textContent = result.locations.length + ' dari ' + result.tours + ' lokasi punya terjemahan kosong, total ' + result.fields + ' isian. ' + result.known + ' memakai terjemahan yang sudah ada untuk teks yang sama (lokasi lain atau kamus Smart Kit)' + (machine ? ', ' + machine + ' diterjemahkan mesin.' : '.');
+            list.innerHTML = result.locations.map((tour, index) => '<li data-index="' + index + '"><span class="bt-name">' + escapeHtml(tour.label) + '</span><span class="bt-count">' + tour.missing + ' kosong</span><span class="bt-state">Menunggu</span></li>').join('');
+            list.hidden = false; startButton.disabled = false; startButton.focus();
+        } catch (error) {
+            if (current !== requestId) return;
+            summary.className = 'bulk-translate-summary error'; summary.textContent = 'Gagal memeriksa lokasi: ' + error.message;
+        }
+    };
+    openButton.addEventListener('click', () => { modal.classList.add('open'); modal.setAttribute('aria-hidden', 'false'); document.body.classList.add('modal-open'); if (!running && !finished) load(); });
+    closers.forEach(element => element.addEventListener('click', close));
+    modal.addEventListener('keydown', event => { if (event.key === 'Escape') close(); });
+    window.addEventListener('beforeunload', event => { if (running) { event.preventDefault(); event.returnValue = ''; } });
+    startButton.addEventListener('click', async () => {
+        if (finished) { window.location.reload(); return; }
+        if (!plan || running || !plan.locations.length) return;
+        if (window.cmsPanoEditorDirty) { cmsToast('Simpan atau batalkan dulu perubahan di Audit sebelum menerjemahkan semua lokasi.', 'error'); return; }
+        running = true; startButton.disabled = true; closers.forEach(element => { element.disabled = true; });
+        const cache = new Map(), barFill = bar.querySelector('span'), total = plan.fields;
+        let done = 0, filledKnown = 0, filledMachine = 0, failedFields = 0, savedLocations = 0, failedLocations = 0, reason = '';
+        bar.hidden = false; barFill.style.width = '0%';
+        // Teks + bahasa yang sama hanya diterjemahkan sekali untuk semua lokasi (janji disimpan di cache).
+        const translate = (source, target) => {
+            const key = target + '\u0001' + source;
+            if (!cache.has(key)) cache.set(key, cmsTranslateKeepingLinks(source, text => cmsTranslateRemote(text, target)).then(value => String(value || '').trim()));
+            return cache.get(key);
+        };
+        for (const [index, tour] of plan.locations.entries()) {
+            const item = list.querySelector('[data-index="' + index + '"]'); item.scrollIntoView({block: 'nearest'});
+            const queue = []; tour.rows.forEach(row => row.todo.forEach(todo => queue.push({row, todo})));
+            const jobs = queue.length; let finishedJobs = 0, fromKnown = 0, fromMachine = 0, failedHere = 0;
+            setState(item, 'running', 'Menerjemahkan 0/' + jobs);
+            const worker = async () => {
+                while (queue.length) {
+                    const {row, todo} = queue.shift();
+                    try {
+                        const value = todo.known || await translate(row.source, todo.target);
+                        if (!value) throw new Error('hasil kosong');
+                        row.values[todo.i] = value;
+                        if (todo.known) fromKnown++; else fromMachine++;
+                    } catch (error) { failedHere++; reason ||= String(error?.message || ''); }
+                    finishedJobs++; done++;
+                    barFill.style.width = (total ? done / total * 100 : 100).toFixed(1) + '%';
+                    setState(item, 'running', 'Menerjemahkan ' + finishedJobs + '/' + jobs);
+                }
+            };
+            await Promise.all([worker(), worker(), worker()]);
+            failedFields += failedHere;
+            if (!fromKnown && !fromMachine) { failedLocations++; setState(item, 'error', 'Gagal diterjemahkan'); continue; }
+            setState(item, 'running', 'Menyimpan…');
+            // Hanya baris yang benar-benar terisi yang dikirim; nilai lain di baris itu tetap nilai lama dari pano.xml.
+            const translations = {};
+            tour.rows.forEach(row => { if (row.todo.some(todo => String(row.values[todo.i] || '').trim())) translations[row.source] = row.values; });
+            try {
+                const response = await fetch('save-pano.php', {method: 'POST', headers: {'Content-Type': 'application/json'}, body: JSON.stringify({csrf: <?= json_encode($_SESSION['cms_csrf']) ?>, id_lokasi: tour.id, translations})});
+                const result = await response.json().catch(() => ({}));
+                if (!response.ok || !result.success) throw new Error(result.message || 'HTTP ' + response.status);
+                savedLocations++; filledKnown += fromKnown; filledMachine += fromMachine;
+                const filled = fromKnown + fromMachine;
+                setState(item, failedHere ? 'partial' : 'done', failedHere ? filled + ' tersimpan, ' + failedHere + ' gagal' : '✓ ' + filled + ' tersimpan');
+            } catch (error) { failedLocations++; setState(item, 'error', 'Gagal menyimpan: ' + error.message); }
+        }
+        running = false; finished = true; closers.forEach(element => { element.disabled = false; });
+        barFill.style.width = '100%';
+        summary.className = 'bulk-translate-summary ' + (failedFields || failedLocations ? 'warn' : 'ok');
+        summary.textContent = 'Selesai: ' + savedLocations + ' lokasi disimpan, ' + (filledKnown + filledMachine) + ' isian terisi (' + filledKnown + ' dari terjemahan yang sudah ada, ' + filledMachine + ' mesin).'
+            + (failedFields ? ' ' + failedFields + ' isian gagal' + (reason ? ' (' + reason + ')' : '') + '; klik Terjemahkan lagi nanti untuk mengulang yang masih kosong.' : '')
+            + (failedLocations ? ' ' + failedLocations + ' lokasi tidak tersimpan.' : '')
+            + (filledMachine ? ' Hasil mesin bisa diperiksa di Audit › Terjemahan tiap lokasi.' : '');
+        startButton.textContent = 'Muat ulang halaman'; startButton.disabled = false; startButton.focus();
+    });
+})();
 
 const panoSaveButton = document.getElementById('savePanoEditor');
 if (panoSaveButton) {

@@ -5,6 +5,9 @@ require_once __DIR__ . '/includes/bootstrap.php';   // sesi aman + login
 require_once __DIR__ . '/includes/backup-store.php';   // cadangan di folder pusat CMS (data/backups), bukan di folder tur/wilayah
 require_once __DIR__ . '/language-manager.php';
 require_once __DIR__ . '/project-manager.php';
+require_once __DIR__ . '/includes/smartkit-i18n.php';   // kamus konten Smart Kit per lokasi (packs/<wilayah>/<slug>/i18n.json)
+if (!defined('SMART_HUB_INCLUDE_ONLY')) define('SMART_HUB_INCLUDE_ONLY', true);
+require_once __DIR__ . '/smart-hub.php';   // shSettings / shDeployedKitDir: folder Smart Kit & salinan deploy project aktif
 header('Content-Type: application/json; charset=utf-8');
 
 function tcRespond(int $status, array $data): never
@@ -16,16 +19,14 @@ function tcRespond(int $status, array $data): never
 
 function tcTourFiles(string $root): array
 {
+    // Pencarian bertingkat yang berhenti di folder tur (shTours di smart-hub.php; folder tiles/media/assets/cms/smart-kit dilewati).
+    // Dulu RecursiveDirectoryIterator menyusuri setiap tile panorama: ±2 menit per permintaan untuk Badung.
     $result = [];
-    foreach (new RecursiveIteratorIterator(new RecursiveDirectoryIterator($root, FilesystemIterator::SKIP_DOTS)) as $file) {
-        if (!$file->isFile() || strtolower($file->getFilename()) !== 'pano.xml') continue;
-        $path = str_replace('\\', '/', $file->getPathname());
-        if (str_contains($path, '/cms/') || str_contains($path, '/assets/') || str_contains($path, '/.language-backups/') || str_contains($path, '/.skin-backups/')) continue;
-        $directory = dirname($file->getPathname());
+    foreach (shTours($root) as $tour) {
+        $directory = (string) $tour['dir'];
         if (!is_file($directory . '/skin.js')) continue;
-        $relative = str_replace('\\', '/', substr($directory, strlen($root) + 1));
         $id = strtolower((string) preg_replace('/[^a-z0-9_-]/i', '', basename($directory)));
-        if ($id !== '') $result[$id] = ['id' => $id, 'path' => $relative, 'pano' => $file->getPathname(), 'skin' => $directory . '/skin.js'];
+        if ($id !== '') $result[$id] = ['id' => $id, 'path' => (string) $tour['path'], 'pano' => $directory . '/pano.xml', 'skin' => $directory . '/skin.js'];
     }
     uksort($result, 'strnatcasecmp');
     return $result;
@@ -78,6 +79,8 @@ try {
     $skinTranslationFile = $assetsRoot . '/skin-translations.js';
     $skinTranslations = is_file($skinTranslationFile) ? languageReadJs($skinTranslationFile, 'JAKARTA_SKIN_TRANSLATIONS') : [];
     $tours = tcTourFiles($root);
+    // Smart Kit: teks konten per lokasi (content.json + nama scene) yang diterjemahkan tampilan Smart Kit lewat i18n.json paket
+    $project = activeProject(); $kit = shSettings($project); $kitPacks = is_file($kit['path'] . '/boot.js') ? skI18nPacks($kit) : [];
     if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         $payload = json_decode((string) file_get_contents('php://input'), true, 512, JSON_THROW_ON_ERROR);
         if (!hash_equals((string) ($_SESSION['cms_csrf'] ?? ''), (string) ($payload['csrf'] ?? ''))) tcRespond(403, ['success' => false, 'message' => 'Sesi formulir tidak valid.']);
@@ -85,9 +88,19 @@ try {
         if (!isset($registry[$languageCode])) tcRespond(422, ['success' => false, 'message' => 'Bahasa tidak valid.']);
         $changes = (array) ($payload['changes'] ?? []);
         if (count($changes) > 500) tcRespond(422, ['success' => false, 'message' => 'Maksimal 500 perubahan per penyimpanan.']);
-        $databaseChanged = false; $skinChanged = false; $fileChanges = []; $saved = 0;
+        $databaseChanged = false; $skinChanged = false; $fileChanges = []; $packChanges = []; $saved = 0;
         foreach ($changes as $change) {
             $sourceType = (string) ($change['sourceType'] ?? ''); $location = strtolower((string) preg_replace('/[^a-z0-9_-]/i', '', (string) ($change['location'] ?? ''))); $key = (string) ($change['key'] ?? ''); $value = trim((string) ($change['value'] ?? ''));
+            if ($sourceType === 'smartkit') {
+                // hanya teks sumber paket saat ini yang diterima (kunci lain tidak pernah tampil); bahasa sumber (id) tidak punya kamus
+                if ($languageCode === 'id' || !isset($kitPacks[$location])) continue;
+                if (!isset($packChanges[$location])) $packChanges[$location] = ['dict' => skI18nRead($kitPacks[$location]), 'source' => array_flip(skI18nPackStrings($kitPacks[$location]))];
+                if (!isset($packChanges[$location]['source'][$key])) continue;
+                $packDict =& $packChanges[$location]['dict'];
+                if (!isset($packDict[$languageCode]) || !is_array($packDict[$languageCode])) $packDict[$languageCode] = [];
+                if ($value === '') unset($packDict[$languageCode][$key]); else $packDict[$languageCode][$key] = $value;   // kosong = belum diterjemahkan (tampil bahasa Indonesia)
+                unset($packDict); $saved++; continue;
+            }
             if ($sourceType === 'database' && isset($database[$location]) && in_array($key, ['lokasi', 'welcomeText'], true)) {
                 $database[$location]['bahasa'][$languageCode][$key] = $value; $databaseChanged = true; $saved++; continue;
             }
@@ -113,6 +126,8 @@ try {
             $replacement = $entry['xml'] ? htmlspecialchars($json, ENT_NOQUOTES | ENT_XML1, 'UTF-8') : $json;
             tcBackupAndWrite($file, substr_replace($entry['content'], $replacement, $entry['offset'], $entry['length']));
         }
+        $deployedKit = $packChanges ? shDeployedKitDir($project, $kit) : null;
+        foreach ($packChanges as $location => $entry) skI18nWrite($kitPacks[$location], $entry['dict'], $deployedKit, $kit['wilayah']);
         tcRespond(200, ['success' => true, 'message' => $saved . ' terjemahan berhasil disimpan. Backup otomatis telah dibuat.']);
     }
 
@@ -131,8 +146,12 @@ try {
         $entry = tcReadTranslation($tour[$sourceType], $xml); if ($entry === null) continue; $index = tcLanguageIndex($entry['data'], (string) $registry[$languageCode]['pano']);
         foreach ((array) ($entry['data']['translations'] ?? []) as $key => $values) if (is_array($values)) $rows[] = ['sourceType' => $sourceType, 'location' => $id, 'locationLabel' => (string) ($database[$id]['bahasa']['id']['lokasi'] ?? $id), 'key' => (string) $key, 'label' => $sourceType === 'pano' ? 'pano.xml' : 'skin.js', 'source' => (string) $key, 'value' => $index === false ? '' : (string) ($values[$index] ?? '')];
     }
+    if ($languageCode !== 'id') foreach ($kitPacks as $id => $packDir) {
+        $packDict = skI18nRead($packDir); $packMap = is_array($packDict[$languageCode] ?? null) ? $packDict[$languageCode] : [];
+        foreach (skI18nPackStrings($packDir) as $text) $rows[] = ['sourceType' => 'smartkit', 'location' => $id, 'locationLabel' => (string) ($database[$id]['bahasa']['id']['lokasi'] ?? $id), 'key' => $text, 'label' => 'Smart Kit', 'source' => $text, 'value' => (string) ($packMap[$text] ?? '')];
+    }
     $total = count($rows); $completed = count(array_filter($rows, static fn(array $row): bool => trim($row['value']) !== ''));
-    $sourceCounts = ['database' => 0, 'pano' => 0, 'skin' => 0]; foreach ($rows as $row) $sourceCounts[$row['sourceType']]++;
+    $sourceCounts = ['database' => 0, 'pano' => 0, 'skin' => 0, 'smartkit' => 0]; foreach ($rows as $row) $sourceCounts[$row['sourceType']]++;
     $rows = array_values(array_filter($rows, static function (array $row) use ($sourceFilter, $locationFilter, $search, $missingOnly): bool {
         if ($sourceFilter !== 'all' && $row['sourceType'] !== $sourceFilter) return false;
         if ($locationFilter !== 'all' && $row['location'] !== $locationFilter) return false;

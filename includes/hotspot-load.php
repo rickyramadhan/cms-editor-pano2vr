@@ -37,7 +37,20 @@ function hlNumber(mixed $value, float $limit): ?float
     return (float) $value;
 }
 
-/** Hotspot dan nama panorama di satu dokumen pano.xml: ['panoramas' => [node => nama], 'hotspots' => ['node|id' => [node, id, title, url, pan, tilt, skin]]]. */
+/**
+ * Apakah sebuah <hotspot> termasuk PENITIKAN navigasi antar-panorama.
+ * Video 360, Object Info (<webelement>/ht_info), dan URL Konten (box_ui_location/http/javascript/..) DIKECUALIKAN agar tidak memicu deteksi penitikan baru.
+ */
+function hlIsPinningHotspot(string $skin, string $url): bool
+{
+    $skin = trim($skin);
+    $url = trim($url);
+    if ($skin !== '' && preg_match('/video|360_video|box_ui_location|ht_url|ht_info|webelement/i', $skin)) return false;
+    if ($url !== '' && preg_match('/^(?:https?:|javascript:|\.\.\/|\/)/i', $url)) return false;
+    return true;
+}
+
+/** Hotspot penitikan navigasi dan nama panorama di satu dokumen pano.xml: ['panoramas' => [node => nama], 'hotspots' => ['node|id' => [node, id, title, url, pan, tilt, skin]]]. */
 function hlRead(DOMDocument $dom): array
 {
     $xpath = new DOMXPath($dom);
@@ -51,10 +64,367 @@ function hlRead(DOMDocument $dom): array
         foreach ($xpath->query('.//hotspot[@id]', $panorama) ?: [] as $hotspot) {
             if (!$hotspot instanceof DOMElement) continue;
             $id = $hotspot->getAttribute('id');
-            $hotspots[$node . '|' . $id] = ['node' => $node, 'id' => $id, 'title' => trim($hotspot->getAttribute('title')) ?: $id, 'url' => trim($hotspot->getAttribute('url')), 'pan' => (float) $hotspot->getAttribute('pan'), 'tilt' => (float) $hotspot->getAttribute('tilt'), 'skin' => trim($hotspot->getAttribute('skinid'))];
+            $url = trim($hotspot->getAttribute('url'));
+            $skin = trim($hotspot->getAttribute('skinid'));
+            if (!hlIsPinningHotspot($skin, $url)) continue;
+            $hotspots[$node . '|' . $id] = ['node' => $node, 'id' => $id, 'title' => trim($hotspot->getAttribute('title')) ?: $id, 'url' => $url, 'pan' => (float) $hotspot->getAttribute('pan'), 'tilt' => (float) $hotspot->getAttribute('tilt'), 'skin' => $skin];
         }
     }
     return ['panoramas' => $panoramas, 'hotspots' => $hotspots];
+}
+
+/** Atribut XML ringan dari potongan tag untuk pemindaian cepat lintas puluhan tur. */
+function hlParseAttrs(string $attrText): array
+{
+    $out = [];
+    if (preg_match_all('/([a-zA-Z0-9_:-]+)="([^"]*)"/', $attrText, $m, PREG_SET_ORDER)) {
+        foreach ($m as $pair) $out[strtolower($pair[1])] = html_entity_decode($pair[2], ENT_QUOTES | ENT_XML1, 'UTF-8');
+    }
+    return $out;
+}
+
+/**
+ * Snapshot deterministik KHUSUS penitikan hotspot navigasi + daftar panorama dari teks pano.xml.
+ * Perubahan Video 360, Object Info (<webelement>), URL Konten (box_ui_location/http), maupun judul/terjemahan TIDAK mengubah hash ini.
+ *
+ * @return array{hash:string, panoramas:string[], hotspots:array<string, array{url:string, pan:float, tilt:float, skin:string}>}
+ */
+function hlSnapshotFromXml(string $xml): array
+{
+    $panoramas = [];
+    $hotspots = [];
+    if (preg_match_all('/<panorama\b((?:[^>"]|"[^"]*")*)>(.*?)<\/panorama>/is', $xml, $nodes, PREG_SET_ORDER)) {
+        foreach ($nodes as $node) {
+            $pa = hlParseAttrs($node[1]);
+            $nid = trim((string) ($pa['id'] ?? ''));
+            if ($nid === '') continue;
+            $panoramas[] = $nid;
+            if (preg_match_all('/<hotspot\b((?:[^>"]|"[^"]*")*)\/?>/i', $node[2], $spots)) {
+                foreach ($spots[1] as $attrText) {
+                    $ha = hlParseAttrs($attrText);
+                    $hid = trim((string) ($ha['id'] ?? ''));
+                    if ($hid === '') continue;
+                    $url = trim((string) ($ha['url'] ?? ''));
+                    $skin = trim((string) ($ha['skinid'] ?? ''));
+                    if (!hlIsPinningHotspot($skin, $url)) continue;
+                    $hotspots[$nid . '|' . $hid] = [
+                        'url' => $url,
+                        'pan' => round((float) ($ha['pan'] ?? 0), 2),
+                        'tilt' => round((float) ($ha['tilt'] ?? 0), 2),
+                        'skin' => $skin,
+                    ];
+                }
+            }
+        }
+    }
+    sort($panoramas, SORT_NATURAL);
+    ksort($hotspots, SORT_NATURAL);
+    $hash = $panoramas === [] && $hotspots === [] ? '' : sha1((string) json_encode(['p' => $panoramas, 'h' => $hotspots], JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES));
+    return ['hash' => $hash, 'panoramas' => $panoramas, 'hotspots' => $hotspots];
+}
+
+/** Baca snapshot penitikan dari berkas pano.xml (di-cache per request berdasarkan jalur + mtime; $fresh=true memaksa baca ulang). */
+function hlSnapshotFromFile(string $panoFile, bool $fresh = false): array
+{
+    static $cache = [];
+    $norm = str_replace('\\', '/', $panoFile);
+    if ($fresh) {
+        clearstatcache(true, $norm);
+        foreach (array_keys($cache) as $k) if (str_starts_with($k, $norm . '|')) unset($cache[$k]);
+    }
+    $mtime = @filemtime($norm);
+    $size = @filesize($norm);
+    $ck = $norm . '|' . ($mtime ?: 0) . '|' . ($size ?: 0);
+    if (!$fresh && isset($cache[$ck])) return $cache[$ck];
+    if (!is_file($norm)) return ['hash' => '', 'panoramas' => [], 'hotspots' => []];
+    $xml = @file_get_contents($norm);
+    return $cache[$ck] = is_string($xml) ? hlSnapshotFromXml($xml) : ['hash' => '', 'panoramas' => [], 'hotspots' => []];
+}
+
+/** Bandingkan dua snapshot penitikan (lama vs sekarang). */
+function hlCompareSnapshots(array $old, array $now): array
+{
+    $oldP = array_fill_keys(array_map('strval', (array) ($old['panoramas'] ?? [])), true);
+    $nowP = array_fill_keys(array_map('strval', (array) ($now['panoramas'] ?? [])), true);
+    $addedNodes = count(array_diff_key($nowP, $oldP));
+    $removedNodes = count(array_diff_key($oldP, $nowP));
+
+    $oldH = is_array($old['hotspots'] ?? null) ? $old['hotspots'] : [];
+    $nowH = is_array($now['hotspots'] ?? null) ? $now['hotspots'] : [];
+    $addedHs = 0; $removedHs = 0; $movedHs = 0; $relinkedHs = 0;
+    foreach ($nowH as $k => $cur) {
+        if (!isset($oldH[$k]) || !is_array($oldH[$k])) { $addedHs++; continue; }
+        $prev = $oldH[$k];
+        if (trim((string) ($prev['url'] ?? '')) !== trim((string) ($cur['url'] ?? ''))) $relinkedHs++;
+        if (hlAngleDiff((float) ($prev['pan'] ?? 0), (float) ($cur['pan'] ?? 0)) > 0.15 || abs((float) ($prev['tilt'] ?? 0) - (float) ($cur['tilt'] ?? 0)) > 0.15) $movedHs++;
+    }
+    foreach ($oldH as $k => $_) if (!isset($nowH[$k])) $removedHs++;
+    return [
+        'addedNodes' => $addedNodes,
+        'removedNodes' => $removedNodes,
+        'addedHotspots' => $addedHs,
+        'removedHotspots' => $removedHs,
+        'movedHotspots' => $movedHs,
+        'relinkedHotspots' => $relinkedHs,
+    ];
+}
+
+/** Ringkas perubahan penitikan menjadi label Indonesia singkat. */
+function hlFormatChangeSummary(array $d): string
+{
+    $parts = [];
+    if (($d['addedNodes'] ?? 0) > 0) $parts[] = '+' . $d['addedNodes'] . ' panorama';
+    if (($d['removedNodes'] ?? 0) > 0) $parts[] = '-' . $d['removedNodes'] . ' panorama';
+    if (($d['addedHotspots'] ?? 0) > 0) $parts[] = '+' . $d['addedHotspots'] . ' hotspot baru';
+    if (($d['removedHotspots'] ?? 0) > 0) $parts[] = '-' . $d['removedHotspots'] . ' hotspot dihapus';
+    if (($d['relinkedHotspots'] ?? 0) > 0) $parts[] = $d['relinkedHotspots'] . ' tujuan berubah';
+    $moved = max((int) ($d['movedHotspots'] ?? 0), (int) ($d['differ'] ?? 0));
+    if ($moved > 0) $parts[] = $moved . ' posisi berubah';
+    if (($d['orphans'] ?? 0) > 0 && ($d['removedHotspots'] ?? 0) === 0) $parts[] = $d['orphans'] . ' titik lama tidak ditemukan';
+    return implode(' · ', $parts);
+}
+
+/**
+ * Bandingkan snapshot penitikan pano.xml saat ini dengan paket Smart Kit (scenes.js / .pinning.json).
+ * Hanya memeriksa daftar scene dan link navigasi (to, pan, tilt); Video, Object Info, dan URL konten diabaikan.
+ */
+function hlCompareWithSmartPack(array $nowSnap, string $packDir): array
+{
+    $empty = ['changed' => false, 'ignored' => false, 'hash' => $nowSnap['hash'], 'xmlScenes' => count($nowSnap['panoramas']), 'packScenes' => 0, 'addedScenes' => 0, 'removedScenes' => 0, 'addedLinks' => 0, 'removedLinks' => 0, 'movedLinks' => 0, 'summary' => ''];
+    $scenesFile = rtrim($packDir, '/\\') . '/scenes.js';
+    if ($nowSnap['hash'] === '' || !is_file($scenesFile)) return $empty;
+
+    $metaFile = rtrim($packDir, '/\\') . '/.pinning.json';
+    $meta = is_file($metaFile) ? json_decode((string) @file_get_contents($metaFile), true) : null;
+    $meta = is_array($meta) ? $meta : [];
+    if (($meta['ignoredHash'] ?? '') !== '' && $meta['ignoredHash'] === $nowSnap['hash']) {
+        $empty['ignored'] = true;
+        $empty['packScenes'] = count((array) ($meta['panoramas'] ?? $nowSnap['panoramas']));
+        return $empty;
+    }
+
+    // Jika .pinning.json sudah ada (dibuat saat bangun paket), bandingkan langsung ke snapshot itu (paling akurat & cepat).
+    if (!empty($meta['hash']) && is_array($meta['hotspots'] ?? null)) {
+        if ($meta['hash'] === $nowSnap['hash']) {
+            $empty['packScenes'] = count((array) ($meta['panoramas'] ?? []));
+            return $empty;
+        }
+        $diff = hlCompareSnapshots($meta, $nowSnap);
+        $total = $diff['addedNodes'] + $diff['removedNodes'] + $diff['addedHotspots'] + $diff['removedHotspots'] + $diff['movedHotspots'] + $diff['relinkedHotspots'];
+        $summary = hlFormatChangeSummary($diff);
+        return [
+            'changed' => $total > 0,
+            'ignored' => false,
+            'hash' => $nowSnap['hash'],
+            'xmlScenes' => count($nowSnap['panoramas']),
+            'packScenes' => count((array) ($meta['panoramas'] ?? [])),
+            'addedScenes' => $diff['addedNodes'],
+            'removedScenes' => $diff['removedNodes'],
+            'addedLinks' => $diff['addedHotspots'],
+            'removedLinks' => $diff['removedHotspots'],
+            'movedLinks' => $diff['movedHotspots'] + $diff['relinkedHotspots'],
+            'summary' => $summary !== '' ? $summary : 'Penitikan berubah',
+        ];
+    }
+
+    // Cadangan untuk paket lama yang dibangun sebelum .pinning.json ada: baca order + byId[node].links dari scenes.js.
+    $raw = (string) @file_get_contents($scenesFile);
+    if (!preg_match('~window\.SMART_SCENES\s*=\s*(\{.*\})\s*;?\s*$~s', $raw, $m)) return $empty;
+    $sc = json_decode($m[1], true);
+    if (!is_array($sc)) return $empty;
+
+    $scNodes = array_fill_keys(array_map('strval', (array) ($sc['order'] ?? [])), true);
+    $xmlNodes = array_fill_keys($nowSnap['panoramas'], true);
+    $addedScenes = count(array_diff_key($xmlNodes, $scNodes));
+    $removedScenes = count(array_diff_key($scNodes, $xmlNodes));
+
+    // Kelompokkan link navigasi per node dari pano.xml (hanya url "{node}" seperti build-pack.py).
+    $xmlByNode = [];
+    foreach ($nowSnap['hotspots'] as $k => $h) {
+        [$nid] = explode('|', (string) $k, 2);
+        if (!preg_match('/^\{([^}]+)\}$/', (string) $h['url'], $tm)) continue;
+        $xmlByNode[$nid][] = ['to' => $tm[1], 'pan' => (float) $h['pan'], 'tilt' => (float) $h['tilt']];
+    }
+    $addedLinks = 0; $removedLinks = 0; $movedLinks = 0;
+    $byId = is_array($sc['byId'] ?? null) ? $sc['byId'] : [];
+    foreach ($xmlNodes as $nid => $_) {
+        if (!isset($scNodes[$nid])) { $addedLinks += count($xmlByNode[$nid] ?? []); continue; }
+        $scLinks = [];
+        foreach ((array) ($byId[$nid]['links'] ?? []) as $lk) {
+            if (!is_array($lk)) continue;
+            $scLinks[] = ['to' => (string) ($lk['to'] ?? ''), 'pan' => (float) ($lk['pan'] ?? 0), 'tilt' => (float) ($lk['tilt'] ?? 0)];
+        }
+        $xl = $xmlByNode[$nid] ?? [];
+        // Pasangkan berdasarkan tujuan `to` (berurutan bila ada lebih dari satu ke tujuan sama)
+        $usedSc = [];
+        foreach ($xl as $xItem) {
+            $bestIdx = null; $bestDist = 9999.0;
+            foreach ($scLinks as $si => $sItem) {
+                if (isset($usedSc[$si]) || $sItem['to'] !== $xItem['to']) continue;
+                $dist = hlAngleDiff($xItem['pan'], $sItem['pan']) + abs($xItem['tilt'] - $sItem['tilt']);
+                if ($dist < $bestDist) { $bestDist = $dist; $bestIdx = $si; }
+            }
+            if ($bestIdx === null) { $addedLinks++; continue; }
+            $usedSc[$bestIdx] = true;
+            if (hlAngleDiff($xItem['pan'], $scLinks[$bestIdx]['pan']) > 0.15 || abs($xItem['tilt'] - $scLinks[$bestIdx]['tilt']) > 0.15) $movedLinks++;
+        }
+        $removedLinks += max(0, count($scLinks) - count($usedSc));
+    }
+    $total = $addedScenes + $removedScenes + $addedLinks + $removedLinks + $movedLinks;
+    $summary = hlFormatChangeSummary([
+        'addedNodes' => $addedScenes, 'removedNodes' => $removedScenes,
+        'addedHotspots' => $addedLinks, 'removedHotspots' => $removedLinks,
+        'movedHotspots' => $movedLinks,
+    ]);
+    return [
+        'changed' => $total > 0,
+        'ignored' => false,
+        'hash' => $nowSnap['hash'],
+        'xmlScenes' => count($nowSnap['panoramas']),
+        'packScenes' => count($scNodes),
+        'addedScenes' => $addedScenes,
+        'removedScenes' => $removedScenes,
+        'addedLinks' => $addedLinks,
+        'removedLinks' => $removedLinks,
+        'movedLinks' => $movedLinks,
+        'summary' => $summary !== '' ? $summary : 'Penitikan berubah',
+    ];
+}
+
+/** Simpan metadata snapshot penitikan milik paket Smart Kit (dipanggil setelah Bangun Paket atau saat Abaikan di Smart Hub). */
+function hlWriteSmartPackPinning(string $packDir, array $snap, string $ignoredHash = ''): void
+{
+    if (!is_dir($packDir) || $snap['hash'] === '') return;
+    $payload = [
+        'hash' => $snap['hash'],
+        'panoramas' => $snap['panoramas'],
+        'hotspots' => $snap['hotspots'],
+        'at' => date('c'),
+        'ignoredHash' => $ignoredHash,
+    ];
+    @file_put_contents(rtrim($packDir, '/\\') . '/.pinning.json', json_encode($payload, JSON_PRETTY_PRINT | JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES), LOCK_EX);
+}
+
+/**
+ * Deteksi penitikan hotspot baru di CMS untuk satu tur (bisa dipanggil cepat di sidebar/dashboard maupun detail di halaman lokasi).
+ * Hanya mendeteksi perubahan penitikan hotspot navigasi & daftar panorama; Video, Object Info, dan URL Konten diabaikan.
+ */
+function hlDetectPinningChange(string $tourDir, ?array $memory = null, ?string $packDir = null): array
+{
+    $panoFile = rtrim($tourDir, '/\\') . '/pano.xml';
+    $now = hlSnapshotFromFile($panoFile);
+    $memory = $memory ?? (panoMemoryLoad($tourDir) ?? panoMemoryEmpty());
+    $pinMem = is_array($memory['pinning'] ?? null) ? $memory['pinning'] : [];
+    $base = [
+        'hasChange' => false, 'ignored' => false, 'hash' => $now['hash'],
+        'canRestoreOld' => false, 'differ' => 0, 'restorable' => 0, 'warn' => 0, 'orphans' => 0,
+        'addedNodes' => 0, 'removedNodes' => 0, 'addedHotspots' => 0, 'removedHotspots' => 0, 'movedHotspots' => 0, 'relinkedHotspots' => 0,
+        'totalChanges' => 0, 'summaryText' => '', 'updated' => (string) ($memory['updated'] ?? ''),
+    ];
+    if ($now['hash'] === '') return $base;
+
+    // Jika pengguna sudah memilih "Abaikan / Pakai penitikan baru" untuk hash persis ini, sembunyikan notifikasi sampai pano.xml berubah lagi.
+    if (($pinMem['ignoredHash'] ?? '') !== '' && $pinMem['ignoredHash'] === $now['hash']) {
+        $base['ignored'] = true;
+        return $base;
+    }
+
+    // 1. Cek perbedaan dengan posisi hotspot lama yang pernah dicatat CMS (memory.json › hotspots)
+    $entries = hlMemoryEntries($memory);
+    $differ = 0; $warn = 0; $orphans = 0;
+    if ($entries !== []) {
+        $nowH = $now['hotspots'];
+        $nowNodes = array_fill_keys($now['panoramas'], true);
+        $claimed = [];
+        foreach ($entries as $key => $entry) {
+            $target = isset($nowH[$key]) ? $key : null;
+            $match = 'id';
+            if ($target === null) {
+                [$node] = explode('|', $key, 2);
+                $cands = [];
+                if ($entry['ref'] !== '' && isset($nowNodes[$node])) {
+                    foreach ($nowH as $hk => $hv) {
+                        [$hn] = explode('|', (string) $hk, 2);
+                        if ($hn === $node && $hv['url'] === $entry['ref'] && !isset($entries[$hk]) && !isset($claimed[$hk])) $cands[] = (string) $hk;
+                    }
+                }
+                if (count($cands) !== 1) { $orphans++; continue; }
+                $target = $cands[0]; $match = 'tujuan'; $claimed[$target] = true;
+            }
+            $cur = $nowH[$target];
+            $toPan = $entry['pan'] ?? $cur['pan']; $toTilt = $entry['tilt'] ?? $cur['tilt'];
+            if (hlAngleDiff((float) $cur['pan'], (float) $toPan) <= 0.05 && abs((float) $cur['tilt'] - (float) $toTilt) <= 0.05) continue;
+            $differ++;
+            if ($match === 'id' && $entry['ref'] !== '' && $cur['url'] !== $entry['ref']) $warn++;
+        }
+    }
+
+    // 2. Cek perbedaan struktur penitikan dibanding snapshot baseline terakhir di memory.json › pinning
+    $diff = ['addedNodes' => 0, 'removedNodes' => 0, 'addedHotspots' => 0, 'removedHotspots' => 0, 'movedHotspots' => 0, 'relinkedHotspots' => 0];
+    if (!empty($pinMem['hash']) && $pinMem['hash'] !== $now['hash'] && is_array($pinMem['hotspots'] ?? null)) {
+        $diff = hlCompareSnapshots($pinMem, $now);
+    } elseif (empty($pinMem['hash']) && $packDir !== null && is_file(rtrim($packDir, '/\\') . '/scenes.js')) {
+        // Tur lama yang belum pernah punya snapshot pinning di memory.json: deteksi bila jumlah/daftar scene atau link di pano.xml sudah berubah dari paket lama.
+        $sp = hlCompareWithSmartPack($now, $packDir);
+        if ($sp['changed'] && ($sp['addedScenes'] > 0 || $sp['removedScenes'] > 0 || $sp['addedLinks'] > 0 || $sp['removedLinks'] > 0)) {
+            $diff['addedNodes'] = $sp['addedScenes'];
+            $diff['removedNodes'] = $sp['removedScenes'];
+            $diff['addedHotspots'] = $sp['addedLinks'];
+            $diff['removedHotspots'] = $sp['removedLinks'];
+            $diff['movedHotspots'] = $sp['movedLinks'];
+        }
+    }
+
+    $structTotal = $diff['addedNodes'] + $diff['removedNodes'] + $diff['addedHotspots'] + $diff['removedHotspots'] + $diff['movedHotspots'] + $diff['relinkedHotspots'];
+    $hasChange = $differ > 0 || $orphans > 0 || $structTotal > 0;
+    $info = array_merge($base, $diff);
+    $info['hasChange'] = $hasChange;
+    $info['canRestoreOld'] = $differ > 0;
+    $info['differ'] = $differ;
+    $info['restorable'] = max(0, $differ - $warn);
+    $info['warn'] = $warn;
+    $info['orphans'] = $orphans;
+    $info['totalChanges'] = $structTotal > 0 ? max($structTotal, $differ) : ($differ + $orphans);
+    $info['summaryText'] = $hasChange ? hlFormatChangeSummary($info) : '';
+    return $info;
+}
+
+/**
+ * Abaikan notifikasi penitikan baru untuk pano.xml saat ini (terima penitikan baru sebagai baseline CMS).
+ * Notifikasi akan muncul lagi otomatis bila pano.xml mengalami perubahan penitikan lagi di kemudian hari.
+ */
+function hlIgnorePinning(string $tourDir): array
+{
+    $panoFile = rtrim($tourDir, '/\\') . '/pano.xml';
+    $snap = hlSnapshotFromFile($panoFile, true);
+    if ($snap['hash'] === '') throw new RuntimeException('pano.xml tidak dapat dibaca.');
+    $memory = panoMemoryLoad($tourDir) ?? panoMemoryEmpty();
+    $memory['pinning'] = [
+        'hash' => $snap['hash'],
+        'panoramas' => $snap['panoramas'],
+        'hotspots' => $snap['hotspots'],
+        'at' => date('c'),
+        'ignoredHash' => $snap['hash'],
+    ];
+    panoMemoryWrite($tourDir, $memory);
+    return ['hash' => $snap['hash'], 'panoramas' => count($snap['panoramas']), 'hotspots' => count($snap['hotspots'])];
+}
+
+/** Pastikan snapshot penitikan di memory.json tersinkron dengan pano.xml saat ini (dipanggil setelah Apply). */
+function hlSyncPinningBaseline(string $tourDir): void
+{
+    $panoFile = rtrim($tourDir, '/\\') . '/pano.xml';
+    $snap = hlSnapshotFromFile($panoFile, true);
+    if ($snap['hash'] === '') return;
+    $memory = panoMemoryLoad($tourDir) ?? panoMemoryEmpty();
+    $memory['pinning'] = [
+        'hash' => $snap['hash'],
+        'panoramas' => $snap['panoramas'],
+        'hotspots' => $snap['hotspots'],
+        'at' => date('c'),
+        'ignoredHash' => '',
+    ];
+    panoMemoryWrite($tourDir, $memory);
 }
 
 /** Catatan posisi di memori: ['node|id' => ['pan' => ?float, 'tilt' => ?float, 'ref' => string]]; entri tanpa pan maupun tilt dilewati. Tahan terhadap 'hotspots' berupa [] (tur tanpa catatan). */
@@ -132,13 +502,13 @@ function hlScan(DOMDocument $dom, array $memory): array
     return ['summary' => ['hotspots' => count($read['hotspots']), 'remembered' => count($entries), 'same' => $same, 'differ' => count($items), 'restorable' => count($items) - $warned, 'warn' => $warned, 'orphans' => count($orphans)], 'items' => $items, 'orphans' => array_slice($orphans, 0, 12)];
 }
 
-/** Pindai satu tur: pano.xml + memorinya. Tidak menulis apa pun. Tambahan 'updated' = kapan memori terakhir diperbarui. */
-function hlScanTour(string $tourDir): array
+/** Pindai satu tur: pano.xml + memorinya. Tidak menulis apa pun. Tambahan 'updated' + 'pinning' (deteksi penitikan baru). */
+function hlScanTour(string $tourDir, ?string $packDir = null): array
 {
     $dom = new DOMDocument('1.0', 'UTF-8');
     if (!@$dom->load($tourDir . '/pano.xml')) throw new RuntimeException('pano.xml tidak valid atau tidak dapat dibaca.');
     $memory = panoMemoryLoad($tourDir) ?? panoMemoryEmpty();
-    return hlScan($dom, $memory) + ['updated' => (string) ($memory['updated'] ?? '')];
+    return hlScan($dom, $memory) + ['updated' => (string) ($memory['updated'] ?? ''), 'pinning' => hlDetectPinningChange($tourDir, $memory, $packDir)];
 }
 
 /**
@@ -176,7 +546,7 @@ function hlApply(string $panoFile, array $keys): array
     $xml = $dom->saveXML();
     if ($xml === false || file_put_contents($panoFile, $xml, LOCK_EX) === false) throw new RuntimeException('pano.xml gagal disimpan.');
 
-    try {   // catatan yang dipasangkan lewat tujuan pindah ke id barunya, supaya pindaian berikutnya mengenalinya lewat id
+    try {   // catatan yang dipasangkan lewat tujuan pindah ke id barunya, dan snapshot penitikan disinkronkan dengan pano.xml baru
         $moved = false;
         foreach ($chosen as $item) {
             $newKey = $item['node'] . '|' . $item['id'];
@@ -184,6 +554,11 @@ function hlApply(string $panoFile, array $keys): array
             $memory['hotspots'][$newKey] = $memory['hotspots'][$item['key']];
             unset($memory['hotspots'][$item['key']]);
             $rebound++; $moved = true;
+        }
+        $snap = hlSnapshotFromXml($xml);
+        if ($snap['hash'] !== '') {
+            $memory['pinning'] = ['hash' => $snap['hash'], 'panoramas' => $snap['panoramas'], 'hotspots' => $snap['hotspots'], 'at' => date('c'), 'ignoredHash' => ''];
+            $moved = true;
         }
         if ($moved) panoMemoryWrite($tourDir, $memory);
     } catch (Throwable) { /* hanya merapikan catatan; pano.xml sudah tersimpan */ }

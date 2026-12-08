@@ -396,10 +396,19 @@ html, body, button, input, select, textarea { font-family: "Plus Jakarta Sans", 
 /* ---- Tab Lokasi & Paket: rapi (lebar penuh, belum dibentuk di atas, tombol berkelompok) ---- */
 .sh.is-no-preview .sh-layout { grid-template-columns: minmax(0, 1fr); }
 .sh.is-no-preview .sh-preview { display: none; }
-.sh .sh-sumchips { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 8px; }
+.sh .sh-sumchips { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; margin-top: 8px; }
 .sh .sh-badge.is-warn { background: #fff4dc; color: #8a5a00; }
 .sh .sh-table tr.is-unbuilt > td { background: #fffaf0; }
 .sh .sh-table tr.is-unbuilt > td:first-child { box-shadow: inset 3px 0 0 #e8a317; }
+.sh .sh-table tr.is-pinning-new > td { background: #fffcf4; }
+.sh .sh-table tr.is-pinning-new > td:first-child { box-shadow: inset 3px 0 0 #d97706; }
+.sh-packcell { display: grid; gap: 4px; justify-items: start; }
+.sh-pinning-row { display: inline-flex; align-items: center; gap: 6px; flex-wrap: wrap; }
+.sh-pinning-ignore { padding: 2px 7px; border: 1px solid #e6cfa0; border-radius: 999px; background: #fff; color: #8a5a00; font: inherit; font-size: 10.5px; font-weight: 700; cursor: pointer; line-height: 1.4; }
+.sh-pinning-ignore:hover { background: #fff4dc; border-color: #d97706; }
+.sh-pinning-sub { font-size: 11px !important; color: #92400e !important; max-width: 210px; line-height: 1.35; }
+.sh-pinning-select { padding: 3px 9px; border: 1px solid #e6cfa0; border-radius: 999px; background: #fff; color: #8a5a00; font: inherit; font-size: 11px; font-weight: 700; cursor: pointer; }
+.sh-pinning-select:hover { background: #fff4dc; }
 .sh .sh-tablewrap { max-height: none; }
 .sh .sh-rowactions .translate { min-height: 36px; padding: 6px 12px; }
 .sh .sh-bar:has(.sh-bargroup) { display: flex; flex-wrap: wrap; align-items: flex-end; gap: 14px 28px; }

@@ -29,6 +29,7 @@
         suspect: (location) => (num(location, 'suspect') || 0) > 0,
         links: below('links'),
         objects: below('objects'),
+        pinning: (location) => location.dataset.pinning === '1',
         unsaved: (location) => location.dataset.unsaved === '1',
     };
     const nameOf = (location) => (location.querySelector('.location-title strong')?.textContent || '').trim();

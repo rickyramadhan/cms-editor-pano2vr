@@ -14,6 +14,7 @@ declare(strict_types=1);
 require_once __DIR__ . '/includes/bootstrap.php';
 require_once __DIR__ . '/project-manager.php';
 require_once __DIR__ . '/includes/inspector-lib.php';
+require_once __DIR__ . '/includes/hotspot-load.php';
 
 const SH_ID_RE = '~^[a-z0-9][a-z0-9_-]{0,40}$~';
 
@@ -111,12 +112,14 @@ function shStatus(array $st, array $tours): array
         $runtimeReady = (bool) preg_match('~<script[^>]+src=["\'][^"\']*main-loader\.js(?:\?[^"\']*)?["\']~i', $html)
             && (bool) preg_match('~<link[^>]+href=["\'][^"\']*custom\.css(?:\?[^"\']*)?["\']~i', $html);
         $count = static fn($k) => is_array($content[$k] ?? null) ? count($content[$k]) : 0;
+        $pinning = hlCompareWithSmartPack(hlSnapshotFromFile($t['dir'] . '/pano.xml'), $packDir);
         $rows[] = [
             'id' => $id, 'path' => $t['path'], 'name' => (string) (($content['REGION']['place'] ?? '') ?: ($content['REGION']['name'] ?? shHumanize($id)))   /* nama tempat (place); name = nama wilayah untuk header HUD */, 'url' => shWebUrl($t['dir']),
             'pack' => ['exists' => $scenes > 0, 'scenes' => (int) $scenes, 'content' => is_array($content), 'hubLocal' => is_file($packDir . '/hub.json'),
                 'type' => (string) ($content['REGION']['type'] ?? ''), 'counts' => ['layanan' => $count('SERVICES'), 'fakta' => $count('FACTS'), 'acara' => $count('EVENTS'), 'rute' => $count('ROUTES'), 'stempel' => $count('STAMPS'),
                     // Pengingat kurasi: layanan aktif (tidak ditolak) yang belum berlencana "Terverifikasi"
                     'belumVerif' => count(array_filter((array) ($content['SERVICES'] ?? []), static fn($s) => is_array($s) && empty($s['hidden']) && empty($s['verified'])))]],
+            'pinning' => $pinning,
             'applied' => $applied !== '', 'appliedSrc' => $applied,
             'ready' => shReadiness(is_array($content) ? $content : null, (int) $scenes, is_file($packDir . '/pins.json') ? count((array) json_decode((string) file_get_contents($packDir . '/pins.json'), true)) : 0), 'runtimeReady' => $runtimeReady,
         ];
@@ -447,6 +450,8 @@ function shBuildPack(array $st, array $tour): string
     fclose($pipes[1]); fclose($pipes[2]);
     $code = proc_close($proc);
     if ($code !== 0) throw new RuntimeException('build-pack gagal (' . $code . '): ' . trim($err ?: $out));
+    $packDir = $st['path'] . '/packs/' . $st['wilayah'] . '/' . $tour['id'];
+    hlWriteSmartPackPinning($packDir, hlSnapshotFromFile($tour['dir'] . '/pano.xml'), '');
     return trim($out);
 }
 
@@ -1063,7 +1068,14 @@ if (!defined('SMART_HUB_INCLUDE_ONLY')) {
                 if ($runtime) shSyncJakartaRuntime($project, $id, $runtime);
                 ivMarkStale((string) $project['id'], [$id], 'konten diubah');
                 cmsAudit('konten.simpan', ['pack' => $st['wilayah'] . '/' . $id]);
-                cmsJsonResponse(['success' => true, 'message' => 'Konten ' . $id . ' disimpan.', 'content' => $clean, 'warnings' => shContentWarnings($clean, array_column(shScenes($st, $id), 'id'))]);
+                // teks baru di konten belum punya terjemahan di i18n.json paket → tampil bahasa Indonesia di tur berbahasa lain; beri tahu jumlahnya
+                $untranslated = 0;
+                try {
+                    require_once __DIR__ . '/includes/smartkit-i18n.php'; require_once __DIR__ . '/language-manager.php';
+                    $packDir = dirname($file); $dict = skI18nRead($packDir); $langs = array_values(array_filter(array_keys(languageRegistry((string) $project['path'])), static fn($c) => $c !== 'id'));
+                    if ($langs) foreach (skI18nPackStrings($packDir) as $text) foreach ($langs as $lc) if (trim((string) ($dict[$lc][$text] ?? '')) === '') { $untranslated++; break; }
+                } catch (Throwable) { $untranslated = 0; }
+                cmsJsonResponse(['success' => true, 'message' => 'Konten ' . $id . ' disimpan.' . ($untranslated ? ' ' . $untranslated . ' teks belum diterjemahkan: buka Terjemahan › sumber Smart Kit › Hanya yang kosong.' : ''), 'untranslated' => $untranslated, 'content' => $clean, 'warnings' => shContentWarnings($clean, array_column(shScenes($st, $id), 'id'))]);
             case 'region_get':
                 $f = $st['path'] . '/packs/' . $st['wilayah'] . '/_region.json';
                 $r = is_file($f) ? (json_decode((string) file_get_contents($f), true) ?: []) : [];
@@ -1180,6 +1192,19 @@ if (!defined('SMART_HUB_INCLUDE_ONLY')) {
                 ivMarkStale((string) $project['id'], array_column(array_filter($results, static fn($r) => $r['ok']), 'id'), 'skin + Smart Kit diperbarui');
                 $okN = count(array_filter($results, static fn($r) => $r['ok']));
                 cmsJsonResponse(['success' => $okN > 0, 'message' => $okN . ' dari ' . count($results) . ' lokasi diperbarui (skin + Smart Kit).', 'results' => $results, 'state' => shState($project)]);
+            case 'pinning_ignore':
+                $picked = $pick((array) ($payload['locations'] ?? []));
+                $ignoredCount = 0;
+                foreach ($picked as $id => $t) {
+                    $packDir = $st['path'] . '/packs/' . $st['wilayah'] . '/' . $id;
+                    if (!is_dir($packDir)) continue;
+                    $snap = hlSnapshotFromFile($t['dir'] . '/pano.xml');
+                    if ($snap['hash'] === '') continue;
+                    hlWriteSmartPackPinning($packDir, $snap, $snap['hash']);
+                    $ignoredCount++;
+                }
+                cmsAudit('smartkit.pinning.ignore', ['lokasi' => array_keys($picked), 'jumlah' => $ignoredCount]);
+                cmsJsonResponse(['success' => true, 'message' => $ignoredCount . ' lokasi: notifikasi penitikan baru diabaikan sampai ada perubahan penitikan lagi.', 'state' => shState($project)]);
             case 'build':
             case 'apply':
             case 'unapply':

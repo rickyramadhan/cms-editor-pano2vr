@@ -31,7 +31,7 @@ function panoMemoryFile(string $tourDir): string
 
 function panoMemoryEmpty(): array
 {
-    return ['version' => 1, 'updated' => '', 'translations' => [], 'panoramas' => [], 'hotspots' => [], 'start' => [], 'webelements' => [], 'ignored' => ''];   // webelements = posisi pin Object Info (includes/oi-restore.php), dipakai tombol "Load Objek Info"
+    return ['version' => 1, 'updated' => '', 'translations' => [], 'panoramas' => [], 'hotspots' => [], 'start' => [], 'webelements' => [], 'pinning' => [], 'ignored' => ''];   // webelements = posisi pin Object Info (includes/oi-restore.php); pinning = snapshot penitikan hotspot navigasi terakhir (includes/hotspot-load.php)
 }
 
 function panoMemoryLoad(string $tourDir): ?array
@@ -115,6 +115,22 @@ function panoMemoryRecord(string $tourDir, array $edits): void
     }
     if (!$touched) return;
     $data['ignored'] = '';
+    // Jika hotspot disimpan lewat CMS, perbarui snapshot penitikan terbaru agar perubahan dari CMS tidak dianggap export ulang eksternal.
+    if (!empty($edits['hotspots']) && is_file(rtrim($tourDir, '/\\') . '/pano.xml')) {
+        require_once __DIR__ . '/hotspot-load.php';
+        if (function_exists('hlSnapshotFromFile')) {
+            $snap = hlSnapshotFromFile(rtrim($tourDir, '/\\') . '/pano.xml', true);
+            if ($snap['hash'] !== '') {
+                $data['pinning'] = [
+                    'hash' => $snap['hash'],
+                    'panoramas' => $snap['panoramas'],
+                    'hotspots' => $snap['hotspots'],
+                    'at' => date('c'),
+                    'ignoredHash' => '',
+                ];
+            }
+        }
+    }
     panoMemoryWrite($tourDir, $data);
 }
 

@@ -889,7 +889,11 @@ body.oi-fit .cms-app-frame > .shell { padding-bottom:12px!important; }
 
 /* Banner memori perubahan (terapkan ulang setelah export ulang) */
 .memory-banner { margin:0 0 18px;overflow:hidden;border:1px solid #bfd7f5;border-radius:14px;background:#f3f8ff; }
+.memory-banner.is-pinning { border-color:#f6d38b;background:#fffaf0; }
+.memory-banner.is-pinning .memory-icon { background:#fef0c7;color:#b54708; }
 .memory-banner.is-done { border-color:#a7e3c4;background:#f1fbf5; }
+.loc-chip.seg-pinning { --c:#d97706;color:#92400e;border-color:#fde68a;background:#fffbeb; }
+.pinning-pill { display:inline-block;margin-top:4px;padding:2px 8px;border-radius:999px;background:#fff4dc;color:#92400e;border:1px solid #fde68a;font-size:10.5px;font-weight:700;line-height:1.4; }
 .memory-banner-head { display:flex;align-items:center;gap:14px;padding:14px 16px; }
 .memory-icon { display:grid;flex:none;width:38px;height:38px;place-items:center;border-radius:12px;color:#fff;background:linear-gradient(135deg,#3b82f6,#1d4ed8);font-size:22px;font-weight:800; }
 .memory-banner-head > div:nth-child(2) { display:grid;flex:1 1 auto;min-width:0;gap:3px; }
