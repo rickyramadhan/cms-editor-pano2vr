@@ -22,7 +22,7 @@
   const clampSize = (v) => Math.max(SIZE_MIN, Math.min(SIZE_MAX, Math.round(Number(v) || 100)));
   const distFor = (it, size) => (it.base > 0 ? it.base * 100 / size : 0);
   const KIND = { land: 'Hotspot darat', dg: 'Drone ke darat', air: 'Drone', loc: 'Lokasi lain' };
-  const skinLabel = (skin) => (/drone/i.test(skin) ? 'Drone' : /darat/i.test(skin) ? 'Hotspot darat' : /360_?video/i.test(skin) ? 'Video 360' : /^box_ui_location/i.test(skin) ? 'Lokasi lain' : skin);
+  const skinLabel = (skin) => (/drone/i.test(skin) ? 'Drone' : /door/i.test(skin) ? 'Pintu' : /darat/i.test(skin) ? 'Hotspot darat' : /360_?video/i.test(skin) ? 'Video 360' : /^box_ui_location/i.test(skin) ? 'Lokasi lain' : skin);
   const panoOf = (url) => S.panoramas.find((p) => url === '{' + p.value + '}' || url === '{' + p.nodeId + '}') || null;
 
   /* Format hotspot proyek (skin Badung, shell.html › tagHS): jenis TIDAK ditentukan skin saja, tetapi oleh panorama tujuan dan panorama asal.
@@ -64,7 +64,7 @@
       + '<header class="hl-head"><div class="hl-title"><strong id="hlTitle">Edit hotspot</strong><small id="hlSub"></small></div>'
       + '<div class="hl-actions"><span class="hl-dirty" id="hlDirty" hidden></span><button type="button" class="hl-btn" id="hlReset" disabled>Batalkan perubahan</button><button type="button" class="hl-btn is-primary" id="hlSave" disabled>Simpan</button><button type="button" class="hl-close" id="hlClose" aria-label="Tutup">×</button></div></header>'
       + '<div class="hl-body"><div class="hl-stage-col"><div class="hl-stage"><div class="hl-frame-wrap" id="hlWrap"><iframe id="hlFrame" title="Tur untuk edit hotspot" allow="autoplay; fullscreen" src="about:blank"></iframe></div><div class="hl-loading" id="hlLoading" hidden></div></div>'
-      + '<p class="hl-hint">Hotspot yang tampil memakai HUD asli Smart Kit; header, dock, dan panel lain disembunyikan agar tidak menutupi. <b>Klik</b> hotspot untuk memilih, <b>tarik</b> untuk memindahkan; geser atau zoom panorama seperti biasa. Perubahan baru tersimpan setelah menekan Simpan.</p></div>'
+      + '<p class="hl-hint">Hotspot yang tampil memakai HUD asli Smart Kit; header, dock, dan panel lain disembunyikan agar tidak menutupi. <b>Klik</b> hotspot untuk memilih, <b>tarik</b> untuk memindahkan, tombol <kbd>Delete</kbd> untuk menghapus yang terpilih; geser atau zoom panorama seperti biasa. Perubahan baru tersimpan setelah menekan Simpan.</p></div>'
       // Tambah hotspot di ATAS daftar (permintaan 2 Des 2026): urutan kerja = pilih jenis -> tujuan -> judul -> Tambah, lalu sunting di daftar di bawahnya
       + '<aside class="hl-side"><form class="hl-add" id="hlAdd" autocomplete="off"><h4>Tambah hotspot <small>dipasang di tengah pandangan, lalu tarik ke posisinya</small></h4>'
       + '<div class="hl-clip" id="hlClip" hidden></div>'
@@ -89,7 +89,7 @@
       const bs = [...els.hlAddKinds.querySelectorAll('.hl-kt:not(:disabled)')], i = bs.findIndex((b) => b.dataset.kind === addKind);
       const n = bs[(i + (e.key === 'ArrowLeft' || e.key === 'ArrowUp' ? -1 : 1) + bs.length) % bs.length]; if (n) { setAddKind(n.dataset.kind); n.focus(); }
     });
-    document.addEventListener('keydown', (e) => { if (e.key === 'Escape' && modal.classList.contains('open')) { e.preventDefault(); close(); return; } onClipKeys(e); });
+    document.addEventListener('keydown', (e) => { if (e.key === 'Escape' && modal.classList.contains('open')) { e.preventDefault(); close(); return; } onEditorKeys(e); });
     const fit = () => els.hlWrap.style.setProperty('--s', String((els.hlWrap.clientWidth || 700) / VIEW.w));
     if ('ResizeObserver' in window) new ResizeObserver(fit).observe(els.hlWrap); window.addEventListener('resize', fit); fit();
     // pilihan jenis: KINDMODE = ubin bergambar (renderKinds, tiap kali panorama dibuka); selain itu daftar skin seperti dulu
@@ -315,7 +315,7 @@
     progress('Menyiapkan tampilan tur');
     await soft('Menyiapkan tampilan tur', 40000, () => w.__HSCAL.prepare(), warn); alive();   // lambat/gagal: lanjut dengan keadaan tur sekarang
     w.__HSLIVE.start({ select: onAgentSelect, move: onAgentMove, drop: onAgentDrop, sceneLost: onSceneLost });
-    try { w.addEventListener('keydown', onClipKeys, true); } catch (e) { /* Ctrl+C/V di dalam tur opsional */ }   // fokus di tur (setelah klik hotspot): tombol pintas tetap jalan
+    try { w.addEventListener('keydown', onEditorKeys, true); } catch (e) { /* Ctrl+C/V/Delete di dalam tur opsional */ }   // fokus di tur (setelah klik hotspot): tombol pintas tetap jalan
     progress('Membuka panorama');
     let list;
     try { list = await guard(w.__HSLIVE.openScene(node), 25000, 'Membuka panorama'); }
@@ -366,7 +366,7 @@
     const [flagText, flagCls] = statusOf(it); const flag = el('span', 'hl-flag ' + flagCls, flagText); flag.hidden = !flagText; head.append(flag);
     const copyBtn = el('button', 'hl-link', 'Salin'); copyBtn.type = 'button'; copyBtn.dataset.act = 'copy'; copyBtn.disabled = it.deleted; copyBtn.title = 'Salin hotspot ini untuk ditempel di panorama lain (Ctrl+C)';
     const focusBtn = el('button', 'hl-link', 'Fokus'); focusBtn.type = 'button'; focusBtn.dataset.act = 'focus'; focusBtn.disabled = it.deleted;
-    const delBtn = el('button', 'hl-link is-danger', it.deleted ? 'Batal hapus' : 'Hapus'); delBtn.type = 'button'; delBtn.dataset.act = 'delete';
+    const delBtn = el('button', 'hl-link is-danger', it.deleted ? 'Batal hapus' : 'Hapus'); delBtn.type = 'button'; delBtn.dataset.act = 'delete'; delBtn.title = it.deleted ? 'Kembalikan hotspot ini' : 'Hapus hotspot ini (atau pilih hotspotnya lalu tekan Delete)';
     head.append(copyBtn, focusBtn, delBtn); a.append(head);
     const meta = el('div', 'hl-meta');   // baris keterangan: asal penitikan menurut pano.xml tersimpan (kotak penuh = AI, berongga = Pano2VR; sama dengan daftar Audit) + posisi
     if (it.origin) {
@@ -552,6 +552,20 @@
     if (k === 'c') { if (!selected || !items.get(selected) || items.get(selected).deleted) return; e.preventDefault(); copyItem(selected); }
     else if (clip) { e.preventDefault(); pasteClip(); }
   }
+
+  /* Delete / Backspace = tombol Hapus untuk hotspot yang sedang dipilih (klik di tur atau di kartunya), selama fokus tidak di kolom isian.
+     Seperti tombol Hapus: hotspot lama hanya ditandai dan baru hilang dari pano.xml setelah Simpan ("Batal hapus" mengembalikannya); hotspot baru dibuang. */
+  function onDeleteKey(e) {
+    if (!modal || !modal.classList.contains('open') || busy || !win || e.ctrlKey || e.metaKey || e.altKey || e.repeat) return;
+    if (e.key !== 'Delete' && e.key !== 'Backspace') return;
+    const t = e.target; if (t && (t.isContentEditable || /^(INPUT|TEXTAREA|SELECT)$/.test(t.tagName || ''))) return;
+    const it = selected && items.get(selected); if (!it || it.deleted) return;
+    e.preventDefault();
+    const title = it.cur.title || it.id, isNew = it.isNew;
+    act('delete', it.id);
+    toast(isNew ? 'Hotspot baru "' + title + '" dibuang.' : 'Hotspot "' + title + '" ditandai hapus. Terhapus dari pano.xml setelah Simpan; klik "Batal hapus" di kartunya untuk mengembalikan.', 'info');
+  }
+  function onEditorKeys(e) { onClipKeys(e); if (!e.defaultPrevented) onDeleteKey(e); }
 
   function addHotspot() {
     if (!win || busy) return;

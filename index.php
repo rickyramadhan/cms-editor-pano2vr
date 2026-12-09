@@ -1273,7 +1273,7 @@ if ($activeTab === 'urlloc') {
     require_once __DIR__ . '/includes/lokasi-url.php';
     $lokasiRecord = is_array($database[$selectedId] ?? null) ? $database[$selectedId] : [];
     $lokasiUrlState = [
-        'db' => lokasiDbRead(lokasiDbFile($assetsRoot)),
+        'db' => lokasiStoreRead($projectRoot, $assetsRoot),   // Daftar URL (lokasi-database.js) + hotspot tiap tur dari pano.xml-nya
         'tours' => array_values(array_map('strval', array_keys($detectedTours))),   // id lokasi yang punya tur lokal
         'selected' => $selectedId,
         'selectedName' => trim((string) ($lokasiRecord['bahasa']['id']['lokasi'] ?? '')),   // judul dari tab Data, dipakai bila lokasi ini belum ada di Daftar URL
@@ -1435,6 +1435,50 @@ if ($auditResult !== null && $selectedPanoramas !== []) {
         }, array_map('strval', array_keys($detectedTours))), static fn(array $l): bool => $l['id'] !== $auditId && !str_contains((string) $detectedTours[$l['id']]['path'], '/'))),
         'nodesUrl' => 'hotspot-editor-save.php?nodes=',
     ];
+}
+/* Audit › Panorama & Hotspot › tab Darat / Drone. Panorama drone dikenali dengan aturan yang sama seperti Auto Hotspot Connect dan skin tur:
+   nama file foto asli berawalan drone/udara (project.p2vr; judul drone sering kosong), judul berawalan Drone/Udara, tujuan hotspot ber-skin
+   drone_icon_project, atau node drone yang dipilih di tab Data. Kunci = node ID huruf kecil. */
+$auditAirNodes = [];
+if ($auditResult !== null && $selectedPanoramas !== []) {
+    $airKeys = [];
+    foreach ($auditResult['hotspots'] as $airHotspot) {
+        if (strtolower(trim((string) ($airHotspot['skinId'] ?? ''))) === 'drone_icon_project' && preg_match('/^\{([^}]+)\}$/', trim((string) $airHotspot['url']), $airMatch)) $airKeys[strtolower($airMatch[1])] = true;
+    }
+    $airRef = strtolower(trim((string) (is_array($database[$auditId] ?? null) ? ($database[$auditId]['drone'] ?? '') : '')));
+    if ($airRef !== '') $airKeys[$airRef] = true;
+    try {
+        require_once __DIR__ . '/includes/hotspot-connect.php';
+        foreach (hotspotConnectSourceNames($projectRoot . '/' . trim((string) $detectedTours[$auditId]['path'], '/') . '/pano.xml') as $airNode => $airFile) {
+            if (hotspotConnectIsDroneFile((string) $airFile)) $airKeys[strtolower((string) $airNode)] = true;
+        }
+    } catch (Throwable) {}
+    foreach ($selectedPanoramas as $airPanorama) {
+        $isAir = preg_match('/^\s*(drone|udara)\b/iu', (string) $airPanorama['title']) === 1;
+        foreach ([$airPanorama['nodeId'] ?? '', $airPanorama['customNodeId'] ?? '', $airPanorama['value'] ?? ''] as $airKey) {
+            if ((string) $airKey !== '' && isset($airKeys[strtolower((string) $airKey)])) $isAir = true;
+        }
+        if ($isAir) $auditAirNodes[strtolower((string) $airPanorama['nodeId'])] = true;
+    }
+}
+/* Penanda panorama yang dipakai sebagai default (sama dengan tab Data): "Panorama awal" = <tour start> di pano.xml (atau panorama pertama),
+   "Default drone" = node drone lokasi di global-database (dibuka saat ikon drone ditekan). Kunci = node ID huruf kecil. */
+$auditDefaults = ['start' => '', 'drone' => '', 'droneOn' => false];
+if ($auditResult !== null && $selectedPanoramas !== []) {
+    $defaultNodeOf = static function (string $ref) use ($selectedPanoramas): string {
+        $ref = strtolower(trim($ref));
+        if ($ref === '') return '';
+        foreach ($selectedPanoramas as $defaultPanorama) {
+            foreach ([$defaultPanorama['nodeId'] ?? '', $defaultPanorama['customNodeId'] ?? '', $defaultPanorama['value'] ?? ''] as $defaultKey) {
+                if ((string) $defaultKey !== '' && strtolower((string) $defaultKey) === $ref) return strtolower((string) $defaultPanorama['nodeId']);
+            }
+        }
+        return '';
+    };
+    try { $auditStart = readTourStart($projectRoot, $detectedTours[$auditId]); } catch (Throwable) { $auditStart = null; }
+    $auditDefaults['start'] = $auditStart !== null ? $defaultNodeOf((string) $auditStart['node']) : '';
+    $auditDefaults['drone'] = $defaultNodeOf((string) (is_array($database[$auditId] ?? null) ? ($database[$auditId]['drone'] ?? '') : ''));
+    $auditDefaults['droneOn'] = is_array($database[$auditId] ?? null) && ($database[$auditId]['has_drone'] ?? false) === true;
 }
 $voiceAudioAvailability = [];
 foreach ($languageRegistry as $code => $language) {

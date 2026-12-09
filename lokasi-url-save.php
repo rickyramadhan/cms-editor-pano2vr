@@ -21,19 +21,18 @@ try {
     if (!is_array($payload) || !hash_equals((string) ($_SESSION['cms_csrf'] ?? ''), (string) ($payload['csrf'] ?? ''))) respond(403, ['success' => false, 'message' => 'Sesi formulir tidak valid.']);
     $project = activeProject();
     $projectRoot = (string) $project['path'];
-    $file = lokasiDbFile(projectRuntimeDirectory($project));
+    $assetsRoot = projectRuntimeDirectory($project);
     $data = lokasiDbNormalize((array) ($payload['data'] ?? []));
     if ($data['locations'] === []) respond(422, ['success' => false, 'message' => 'Daftar URL Lokasi kosong; tidak disimpan.']);
-    lokasiDbWrite($file, $data);
-    $assetsRoot = projectRuntimeDirectory($project);
+    $written = lokasiStoreWrite($projectRoot, $assetsRoot, $data);   // hotspot -> pano.xml tur masing-masing (<gvnearby>), Daftar URL -> lokasi-database.js
     $loaderFixed = false;
-    try { $loaderFixed = lokasiLoaderRepair($assetsRoot); } catch (Throwable) { /* pemuat bisa dipasang lewat Load Titik URL */ }   // Simpan pertama di project baru: main-loader.js belum memuat lokasi-database.js
-    $added = lokasiSyncTranslations($projectRoot, $data);
-    $count = array_sum($added);
+    try { $loaderFixed = lokasiLoaderRepair($assetsRoot); } catch (Throwable) { /* pemuat bisa dipasang lewat Load Titik URL */ }   // Simpan pertama di project baru: main-loader.js belum memuat lokasi-database.js (Daftar URL / cadangan tur lama)
+    $detail = lokasiStoreMessage($written);
     respond(200, [
         'success' => true,
-        'message' => 'URL Lokasi dan hotspot disimpan.' . ($loaderFixed ? ' Pemuat tur (main-loader.js) dipasang.' : '') . ($count > 0 ? ' ' . $count . ' judul baru masuk ke Audit › Terjemahan (' . count($added) . ' tur).' : ''),
-        'translationsAdded' => $added,
+        'message' => 'URL Lokasi dan hotspot disimpan.' . ($detail !== '' ? ' ' . $detail : '') . ($loaderFixed ? ' Pemuat tur (main-loader.js) dipasang.' : ''),
+        'translationsAdded' => $written['translations'],
+        'tours' => $written['tours'],
         'data' => $data,
     ]);
 } catch (Throwable $error) {

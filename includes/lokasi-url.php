@@ -4,10 +4,13 @@ declare(strict_types=1);
 /**
  * URL Lokasi + hotspot "lokasi terdekat" di panorama drone (tab CMS "URL Lokasi").
  *
- * Data disimpan di <assets/main-loader>/lokasi-database.js (window.LOKASI_DATABASE), dimuat main-loader tiap tur:
+ * Model data di CMS (editor, Kalibrasi, Ganti ID, pemulihan) tetap satu objek { base, locations, links }:
  *   locations: <id lokasi> => { name: judul Indonesia (sumber terjemahan Pano2VR), url: alamat tur lokasi itu }
  *   links:     <id sumber>  => [ { to: <id tujuan>, min: menit, km: teks jarak, pan, tilt, hidden } ]   (pan/tilt = posisi di panorama drone)
- * Judul diterjemahkan lewat daftar Terjemahan pano.xml tiap tur (CMS › Audit › Terjemahan): lokasiSyncTranslations() memastikan
+ * PENYIMPANAN (sejak 9 Des 2026): links tiap tur ditulis ke pano.xml tur itu (<gvnearby>, lihat bagian "PENYIMPANAN DI pano.xml"),
+ * sehingga ikut saat folder tur di-deploy. <assets/main-loader>/lokasi-database.js (window.LOKASI_DATABASE) tinggal Daftar URL
+ * (base + locations) + titipan links untuk lokasi yang belum punya folder tur. Baca/tulis lewat lokasiStoreRead()/lokasiStoreWrite().
+ * Judul diterjemahkan lewat daftar Terjemahan pano.xml tiap tur (CMS › Audit › Terjemahan): lokasiStoreWrite() memastikan
  * judul tujuan ada di daftar itu (nilai kosong = "Belum Diisi"; terjemahan yang sudah ada tidak diubah).
  * Runtime: smart-kit/frontends/badung-ui/js/nearby-locs.js.
  * Pemulihan (tombol "Load Titik URL"): bagian PEMULIHAN di bawah + lokasi-url-restore.php.
@@ -85,17 +88,243 @@ function lokasiDbNormalize(array $in): array
     return ($base !== '' ? ['version' => 1, 'base' => $base] : ['version' => 1]) + ['locations' => $locations, 'links' => $links];
 }
 
-function lokasiDbWrite(string $file, array $data): void
+/** Tulis lokasi-database.js apa adanya (+ cadangan). $memory = data LENGKAP untuk memori pemulihan (default $data). Pakai lokasiStoreWrite() untuk menyimpan. */
+function lokasiDbWrite(string $file, array $data, ?array $memory = null): void
 {
-    $header = "// lokasi-database.js — DIKELOLA CMS (tab \"URL Lokasi\"): daftar URL lokasi Badung + hotspot \"lokasi terdekat\" di panorama drone.\n"
-        . "// base: alamat server tur online.  locations: <id lokasi> -> { name: judul (sumber terjemahan Pano2VR), url: /id-lokasi (server yang sama) atau alamat lengkap }.  links: <id sumber> -> [{ to, min (menit), km (teks jarak), pan, tilt }].\n";
+    $header = "// lokasi-database.js — DIKELOLA CMS (tab \"URL Lokasi\"): Daftar URL lokasi (judul + alamat tur).\n"
+        . "// Hotspot \"lokasi terdekat\" tiap tur TIDAK di sini: disimpan di pano.xml tur itu (<gvnearby>), supaya ikut saat folder tur di-deploy.\n"
+        . "// base: alamat server tur online.  locations: <id lokasi> -> { name: judul (sumber terjemahan Pano2VR), url: /id-lokasi (server yang sama) atau alamat lengkap }.  links: hanya titipan untuk lokasi yang belum punya folder tur.\n";
     $json = json_encode($data, JSON_PRETTY_PRINT | JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES | JSON_THROW_ON_ERROR);
     if (is_file($file)) {
         $backup = cmsBackupEnsure(dirname($file), 'lokasi-url');
         if (!@copy($file, $backup . '/lokasi-database-' . date('Ymd-His') . '.js')) throw new RuntimeException('Cadangan lokasi-database.js gagal dibuat.');
     }
     if (file_put_contents($file, $header . 'window.' . LOKASI_DB_VAR . ' = ' . $json . ";\n", LOCK_EX) === false) throw new RuntimeException('lokasi-database.js gagal disimpan.');
-    try { lokasiMemoryWrite(dirname($file), $data); } catch (Throwable) { /* memori hanya cadangan pemulihan; gagal mencatat tidak membatalkan simpan */ }
+    try { lokasiMemoryWrite(dirname($file), $memory ?? $data); } catch (Throwable) { /* memori hanya cadangan pemulihan; gagal mencatat tidak membatalkan simpan */ }
+}
+
+/* ====================================================================================================================
+ * PENYIMPANAN DI pano.xml (9 Des 2026, permintaan user: "simpen aja dalam pano.xml, ga usah di lokasi-database.js").
+ * Alasan: lokasi-database.js satu file bersama di assets/main-loader; deploy yang hanya meng-upload folder tur membuat server tetap memakai
+ * posisi lama. Kini hotspot lokasi terdekat sebuah tur = elemen <gvnearby version="1"> anak langsung <tour> di pano.xml tur itu:
+ *   <gvnearby version="1">
+ *     <link to="<id tujuan>" name="<judul tujuan>" url="/<id tujuan>" min="3" km="450 m" pan="-12.5" tilt="4" [hidden="1"]/>
+ *   </gvnearby>
+ * urutan = urutan hotspot. name/url disalin dari Daftar URL saat disimpan, jadi tur tidak butuh lokasi-database.js lagi.
+ * Pemutar Pano2VR mengabaikan elemen yang tidak dikenalnya; semua penulis pano.xml CMS memakai DOM load/save sehingga elemen ini ikut terjaga.
+ * Pano.xml tanpa <gvnearby> (belum dipindah, atau di-export ulang dari Pano2VR) = pakai links lama di lokasi-database.js bila ada;
+ * Load Titik URL mengembalikannya dari memori CMS. Runtime: smart-kit/frontends/badung-ui/js/nearby-locs.js (panoLinks).
+ * ==================================================================================================================== */
+
+const LOKASI_PANO_TAG = 'gvnearby';
+
+/** Angka pan/tilt untuk atribut: 2 desimal tanpa nol di belakang. */
+function lokasiNum(float $value): string
+{
+    $s = rtrim(rtrim(number_format(round($value, 2), 2, '.', ''), '0'), '.');
+    return $s === '' || $s === '-0' ? '0' : $s;
+}
+
+/** Atribut <link> yang semestinya untuk daftar tautan satu tur (urutan dipertahankan). */
+function lokasiPanoAttrs(array $links, array $locations): array
+{
+    $out = [];
+    foreach ($links as $link) {
+        if (!is_array($link)) continue;
+        $to = lokasiCleanId($link['to'] ?? '');
+        if ($to === '') continue;
+        $a = ['to' => $to, 'name' => (string) ($locations[$to]['name'] ?? ''), 'url' => (string) ($locations[$to]['url'] ?? ''), 'min' => (string) (int) ($link['min'] ?? 0), 'km' => trim((string) ($link['km'] ?? ''))];
+        foreach (['pan', 'tilt'] as $field) if (isset($link[$field]) && is_numeric($link[$field])) $a[$field] = lokasiNum((float) $link[$field]);
+        if (!empty($link['hidden'])) $a['hidden'] = '1';
+        $out[] = $a;
+    }
+    return $out;
+}
+
+/** Elemen <gvnearby> anak langsung <tour>, atau null. */
+function lokasiPanoElement(DOMDocument $dom): ?DOMElement
+{
+    $root = $dom->documentElement;
+    if (!$root instanceof DOMElement) return null;
+    foreach ($root->childNodes as $child) if ($child instanceof DOMElement && $child->tagName === LOKASI_PANO_TAG) return $child;
+    return null;
+}
+
+/** Atribut tiap <link> di dalam elemen <gvnearby>; null bila elemennya tidak ada. */
+function lokasiPanoElementAttrs(?DOMElement $element): ?array
+{
+    if ($element === null) return null;
+    $out = [];
+    foreach ($element->childNodes as $node) {
+        if (!$node instanceof DOMElement || $node->tagName !== 'link') continue;
+        $a = [];
+        foreach ($node->attributes as $attr) $a[$attr->name] = $attr->value;
+        $out[] = $a;
+    }
+    return $out;
+}
+
+/** <gvnearby> dari TEKS pano.xml tanpa mem-parse seluruh dokumen (cepat untuk puluhan tur); null bila tidak ada. */
+function lokasiPanoAttrsFromText(string $xml): ?array
+{
+    if (!str_contains($xml, '<' . LOKASI_PANO_TAG)) return null;
+    if (!preg_match('~<' . LOKASI_PANO_TAG . '\b[^>]*?(?:/>|>.*?</' . LOKASI_PANO_TAG . '>)~s', $xml, $m)) return null;
+    $fragment = new DOMDocument('1.0', 'UTF-8');
+    if (!@$fragment->loadXML('<?xml version="1.0" encoding="UTF-8"?>' . $m[0])) return null;
+    return lokasiPanoElementAttrs($fragment->documentElement);
+}
+
+/** Tautan bentuk data (to, min, km, pan, tilt, hidden) dari atribut <link>. */
+function lokasiLinksFromAttrs(array $attrs): array
+{
+    $links = [];
+    foreach ($attrs as $a) {
+        $to = lokasiCleanId($a['to'] ?? '');
+        if ($to === '') continue;
+        $row = ['to' => $to, 'min' => (int) ($a['min'] ?? 0), 'km' => trim((string) ($a['km'] ?? ''))];
+        foreach (['pan', 'tilt'] as $field) if (isset($a[$field]) && is_numeric($a[$field])) $row[$field] = round((float) $a[$field], 2);
+        if (($a['hidden'] ?? '') === '1') $row['hidden'] = true;
+        $links[] = $row;
+    }
+    return $links;
+}
+
+/**
+ * Tulis <gvnearby> ke DOM pano.xml (ganti elemen lama di tempatnya, atau tambahkan di akhir <tour>). true bila isinya berubah.
+ * Pemisah baris selalu "\n": libxml mengubah CRLF berkas menjadi LF saat membaca (dan DOMDocument::save menulis LF, sama dengan
+ * penyimpan pano.xml CMS lain); "\r" di node teks justru ditulis sebagai &#13;.
+ */
+function lokasiPanoWriteDom(DOMDocument $dom, array $want): bool
+{
+    $nl = "\n";
+    $root = $dom->documentElement;
+    if (!$root instanceof DOMElement || $root->tagName !== 'tour') throw new RuntimeException('pano.xml tidak berisi elemen <tour>.');
+    $old = lokasiPanoElement($dom);
+    if ($old !== null && $old->getAttribute('version') === '1' && lokasiPanoElementAttrs($old) == $want) return false;
+    $element = $dom->createElement(LOKASI_PANO_TAG);
+    $element->setAttribute('version', '1');
+    foreach ($want as $a) {
+        $element->appendChild($dom->createTextNode($nl . '    '));
+        $link = $dom->createElement('link');
+        foreach ($a as $key => $value) $link->setAttribute((string) $key, (string) $value);
+        $element->appendChild($link);
+    }
+    if ($want !== []) $element->appendChild($dom->createTextNode($nl . '  '));
+    if ($old !== null) $root->replaceChild($element, $old);
+    else {
+        $root->appendChild($dom->createTextNode('  '));
+        $root->appendChild($element);
+        $root->appendChild($dom->createTextNode($nl));
+    }
+    return true;
+}
+
+/** Tambahkan judul tujuan sebagai kunci kosong di daftar Terjemahan pano.xml (DOM); jumlah kunci baru. Terjemahan yang ada tidak disentuh. */
+function lokasiDomAddKeys(DOMDocument $dom, string $projectRoot, array $names): int
+{
+    if ($names === []) return 0;
+    $xpath = new DOMXPath($dom);
+    $jsonNode = $xpath->query('//masternode/translations/json')?->item(0);
+    if (!$jsonNode instanceof DOMElement) $jsonNode = createTranslationBlock($dom, $xpath, $projectRoot);
+    if (!$jsonNode instanceof DOMElement) return 0;
+    $payload = json_decode($jsonNode->textContent, true);
+    if (!is_array($payload)) return 0;
+    $width = count((array) ($payload['languages'] ?? [])) + 1;   // satu kolom per bahasa + satu kolom cadangan, sama dengan entri bawaan Pano2VR
+    $existing = (array) ($payload['translations'] ?? []);
+    $added = 0;
+    foreach ($names as $name) {
+        if (array_key_exists($name, $existing)) continue;
+        $existing[$name] = array_fill(0, $width, '');
+        $added++;
+    }
+    if ($added > 0) {
+        $payload['translations'] = $existing;
+        $jsonNode->nodeValue = '';
+        $jsonNode->appendChild($dom->createTextNode((string) json_encode($payload, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES)));
+    }
+    return $added;
+}
+
+/** Data lengkap untuk CMS: Daftar URL dari lokasi-database.js + hotspot tiap tur dari pano.xml-nya (tur tanpa <gvnearby> memakai links lama di file). */
+function lokasiStoreRead(string $projectRoot, string $assetsRoot): array
+{
+    $db = lokasiDbRead(lokasiDbFile($assetsRoot));
+    $links = [];
+    foreach ((array) $db['links'] as $source => $list) if (is_array($list)) $links[lokasiCleanId($source)] = array_values($list);
+    foreach (lokasiTourPanoFiles($projectRoot) as $id => $panoFile) {
+        $attrs = lokasiPanoAttrsFromText((string) @file_get_contents($panoFile));
+        if ($attrs === null) continue;
+        $links[$id] = lokasiLinksFromAttrs($attrs);
+        foreach ($attrs as $a) {   // Daftar URL hilang/diganti: judul + URL tujuan masih tersalin di pano.xml
+            $to = lokasiCleanId($a['to'] ?? '');
+            if ($to !== '' && !isset($db['locations'][$to]) && trim((string) ($a['name'] ?? '')) !== '') $db['locations'][$to] = ['name' => trim((string) $a['name']), 'url' => trim((string) ($a['url'] ?? ''))];
+        }
+    }
+    $db['links'] = $links;
+    return $db;
+}
+
+/**
+ * Simpan data URL Lokasi (hasil lokasiDbNormalize): hotspot tiap tur ke pano.xml-nya (+ judul tujuan sebagai kunci kosong di Terjemahan),
+ * Daftar URL ke lokasi-database.js. Hanya file yang isinya berubah yang ditulis, masing-masing dengan cadangan.
+ * Mengembalikan ['tours' => [id...] pano.xml yang hotspotnya berubah, 'translations' => [id => kunci baru], 'file' => lokasi-database.js ditulis].
+ */
+function lokasiStoreWrite(string $projectRoot, string $assetsRoot, array $data): array
+{
+    $tours = lokasiTourPanoFiles($projectRoot);
+    $locations = (array) ($data['locations'] ?? []);
+    $allLinks = (array) ($data['links'] ?? []);
+    $result = ['tours' => [], 'translations' => [], 'file' => false];
+    foreach ($tours as $id => $panoFile) {
+        $text = (string) @file_get_contents($panoFile);
+        if ($text === '') continue;
+        $hasLinks = array_key_exists($id, $allLinks);
+        $have = lokasiPanoAttrsFromText($text);
+        $want = lokasiPanoAttrs((array) ($allLinks[$id] ?? []), $locations);
+        $linksChange = $have === null ? $hasLinks : $have != $want;   // lokasi dihapus dari Daftar URL = elemen dikosongkan
+        $names = lokasiTourNames($data, $id);
+        $needKeys = false;   // cek cepat di teks: kunci JSON "judul": di blok terjemahan; ragu = muat DOM
+        foreach ($names as $name) if (!preg_match('~' . preg_quote((string) json_encode($name, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES), '~') . '\s*:~u', $text)) { $needKeys = true; break; }
+        if (!$linksChange && !$needKeys) continue;
+        $dom = new DOMDocument('1.0', 'UTF-8');
+        $dom->preserveWhiteSpace = true;
+        $dom->formatOutput = false;
+        if (!@$dom->load($panoFile)) throw new RuntimeException('pano.xml ' . $id . ' tidak terbaca; tidak ada yang disimpan untuk tur itu.');
+        $changed = $linksChange && lokasiPanoWriteDom($dom, $want);
+        $keys = $needKeys ? lokasiDomAddKeys($dom, $projectRoot, $names) : 0;
+        if (!$changed && $keys === 0) continue;
+        $backup = cmsBackupEnsure(dirname($panoFile), 'media');
+        if (!@copy($panoFile, $backup . '/pano-before-lokasi-url-' . date('Ymd-His') . '.xml')) throw new RuntimeException('Cadangan pano.xml ' . $id . ' gagal dibuat.');
+        if ($dom->save($panoFile) === false) throw new RuntimeException('pano.xml ' . $id . ' gagal disimpan.');
+        if ($changed) $result['tours'][] = $id;
+        if ($keys > 0) $result['translations'][$id] = $keys;
+    }
+    // lokasi-database.js: Daftar URL + titipan links untuk lokasi yang belum punya folder tur (ditulis hanya bila berubah; memori selalu data lengkap)
+    $file = lokasiDbFile($assetsRoot);
+    $pending = array_diff_key($allLinks, $tours);
+    $base = trim((string) ($data['base'] ?? ''));
+    $current = is_file($file) ? lokasiDbRead($file) : null;
+    if ($current === null || $current['base'] !== $base || $current['locations'] != $locations || (array) $current['links'] != $pending) {
+        lokasiDbWrite($file, ($base !== '' ? ['version' => 1, 'base' => $base] : ['version' => 1]) + ['locations' => $locations, 'links' => $pending === [] ? new stdClass() : $pending], $data);
+        $result['file'] = true;
+    } else {
+        try { lokasiMemoryWrite($assetsRoot, $data); } catch (Throwable) { /* memori hanya cadangan pemulihan */ }
+    }
+    return $result;
+}
+
+/** Ringkasan hasil lokasiStoreWrite untuk pesan Simpan (Indonesia). */
+function lokasiStoreMessage(array $written): string
+{
+    $tours = (array) ($written['tours'] ?? []);
+    $parts = [];
+    if ($tours !== []) {
+        $list = implode(', ', array_map(static fn(string $id): string => $id . '/pano.xml', array_slice($tours, 0, 3))) . (count($tours) > 3 ? ' dan ' . (count($tours) - 3) . ' tur lain' : '');
+        $parts[] = 'Hotspot ditulis ke ' . $list . '. Untuk tur online, upload folder tur ' . (count($tours) === 1 ? 'itu' : 'tersebut') . '.';
+    }
+    $keys = array_sum((array) ($written['translations'] ?? []));
+    if ($keys > 0) $parts[] = $keys . ' judul baru masuk ke Audit › Terjemahan (' . count((array) $written['translations']) . ' tur).';
+    return implode(' ', $parts);
 }
 
 /**
@@ -178,24 +407,7 @@ function lokasiTourTranslations(string $projectRoot, string $id, array $data, bo
     $dom->preserveWhiteSpace = true;
     $dom->formatOutput = false;
     if (!@$dom->load($panoFile)) return $result;
-    $xpath = new DOMXPath($dom);
-    $jsonNode = $xpath->query('//masternode/translations/json')?->item(0);
-    if (!$jsonNode instanceof DOMElement) $jsonNode = createTranslationBlock($dom, $xpath, $projectRoot);
-    if (!$jsonNode instanceof DOMElement) return $result;
-    $payload = json_decode($jsonNode->textContent, true);
-    if (!is_array($payload)) return $result;
-    $width = count((array) ($payload['languages'] ?? [])) + 1;   // satu kolom per bahasa + satu kolom cadangan, sama dengan entri bawaan Pano2VR
-    $existing = (array) ($payload['translations'] ?? []);
-    foreach ($names as $name) {
-        if (array_key_exists($name, $existing)) continue;
-        $existing[$name] = array_fill(0, $width, '');
-        $result['keys']++;
-    }
-    if ($result['keys'] > 0) {
-        $payload['translations'] = $existing;
-        $jsonNode->nodeValue = '';
-        $jsonNode->appendChild($dom->createTextNode((string) json_encode($payload, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES)));
-    }
+    $result['keys'] = lokasiDomAddKeys($dom, $projectRoot, $names);
     if ($restoreValues) {
         $plan = ['translations' => lokasiTranslationPlan($dom, $panoFile, $names), 'panoramas' => [], 'hotspots' => [], 'start' => []];
         if ($plan['translations'] !== []) $result['values'] = panoMemoryApply($dom, $plan, $projectRoot);
@@ -226,24 +438,10 @@ function lokasiTranslationPlan(DOMDocument $dom, string $panoFile, array $names)
     return $plan;
 }
 
-/**
- * Pastikan judul tujuan tiap lokasi sumber ada di daftar Terjemahan pano.xml tur sumber itu (dipakai saat Simpan).
- * Hanya MENAMBAH kunci yang belum ada; terjemahan yang sudah terisi tidak disentuh. Mengembalikan jumlah kunci baru per tur.
- */
-function lokasiSyncTranslations(string $projectRoot, array $data): array
-{
-    $added = [];
-    foreach (array_keys(lokasiTourPanoFiles($projectRoot)) as $id) {
-        $r = lokasiTourTranslations($projectRoot, $id, $data, false);
-        if ($r['keys'] > 0) $added[$id] = $r['keys'];
-    }
-    return $added;
-}
-
 /* ====================================================================================================================
  * PEMULIHAN ("Load Titik URL"): data titik/URL, pemuat tur, dan judul di Terjemahan bisa hilang (file assets diganti, main-loader.js
- * ditimpa, atau pano.xml di-export ulang dari Pano2VR). Posisi titik sendiri tersimpan di lokasi-database.js (di luar pano.xml), tetapi
- * judul di daftar Terjemahan hanya hidup di pano.xml. Sumber pemulihan data: memori CMS (salinan terakhir yang baik), lalu cadangan.
+ * ditimpa, atau pano.xml di-export ulang dari Pano2VR). Sejak 9 Des 2026 posisi titik tersimpan DI pano.xml (<gvnearby>), jadi export ulang
+ * Pano2VR menghapusnya bersama judul di Terjemahan. Sumber pemulihan data: memori CMS (salinan terakhir yang baik, ditulis tiap Simpan), lalu cadangan.
  * ==================================================================================================================== */
 
 function lokasiMemoryBase(): string
@@ -411,8 +609,8 @@ function lokasiRestoreScan(string $projectRoot, string $assetsRoot, string $id, 
 /** Terapkan pemulihan untuk SATU lokasi. Mengembalikan ['done' => jumlah per bagian, 'data' => data terbaru, 'scan' => pemeriksaan ulang]. */
 function lokasiRestoreApply(string $projectRoot, string $assetsRoot, string $id, array $current): array
 {
-    $file = lokasiDbFile($assetsRoot);
-    $current = ['locations' => (array) ($current['locations'] ?? []), 'links' => (array) ($current['links'] ?? [])];
+    $base = trim((string) ($current['base'] ?? ''));
+    $current = ['base' => $base, 'locations' => (array) ($current['locations'] ?? []), 'links' => (array) ($current['links'] ?? [])];
     $scan = lokasiRestoreScan($projectRoot, $assetsRoot, $id, $current);
     $done = ['locations' => 0, 'links' => 0, 'loader' => false, 'keys' => 0, 'values' => 0];
     if ($scan['data']['state'] === 'gap') {
@@ -421,7 +619,7 @@ function lokasiRestoreApply(string $projectRoot, string $assetsRoot, string $id,
         if ($reference !== null) {
             $gaps = lokasiGaps($current, $reference);
             $current = lokasiDbNormalize(lokasiApplyGaps($current, $reference, $gaps));
-            lokasiDbWrite($file, $current);
+            lokasiStoreWrite($projectRoot, $assetsRoot, $current);   // titik kembali ke pano.xml tur masing-masing
             $done['locations'] = count($gaps['locations']);
             $done['links'] = count($gaps['links']);
         }
@@ -431,4 +629,90 @@ function lokasiRestoreApply(string $projectRoot, string $assetsRoot, string $id,
     $done['keys'] = $tr['keys'];
     $done['values'] = $tr['values'];
     return ['done' => $done, 'data' => $current, 'scan' => lokasiRestoreScan($projectRoot, $assetsRoot, $id, $current)];
+}
+
+
+/* ---------- VERSI ONLINE (tab URL Lokasi): apakah server tur sudah memakai data yang disimpan di komputer ini ----------
+   Kasus 9 Des 2026: server memakai lokasi-database.js simpanan 8 Des 20:03 karena deploy hanya meng-upload folder tur; karena itu hotspot
+   kini disimpan di pano.xml tur. Pemeriksaan ini hanya membaca: pano.xml tur dari "base" (hotspot <gvnearby> + isi file) dan nearby-locs.js
+   di server (versi lama belum membaca pano.xml), lalu membandingkan ISINYA (bukan tanggal file: upload lewat ZIP menyimpan jam lokal sebagai GMT). */
+
+/** Jalur file relatif terhadap folder project (garis miring /), mis. assets/main-loader/lokasi-database.js. */
+function lokasiRelPath(string $projectRoot, string $file): string
+{
+    $root = rtrim(str_replace('\\', '/', $projectRoot), '/') . '/';
+    $path = str_replace('\\', '/', $file);
+    return str_starts_with(strtolower($path), strtolower($root)) ? substr($path, strlen($root)) : basename($path);
+}
+
+/** GET tanpa cache: ['code' => status HTTP, 'body' => isi, 'error' => pesan bila gagal]. */
+function lokasiHttpGet(string $url, int $timeout = 12): array
+{
+    if (!preg_match('~^https?://~i', $url) || !function_exists('curl_init')) return ['code' => 0, 'body' => '', 'error' => 'Alamat server tidak bisa dipakai.'];
+    $ch = curl_init($url . (str_contains($url, '?') ? '&' : '?') . '_cms=' . time());
+    curl_setopt_array($ch, [
+        CURLOPT_RETURNTRANSFER => true,
+        CURLOPT_FOLLOWLOCATION => true,
+        CURLOPT_MAXREDIRS => 3,
+        CURLOPT_CONNECTTIMEOUT => 6,
+        CURLOPT_TIMEOUT => $timeout,
+        CURLOPT_SSL_VERIFYPEER => true,
+        CURLOPT_USERAGENT => 'GovirtualTourCMS-LokasiUrl/1.0',
+        CURLOPT_HTTPHEADER => ['Cache-Control: no-cache', 'Pragma: no-cache'],
+    ]);
+    $body = curl_exec($ch);
+    $code = (int) curl_getinfo($ch, CURLINFO_HTTP_CODE);
+    $error = curl_error($ch);
+    if ($body === false) return ['code' => 0, 'body' => '', 'error' => $error !== '' ? $error : 'Server tidak menjawab.'];
+    return ['code' => $code, 'body' => (string) $body, 'error' => $code === 200 ? '' : 'HTTP ' . $code];
+}
+
+/**
+ * Bandingkan tur lokasi $id di server online dengan yang lokal (sejak 9 Des 2026 hotspot ada di pano.xml tur, <gvnearby>).
+ * pano.status: same | old | missing (404) | error | nobase (alamat server kosong) | none (tur tanpa pano.xml lokal).
+ * pano.here = hotspot lokasi ini {local, online (null = pano.xml online belum berisi <gvnearby>), diff}; pano.nearby = same | old.
+ * runtime.status: same (nearby-locs.js di server sudah membaca pano.xml) | old (versi lama: hanya lokasi-database.js) | missing | error | none.
+ */
+function lokasiOnlineCheck(string $projectRoot, string $assetsRoot, string $id, array $local): array
+{
+    $id = lokasiCleanId($id);
+    $panoFile = $id !== '' ? (lokasiTourPanoFiles($projectRoot)[$id] ?? null) : null;
+    $panoPath = $panoFile !== null ? lokasiRelPath($projectRoot, $panoFile) : '';
+    $runtimeRel = 'smart-kit/frontends/badung-ui/js/nearby-locs.js';
+    $hasRuntime = is_file($projectRoot . '/' . $runtimeRel);
+    $base = rtrim(trim((string) ($local['base'] ?? '')), '/');
+    $localText = $panoFile !== null ? (string) @file_get_contents($panoFile) : '';
+    $localAttrs = lokasiPanoAttrsFromText($localText) ?? [];
+    $out = [
+        'base' => $base,
+        'checkedAt' => date('c'),
+        'pano' => ['path' => $panoPath, 'url' => '', 'status' => $panoFile === null ? 'none' : 'nobase', 'error' => '', 'here' => ['local' => count($localAttrs), 'online' => null, 'diff' => 0], 'nearby' => 'old'],
+        'runtime' => ['path' => $hasRuntime ? dirname($runtimeRel, 2) . '/' : '', 'url' => '', 'status' => $hasRuntime ? 'nobase' : 'none', 'error' => ''],
+    ];
+    if (!preg_match('~^https?://[A-Za-z0-9.-]+(?::\d{2,5})?$~', $base)) return $out;
+    $urlOf = static fn(string $rel): string => $base . '/' . implode('/', array_map('rawurlencode', explode('/', $rel)));
+
+    if ($panoFile !== null) {
+        $out['pano']['url'] = $urlOf($panoPath);
+        $got = lokasiHttpGet($out['pano']['url'], 20);
+        if ($got['code'] === 404) $out['pano']['status'] = 'missing';
+        elseif ($got['error'] !== '') { $out['pano']['status'] = 'error'; $out['pano']['error'] = $got['error']; }
+        else {
+            $norm = static fn(string $s): string => trim(str_replace("\r\n", "\n", $s));
+            $out['pano']['status'] = $norm($localText) === $norm($got['body']) ? 'same' : 'old';
+            $online = lokasiPanoAttrsFromText($got['body']);
+            $diff = 0;
+            for ($i = 0, $n = max(count($localAttrs), count($online ?? [])); $i < $n; $i++) if (($localAttrs[$i] ?? null) != ($online[$i] ?? null)) $diff++;
+            $out['pano']['here'] = ['local' => count($localAttrs), 'online' => $online === null ? null : count($online), 'diff' => $diff];
+            $out['pano']['nearby'] = $online !== null && $diff === 0 ? 'same' : 'old';
+        }
+    }
+    if ($hasRuntime) {   // pembaca di server: versi lama nearby-locs.js hanya membaca lokasi-database.js, jadi hotspot di pano.xml diabaikan
+        $out['runtime']['url'] = $urlOf($runtimeRel);
+        $got = lokasiHttpGet($out['runtime']['url']);
+        if ($got['code'] === 404) $out['runtime']['status'] = 'missing';
+        elseif ($got['error'] !== '') { $out['runtime']['status'] = 'error'; $out['runtime']['error'] = $got['error']; }
+        else $out['runtime']['status'] = str_contains($got['body'], LOKASI_PANO_TAG) ? 'same' : 'old';
+    }
+    return $out;
 }

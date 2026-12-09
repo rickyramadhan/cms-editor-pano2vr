@@ -376,6 +376,8 @@ html, body, button, input, select, textarea { font-family: "Plus Jakarta Sans", 
 .sh-job__step.is-ok::before { background: var(--ui-accent, var(--sh-accent)); }
 .sh-job__step.is-fail { color: #b42318; border-color: #fecdca; }
 .sh-job__step.is-fail::before { background: #d92d20; }
+.sh-job__step.is-warn { color: #8a5a00; border-color: #f3d08a; }
+.sh-job__step.is-warn::before { background: #e8a317; }
 .sh-job__what { min-height: 1.4em; font-size: 12.5px; color: var(--ui-muted, var(--sh-muted)); }
 .sh-job__dots { display: flex; flex-wrap: wrap; gap: 4px; }
 .sh-job__dots i { width: 11px; height: 11px; border-radius: 3px; background: rgba(47, 127, 116, .2); }
@@ -402,6 +404,26 @@ html, body, button, input, select, textarea { font-family: "Plus Jakarta Sans", 
 .sh .sh-table tr.is-unbuilt > td:first-child { box-shadow: inset 3px 0 0 #e8a317; }
 .sh .sh-table tr.is-pinning-new > td { background: #fffcf4; }
 .sh .sh-table tr.is-pinning-new > td:first-child { box-shadow: inset 3px 0 0 #d97706; }
+/* Bilah Spreadsheet QC (tanggal Generate Pano2VR -> kolom UPDATE spreadsheet produksi) */
+.sh .sh-qc { margin: 12px 0 4px; padding: 10px 14px; border: 1px solid var(--ui-line, var(--sh-line)); border-radius: 12px; background: #fbfcfe; }
+.sh .sh-qc.is-bad { border-color: #f3d08a; background: #fffaf0; }
+.sh .sh-qc__row { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px 16px; }
+.sh .sh-qc__txt { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 10px; min-width: 0; font-size: 12.5px; color: var(--ui-muted, var(--sh-muted)); }
+.sh .sh-qc__txt > b { color: var(--ui-text, var(--sh-ink)); font-size: 13px; }
+.sh .sh-qc.is-bad .sh-qc__txt > span { color: #8a5a00; }
+.sh .sh-qc__btns { display: flex; flex-wrap: wrap; gap: 6px; }
+.sh .sh-qc__btns > a.translate { display: inline-flex; align-items: center; gap: 6px; text-decoration: none; }
+.sh .sh-qc__panel { display: grid; gap: 12px; margin-top: 12px; padding-top: 12px; border-top: 1px solid var(--ui-line, var(--sh-line)); }
+.sh .sh-qc__steps { margin: 0; padding-left: 20px; font-size: 12.5px; line-height: 1.65; color: var(--ui-text, var(--sh-ink)); }
+.sh .sh-qc__form { display: grid; grid-template-columns: repeat(auto-fit, minmax(260px, 1fr)); gap: 10px; }
+.sh .sh-qc__code { box-sizing: border-box; width: 100%; min-height: 150px; padding: 9px 11px; border: 1px solid #d6dfec; border-radius: 9px; font-family: ui-monospace, Consolas, monospace; font-size: 11.5px; }
+.sh .sh-qc__codebox:empty { display: none; }
+/* Kolom Generate Pano2VR: tanggal export + "Wajib Update Smart Hub" bila export lebih baru dari Update Skin + Smart Kit */
+.sh .sh-p2vr { display: flex; flex-direction: column; align-items: flex-start; gap: 5px; min-width: 150px; }
+.sh .sh-p2vr > b { font-size: 12.5px; font-weight: 650; font-variant-numeric: tabular-nums; white-space: nowrap; }
+.sh .sh-p2vr > small { white-space: nowrap; }
+.sh .sh-table tr.is-p2vr-stale > td { background: #fffaf3; }
+.sh .sh-table tr.is-p2vr-stale > td:first-child { box-shadow: inset 3px 0 0 #c2410c; }
 .sh-packcell { display: grid; gap: 4px; justify-items: start; }
 .sh-pinning-row { display: inline-flex; align-items: center; gap: 6px; flex-wrap: wrap; }
 .sh-pinning-ignore { padding: 2px 7px; border: 1px solid #e6cfa0; border-radius: 999px; background: #fff; color: #8a5a00; font: inherit; font-size: 10.5px; font-weight: 700; cursor: pointer; line-height: 1.4; }

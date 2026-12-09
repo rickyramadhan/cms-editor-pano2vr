@@ -1,5 +1,6 @@
 /* lokasi-url.js — tab CMS "URL Lokasi": daftar URL tur tiap lokasi + hotspot "lokasi terdekat" yang bisa digeser di panorama drone.
- * Data: assets/main-loader/lokasi-database.js (disimpan lewat lokasi-url-save.php). Runtime: smart-kit/frontends/badung-ui/js/nearby-locs.js
+ * Data: hotspot tiap tur di pano.xml tur itu (<gvnearby>), Daftar URL di assets/main-loader/lokasi-database.js; keduanya disimpan lewat
+ * lokasi-url-save.php (lokasiStoreWrite). Runtime: smart-kit/frontends/badung-ui/js/nearby-locs.js
  * (rumus posisi awal defaultPos HARUS sama dengan berkas itu). Judul tujuan ikut masuk ke Audit › Terjemahan (pano.xml). */
 (() => {
     'use strict';
@@ -174,9 +175,22 @@
         if (!player || !ready || dragging) return;
         player.removeHotspots();
         myLinks().forEach((lk, i) => { const p = posOf(i); player.addHotspot('lku_' + i, p.pan, p.tilt, buildMarker(lk, i)); if (locD > 0) use3d('lku_' + i, locD); });   // 3D menempel seperti di tur
-        // hotspot tur ditambahkan SESUDAH penanda lokasi: pemutar menyisipkan hotspot baru paling depan di DOM (= paling bawah), jadi penanda lokasi tetap di atasnya
-        if (showTour) tourHs.forEach((h) => { player.addHotspot('lkt_' + h.id, h.pan, h.tilt, buildTourMarker(h)); if (h.d3 > 0) use3d('lkt_' + h.id, h.d3); });
+        // hotspot tur ditambahkan SESUDAH penanda lokasi: pemutar menyisipkan hotspot baru paling depan di DOM (= paling bawah), jadi penanda lokasi tetap di atasnya.
+        // Di scene udara, jarak 3D hotspot tur juga memakai locD (sama dengan shell.html › syncAir3d) agar ukuran pratinjau CMS sama persis dengan tur.
+        if (showTour) tourHs.forEach((h) => { player.addHotspot('lkt_' + h.id, h.pan, h.tilt, buildTourMarker(h)); if (locD > 0) use3d('lkt_' + h.id, locD); else if (h.d3 > 0) use3d('lkt_' + h.id, h.d3); });
     }
+    $$('[data-lku-vp]').forEach((btn) => btn.addEventListener('click', () => {
+        const mob = btn.dataset.lkuVp === 'mobile';
+        stage.classList.toggle('is-mobile', mob);
+        $$('[data-lku-vp]').forEach((b) => { const on = b === btn; b.classList.toggle('is-on', on); b.setAttribute('aria-pressed', String(on)); });
+        window.dispatchEvent(new Event('resize'));
+        if (player && ready) {
+            setTimeout(() => {
+                try { player.updateSize?.(); locD = Number(player.getCurrentPerspective?.()) || locD; } catch (e) {}
+                renderMarkers();
+            }, 240);
+        }
+    }));
 
     /* ---------- hotspot tur (pano.xml) di panorama drone ini: tampil seperti di tur, bisa digeser, disimpan ke pano.xml ----------
        Tampilan = aturan .bdg-hs dari badung-theme.css milik project (diambil dari berkasnya, bukan salinan) dengan kelas yang sama seperti shell.html › tagHS:
@@ -399,6 +413,49 @@
     search.addEventListener('input', renderRows);
     $$('[data-lku-filter]').forEach((button) => button.addEventListener('click', () => { filter = button.dataset.lkuFilter; $$('[data-lku-filter]').forEach((b) => b.classList.toggle('active', b === button)); renderRows(); }));
 
+    /* ---------- Versi online: apakah tur di server sudah memakai simpanan ini (lokasi-url-online.php, hanya membaca) ----------
+       Sejak 9 Des 2026 hotspot lokasi terdekat disimpan di pano.xml tur (<gvnearby>), jadi cukup upload folder tur. Syaratnya pembaca di server
+       (smart-kit/frontends/badung-ui: nearby-locs.js) sudah versi yang membaca pano.xml; versi lama hanya membaca lokasi-database.js. */
+    const checkOnline = (() => {
+        const box = $('#lkuOnline'), title = $('#lkuOnlineTitle'), msg = $('#lkuOnlineMsg'), again = $('#lkuOnlineBtn');
+        if (!box || !title || !msg || !again) return () => {};
+        const esc = (v) => String(v).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+        const code = (v) => '<code>' + esc(v) + '</code>';
+        const show = (state, head, html) => { box.dataset.state = state; title.textContent = head; msg.innerHTML = html; };
+        let busy = false;
+        async function run() {
+            if (busy) return;
+            busy = true; again.disabled = true;
+            show('checking', 'Versi di server online', 'Memeriksa tur yang dipakai server…');
+            try {
+                const response = await fetch('lokasi-url-online.php', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ csrf: S0.csrf, id_lokasi: selected }) });
+                const r = await response.json().catch(() => ({ success: false, message: 'Respons server tidak valid.' }));
+                if (!response.ok || !r.success) throw new Error(r.message || 'Gagal memeriksa.');
+                const p = r.pano || {}, rt = r.runtime || {}, here = p.here || {}, at = new Date(r.checkedAt);
+                const time = isNaN(at) ? '' : ' (dicek ' + at.toLocaleTimeString('id-ID', { hour: '2-digit', minute: '2-digit' }) + ')';
+                const tourDir = String(p.path || '').replace(/pano\.xml$/, '');
+                const oldReader = rt.status === 'old' || rt.status === 'missing';
+                const rtDir = rt.path || 'smart-kit/frontends/badung-ui/';
+                const rtFiles = code(rtDir + 'js/nearby-locs.js') + ' dan ' + code(rtDir + 'frontend.json');   // dua file saja: folder badung-ui lokal bisa berisi perubahan lain yang belum siap online
+                const readerNote = oldReader ? ' Pembaca hotspot di server juga masih versi lama (hanya membaca lokasi-database.js): upload sekali ' + rtFiles + '; sesudah itu cukup folder tur.' : '';
+                if (p.status === 'nobase') show('muted', 'Versi online belum bisa dicek', 'Isi <b>Alamat server tur online</b> di tab Daftar URL, lalu Simpan.');
+                else if (p.status === 'none') show('muted', 'Versi online belum bisa dicek', 'Lokasi ini belum punya folder tur lokal.');
+                else if (p.status === 'error') show('muted', 'Versi online belum bisa dicek', esc(p.error || 'Server tidak menjawab.') + '. Coba lagi nanti.');
+                else if (p.status === 'missing') show('old', 'Tur ini belum ada di server', code(p.path) + ' tidak ditemukan di server. Upload folder tur ' + code(tourDir) + '.' + readerNote);
+                else if (p.nearby === 'same' && !oldReader) show('same', 'Server online sudah sama', 'Hotspot Drone lokasi ini di server sama dengan yang tersimpan di ' + code(p.path) + time + '.' + (p.status === 'old' ? ' Bagian lain pano.xml (mis. hotspot tur atau terjemahan) masih beda: upload ulang folder tur bila memang sudah diubah.' : ''));
+                else if (p.nearby === 'same') show('old', 'Pembaca hotspot di server masih versi lama', code(p.path) + ' di server sudah benar, tetapi tur online masih membaca posisi dari lokasi-database.js lama. Upload sekali ' + rtFiles + '; sesudah itu cukup upload folder tur.');
+                else {
+                    const n = Math.max(Number(here.local) || 0, Number(here.online) || 0);
+                    const head = here.online === null ? code(p.path) + ' di server belum berisi hotspot lokasi terdekat.' : 'Hotspot Drone lokasi ini: ' + here.diff + ' dari ' + n + ' hotspot di server masih posisi/isi lama.';
+                    show('old', 'Server online masih versi lama', head + ' Simpan di komputer ini sudah benar; hotspot tersimpan di ' + code(p.path) + '. Upload folder tur ' + code(tourDir) + ' ke server, lalu klik Cek lagi.' + readerNote);
+                }
+            } catch (error) { show('muted', 'Versi online belum bisa dicek', esc(error.message)); }
+            busy = false; again.disabled = false;
+        }
+        again.addEventListener('click', run);
+        return run;
+    })();
+
     /* ---------- simpan ---------- */
     async function save() {
         if (!dirty) return;
@@ -423,7 +480,7 @@
                 notes.push(result.message);
             }
             if (baseUrl) { try { const r = await fetch(new URL('pano.xml?v=' + Date.now(), baseUrl), { cache: 'no-store' }); panoXml = new DOMParser().parseFromString(await r.text(), 'application/xml'); readTranslations(); readTourHotspots(); } catch (e) { /* chip terjemahan tetap versi lama */ } }
-            setDirty(); renderLinks(); renderRows(); renderMarkers(); renderTourList(); toast(notes.join(' ')); rescanBadge();
+            setDirty(); renderLinks(); renderRows(); renderMarkers(); renderTourList(); toast(notes.join(' ')); rescanBadge(); checkOnline();
         } catch (error) { setDirty(); renderTourList(); toast('Gagal menyimpan: ' + error.message, 'error'); }
     }
     saveButton.addEventListener('click', save);
@@ -476,14 +533,14 @@
             else items.push(check('bad', 'Titik hotspot dan URL', 'Datanya hilang dan tidak ada memori atau cadangan untuk memulihkannya.'));
             if (l.state === 'ok') items.push(check('ok', 'Pemuat tur (main-loader.js)', 'lokasi-database.js sudah dimuat tur.'));
             else if (l.state === 'missing' && d.state === 'empty') items.push(check('info', 'Pemuat tur (main-loader.js)', 'Belum memuat lokasi-database.js. Dipasang otomatis saat Simpan pertama.'));
-            else if (l.state === 'missing') items.push(check('miss', 'Pemuat tur (main-loader.js)', 'Tidak memuat lokasi-database.js, jadi hotspot tidak tampil di tur. Akan dipasang kembali (cadangan dibuat lebih dulu).'));
+            else if (l.state === 'missing') items.push(check('miss', 'Pemuat tur (main-loader.js)', 'Tidak memuat lokasi-database.js (Daftar URL; dipakai tur yang pano.xml-nya belum berisi hotspot). Akan dipasang kembali (cadangan dibuat lebih dulu).'));
             else if (l.state === 'manual') items.push(check('bad', 'Pemuat tur (main-loader.js)', 'Tidak memuat lokasi-database.js dan susunan kodenya tidak dikenali. Tambahkan <code>lokasi-database.js</code> setelah <code>oi-database.js</code> secara manual.'));
             else items.push(check('bad', 'Pemuat tur (main-loader.js)', 'main-loader.js tidak ditemukan di project ini.'));
             if (!t.local) items.push(check('info', 'Judul di Audit › Terjemahan', 'Lokasi ini belum punya tur di folder project atau belum punya hotspot, jadi tidak ada judul yang perlu diperiksa.'));
             else if (!t.missingKeys && !t.restorableValues) items.push(check('ok', 'Judul di Audit › Terjemahan', t.names + ' judul tujuan sudah ada di pano.xml tur ini.'));
             else items.push(check('miss', 'Judul di Audit › Terjemahan', [t.missingKeys && t.missingKeys + ' dari ' + t.names + ' judul belum ada di pano.xml tur ini (hilang setelah export ulang atau belum pernah disimpan)', t.restorableValues && t.restorableValues + ' terjemahan dapat dikembalikan dari memori pano.xml CMS'].filter(Boolean).join('; ') + '.'));
             const lead = (!missing && d.state === 'empty') ? '<p class="oi-load-note"><b>Belum ada data.</b> Project ini belum memakai titik URL, jadi belum ada yang perlu dipulihkan.</p>'
-                : missing ? '<p class="oi-load-lead"><b>' + missing + ' bagian perlu dipulihkan.</b> Biasanya terjadi setelah tur di-export ulang dari Pano2VR atau berkas assets diganti. Posisi hotspot sendiri tersimpan di lokasi-database.js, di luar pano.xml.</p>'
+                : missing ? '<p class="oi-load-lead"><b>' + missing + ' bagian perlu dipulihkan.</b> Biasanya terjadi setelah tur di-export ulang dari Pano2VR atau berkas assets diganti. Posisi hotspot tersimpan di pano.xml tur, jadi ikut terhapus saat export ulang; dipulihkan dari memori CMS.</p>'
                 : stuck ? '<p class="oi-load-error" role="alert"><b>Ada yang tidak bisa dipulihkan otomatis.</b> Lihat keterangan merah di bawah; bagian lain sudah lengkap.</p>'
                 : '<p class="oi-load-ok"><b>Semuanya lengkap.</b> Tidak ada yang perlu dipulihkan. Titik dan URL diingat otomatis setiap Anda menekan Simpan atau membuka tab ini.</p>';
             body().innerHTML = lead + '<ul class="lku-chk-list">' + items.join('') + '</ul>'
@@ -524,5 +581,5 @@
         }
     })();
 
-    fillAddSelect(); renderLinks(); renderRows(); setDirty(); startPlayer();
+    fillAddSelect(); renderLinks(); renderRows(); setDirty(); startPlayer(); checkOnline();
 })();

@@ -51,6 +51,18 @@ OMNI_LANG = {'id': 'id', 'en': 'en', 'zh': 'zh', 'ar': 'arb'}   # OmniVoice: Ara
 WHISPER_LANG = {'id': 'indonesian', 'en': 'english', 'zh': 'chinese', 'ar': 'arabic'}
 TARGET_RMS = float(RUNTIME.get('target_rms', 0.25))  # setara VO ElevenLabs yang sudah ada (~ -12 dBFS saat bicara)
 CEILING = 0.95
+# Tempo bicara (9 Des 2026): VO RTX terdengar terburu-buru (ID ±6,2 suku kata/dtk, EN ±200 kata/mnt) karena OmniVoice meniru tempo rekaman
+# narator. Kini durasi tiap kelompok dihitung dari target tempo per bahasa. Nilai: (target, batas bawah, batas atas) dalam pace_units per detik
+# audio jadi (jeda antarkalimat ikut dihitung, sama dengan cara VO lama diukur). VO ElevenLabs ZH/AR yang terdengar santai ada di ±4,0–4,2.
+# Bisa diubah per komputer lewat config.json › "pace": {"id": [5.2, 4.8, 5.6]} atau {"id": 5.0}.
+PACE = {'id': (5.2, 4.8, 5.6), 'en': (4.2, 3.9, 4.6), 'zh': (4.1, 3.8, 4.4), 'ar': (4.0, 3.7, 4.3)}
+for _lang, _v in (RUNTIME.get('pace') or {}).items():
+    try:
+        _v = [float(x) for x in _v] if isinstance(_v, (list, tuple)) else [float(_v)]
+        PACE[_lang] = tuple(_v[:3]) if len(_v) >= 3 else (_v[0], _v[0] * 0.92, _v[0] * 1.08)
+    except (TypeError, ValueError, IndexError):
+        pass
+GAP = 0.22   # jeda di antara kelompok kalimat (detik)
 
 
 class Cancelled(Exception):
@@ -228,6 +240,34 @@ def split_text(text, lang):
     return groups or [text]
 
 
+def pace_units(text, lang):
+    """Satuan tempo bicara: suku kata (ID/EN, dari kelompok vokal), aksara Han (ZH), suku kata kasar Arab tanpa harakat (±2,2 huruf)."""
+    if lang == 'zh':
+        return len(re.findall(r'[\u4e00-\u9fff]', text))
+    if lang == 'ar':
+        return sum(max(1, round(len(w) / 2.2)) for w in re.findall(r'[\u0600-\u06FF]+', text))
+    t = text.lower()
+    if lang == 'en':
+        n = 0
+        for w in re.findall(r"[a-z']+", t):
+            g = re.findall(r'[aeiouy]+', w)
+            n += max(1, len(g) - (1 if w.endswith('e') and len(g) > 1 else 0))
+        return n
+    return sum(max(1, len(re.findall(r'[aiueo]+', w))) for w in re.findall(r'[a-z]+', t))
+
+
+def pace_plan(groups, lang, fit=1.0):
+    """Durasi (detik) yang diminta ke OmniVoice per kelompok agar tempo keseluruhan = target. None = tempo bawaan model.
+    fit = panjang audio yang benar-benar keluar dibanding durasi yang diminta (dipelajari per bahasa di stats.json)."""
+    target = PACE.get(lang)
+    units = [pace_units(g, lang) for g in groups]
+    total = sum(units)
+    if not target or total < 12:   # teks sangat pendek: tempo bawaan saja
+        return None, units
+    budget = max(total / target[0] - GAP * (len(groups) - 1), total / target[0] * 0.6)
+    return [max(1.0, budget * u / total / max(0.5, fit)) for u in units], units
+
+
 # ---------- kemiripan transkripsi Whisper dengan naskah (sama dengan tools/narasi/generate.py) ----------
 def similarity(a, b, lang):
     def spell(s):
@@ -368,6 +408,8 @@ def run_job(path, job):
         S.set(gpu=S.worker['gpu'], pct=14)
         groups = split_text(text, lang)
         total_steps = 32 * len(groups)
+        plan, units = pace_plan(groups, lang, float(STATS.get('pace_fit_' + lang, 1.0)))
+        pace_t = PACE.get(lang)
         best = None
         lo = 14.0
         for t in range(tries):
@@ -390,20 +432,37 @@ def run_job(path, job):
             th = threading.Thread(target=follow, daemon=True); th.start()
             try:
                 import numpy as np
-                pieces, empty = [], False
-                for i, g in enumerate(groups):   # satu potongan per panggilan: batch kecil supaya muat di VRAM 4 GB (batch besar tumpah ke RAM dan 10x lebih lambat)
-                    piece = np.asarray(MODEL.generate(text=g, language=OMNI_LANG.get(lang), voice_clone_prompt=PROMPT,
-                                                      audio_chunk_threshold=999.0)[0], dtype=np.float32).reshape(-1)
-                    if len(piece) < int(0.3 * SR):   # sesekali model mengembalikan audio kosong: ulangi potongan ini sekali dengan seed lain
-                        log('  potongan %d kosong, diulang dengan seed lain' % (i + 1))
-                        torch.manual_seed(5000 + 10 * t + i)
+
+                def synth(plan):
+                    pieces, empty, spoken = [], False, 0
+                    for i, g in enumerate(groups):   # satu potongan per panggilan: batch kecil supaya muat di VRAM 4 GB (batch besar tumpah ke RAM dan 10x lebih lambat)
+                        kw = {'duration': round(plan[i], 2)} if plan else {}
                         piece = np.asarray(MODEL.generate(text=g, language=OMNI_LANG.get(lang), voice_clone_prompt=PROMPT,
-                                                          audio_chunk_threshold=999.0)[0], dtype=np.float32).reshape(-1)
-                    empty = empty or len(piece) < int(0.3 * SR)
-                    pieces.append(piece)
-                    if i < len(groups) - 1:
-                        pieces.append(np.zeros(int(0.22 * SR), dtype=np.float32))
-                audio = np.concatenate(pieces)
+                                                          audio_chunk_threshold=999.0, **kw)[0], dtype=np.float32).reshape(-1)
+                        if len(piece) < int(0.3 * SR):   # sesekali model mengembalikan audio kosong: ulangi potongan ini sekali dengan seed lain
+                            log('  potongan %d kosong, diulang dengan seed lain' % (i + 1))
+                            torch.manual_seed(5000 + 10 * t + i)
+                            piece = np.asarray(MODEL.generate(text=g, language=OMNI_LANG.get(lang), voice_clone_prompt=PROMPT,
+                                                              audio_chunk_threshold=999.0, **kw)[0], dtype=np.float32).reshape(-1)
+                        empty = empty or len(piece) < int(0.3 * SR)
+                        spoken += len(piece)
+                        pieces.append(piece)
+                        if i < len(groups) - 1:
+                            pieces.append(np.zeros(int(GAP * SR), dtype=np.float32))
+                    if plan and not empty:
+                        learn('pace_fit_' + lang, (spoken / SR) / sum(plan))
+                    return np.concatenate(pieces), empty
+
+                audio, empty = synth(plan)
+                pace = sum(units) / (len(audio) / SR) if len(audio) else 0.0
+                if plan and not empty and not (pace_t[1] <= pace <= pace_t[2]):
+                    # di luar batas santai: buat ulang sekali, durasi dikoreksi sebanding (tempo berbanding terbalik dengan durasi)
+                    log('  tempo %.2f di luar %.1f–%.1f, dibuat ulang lebih %s' % (pace, pace_t[1], pace_t[2], 'santai' if pace > pace_t[2] else 'cepat'))
+                    plan = [d * pace / pace_t[0] for d in plan]
+                    total_steps += 32 * len(groups)
+                    S.set(stage='Menyesuaikan tempo bicara' + (' · percobaan %d' % (t + 1) if t else ''))
+                    audio, empty = synth(plan)
+                    pace = sum(units) / (len(audio) / SR) if len(audio) else 0.0
                 torch.cuda.empty_cache()
             finally:
                 done.set(); th.join()
@@ -424,11 +483,12 @@ def run_job(path, job):
             log('  terdengar:', heard.strip())
             learn('asr', time.time() - t1)
             S.timer = None
-            log(job['location'], job['audioCode'], 'percobaan', t + 1, 'kemiripan %.2f' % score, '%.1f dtk' % (len(audio) / SR))
-            if best is None or score > best[0]:
-                best = (score, audio)
+            pace_ok = not plan or pace_t[1] <= pace <= pace_t[2]
+            log(job['location'], job['audioCode'], 'percobaan', t + 1, 'kemiripan %.2f' % score, '%.1f dtk' % (len(audio) / SR), 'tempo %.2f' % pace)
+            if best is None or (pace_ok, score) > (best[2], best[0]):
+                best = (score, audio, pace_ok, pace)
             lo = hi
-            if score >= 0.86:   # Whisper kecil sering salah menulis nama tempat; di atas ini pengucapan sudah benar
+            if score >= 0.86 and pace_ok:   # Whisper kecil sering salah menulis nama tempat; di atas ini pengucapan sudah benar
                 break
         if best is None:
             raise RuntimeError('Mesin RTX menghasilkan audio kosong untuk teks ini %d kali. Ubah sedikit teksnya (mis. pecah kalimat yang sangat panjang) lalu coba lagi.' % tries)
@@ -451,11 +511,12 @@ def run_job(path, job):
             'engine': 'rtx', 'label': 'RTX', 'model': 'OmniVoice', 'voice': 'suara narator', 'gpu': S.worker['gpu'],
             'created': datetime.now().astimezone().isoformat(timespec='seconds'), 'duration': dur, 'asr': round(best[0], 2),
             'textHash': hashlib.sha1(job['text'].strip().encode('utf-8')).hexdigest()[:12],
+            'pace': round(best[3], 2), 'paceTarget': pace_t[0] if pace_t else None,   # tempo bicara (pace_units/dtk), lihat PACE
         }
         write_json(meta_path, meta)
         S.set(state='done', stage='Selesai', pct=100, eta=0, finishedAt=time.time(),
               result={'duration': dur, 'asr': round(best[0], 2), 'file': job.get('file') or target.name, 'gpu': S.worker['gpu']})
-        log(job['location'], job['audioCode'], 'selesai', dur, 'dtk, kemiripan %.2f' % best[0])
+        log(job['location'], job['audioCode'], 'selesai', dur, 'dtk, kemiripan %.2f, tempo %.2f' % (best[0], best[3]))
     except Cancelled:
         S.timer = None
         S.set(state='cancelled', stage='Dibatalkan', finishedAt=time.time(), eta=0)

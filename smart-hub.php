@@ -15,6 +15,8 @@ require_once __DIR__ . '/includes/bootstrap.php';
 require_once __DIR__ . '/project-manager.php';
 require_once __DIR__ . '/includes/inspector-lib.php';
 require_once __DIR__ . '/includes/hotspot-load.php';
+require_once __DIR__ . '/includes/smart-hub-guard.php';
+require_once __DIR__ . '/includes/qc-sheet.php';          // tanggal Generate Pano2VR → kolom UPDATE spreadsheet produksi (Apps Script)   // kolom Generate Pano2VR (gginfo.json) + langkah "Jaga konten" Update Skin + Smart Kit
 
 const SH_ID_RE = '~^[a-z0-9][a-z0-9_-]{0,40}$~';
 
@@ -99,7 +101,7 @@ function shWebUrl(string $absDir): string
     return str_starts_with(strtolower($d) . '/', $base . '/') ? '/' . implode('/', array_map('rawurlencode', explode('/', trim(substr($d, strlen($base)), '/')))) . '/' : '';
 }
 
-function shStatus(array $st, array $tours): array
+function shStatus(array $st, array $tours, ?array $updates = null): array
 {
     $rows = [];
     foreach ($tours as $id => $t) {
@@ -120,6 +122,7 @@ function shStatus(array $st, array $tours): array
                     // Pengingat kurasi: layanan aktif (tidak ditolak) yang belum berlencana "Terverifikasi"
                     'belumVerif' => count(array_filter((array) ($content['SERVICES'] ?? []), static fn($s) => is_array($s) && empty($s['hidden']) && empty($s['verified'])))]],
             'pinning' => $pinning,
+            'p2vr' => $updates !== null ? shgExportState($id, $t['dir'], $updates) : null,   // export Pano2VR vs Update Skin + Smart Kit terakhir (null = tidak diminta)
             'applied' => $applied !== '', 'appliedSrc' => $applied,
             'ready' => shReadiness(is_array($content) ? $content : null, (int) $scenes, is_file($packDir . '/pins.json') ? count((array) json_decode((string) file_get_contents($packDir . '/pins.json'), true)) : 0), 'runtimeReady' => $runtimeReady,
         ];
@@ -521,6 +524,11 @@ function shApply(array $st, array $tour, bool $on): string
     // Tag yang sudah terpasang menentukan ke mana tur memuat Smart Kit (mis. ../smart-kit/ = salinan deploy di folder proyek).
     // Menerapkan ulang tidak boleh memindahkannya ke alamat bawaan CMS (/smart-kit/); untuk mengganti alamat, Lepas dulu lalu Terapkan.
     if (preg_match('~<script\b[^>]*\bsrc=["\']([^"\']*smart-kit/)boot\.js~i', $html, $existingTag)) $st['url'] = $existingTag[1];
+    // Folder proyek punya salinan Smart Kit (mis. badung/smart-kit hasil deploy-region): tag selalu relatif ../smart-kit/ agar folder proyek
+    // tetap jalan saat di-zip/dipindah, juga untuk index.html baru dari export Pano2VR dan tag lama berjalur absolut /smart-kit/.
+    // Alamat lain yang sengaja dipasang (mis. https://...) tetap dihormati. Permintaan user 9 Des 2026.
+    $projectKit = dirname(str_replace('\\', '/', $tour['dir'])) . '/smart-kit';
+    if (is_file($projectKit . '/boot.js') && (empty($existingTag) || $existingTag[1] === '/smart-kit/')) $st['url'] = shRelativeFileUrl($tour['dir'], $projectKit) . '/';
     if ($on) {
         if (!is_file($st['path'] . '/packs/' . $st['wilayah'] . '/' . $tour['id'] . '/scenes.js')) throw new RuntimeException('Paket belum dibangun; jalankan "Bangun paket" dulu.');
         $pos = strripos($clean, '</body>');
@@ -531,7 +539,11 @@ function shApply(array $st, array $tour, bool $on): string
     }
     shBackup($tour['dir'], 'index.html');
     if (file_put_contents($index, $new, LOCK_EX) === false) throw new RuntimeException('index.html gagal ditulis.');
-    return $on ? 'Smart Kit diterapkan' : 'Smart Kit dilepas (kembali ke skin bawaan)';
+    if (!$on) return 'Smart Kit dilepas (kembali ke skin bawaan)';
+    // tag relatif memuat salinan Smart Kit di folder proyek: lokasi baru belum punya paket di sana sampai deploy-<wilayah>.bat dijalankan
+    if (str_starts_with($st['url'], '../') && !is_file($projectKit . '/packs/' . $st['wilayah'] . '/' . $tour['id'] . '/scenes.js'))
+        return 'Smart Kit diterapkan (' . $st['url'] . '); paket lokasi ini belum ada di ' . basename(dirname($projectKit)) . '/smart-kit, jalankan deploy-' . $st['wilayah'] . '.bat agar tur memuatnya';
+    return 'Smart Kit diterapkan';
 }
 
 /* ------------------------------ pratinjau data ------------------------------ */
@@ -592,7 +604,7 @@ function shState(array $project): array
         'settings' => $st, 'kitOk' => $kitOk, 'isAdmin' => cmsIsAdmin(),
         'catalog' => $kitOk ? shCatalog($st) : null, 'icons' => $kitOk ? shIcons($st) : [],
         'hub' => $kitOk ? shReadHub($st) : null, 'hubFile' => shHubFile($st), 'hubExists' => is_file(shHubFile($st)),
-        'locations' => $kitOk ? shStatus($st, $tours) : [], 'inspector' => ivBadges((string) $project['id'], array_keys($tours)), 'videos' => shVideos($project),
+        'locations' => $kitOk ? shStatus($st, $tours, shgUpdatesRead($project)) : [], 'qcSheet' => qcSheetPublic($project, $tours), 'inspector' => ivBadges((string) $project['id'], array_keys($tours)), 'videos' => shVideos($project),
         'cmsOrigin' => ((!empty($_SERVER['HTTPS']) && $_SERVER['HTTPS'] !== 'off') ? 'https' : 'http') . '://' . ($_SERVER['HTTP_HOST'] ?? 'localhost'),
     ];
 }
@@ -800,8 +812,9 @@ function shMoveWebElements(array $tour, array $moves): int
 }
 
 /**
- * Satu klik untuk satu lokasi: ① terapkan template skin project (skin.js + merapikan index.html + setup), ② bangun paket Smart Kit dan
- * terapkan, ③ salin berkas hasil bangun (scenes, pin, thumbnail) ke salinan smart-kit di folder proyek bila ada.
+ * Satu klik untuk satu lokasi: ① terapkan template skin project (skin.js + merapikan index.html + setup), ② jaga konten CMS yang hilang
+ * karena export ulang Pano2VR (video intro, VO, pin Objek Info, URL Lokasi; includes/smart-hub-guard.php), ③ bangun paket Smart Kit dan
+ * terapkan, ④ salin berkas hasil bangun (scenes, pin, thumbnail) ke salinan smart-kit di folder proyek bila ada.
  * Tiap langkah berdiri sendiri: gagal di satu langkah tidak membatalkan yang lain, dan semuanya dilaporkan.
  * content.json (konten sunting tim) tidak pernah disalin ke salinan tur.
  */
@@ -819,7 +832,14 @@ function shUpdateSkinStep(array $project, string $id, array $tour): array
     } catch (Throwable $e) { return ['ok' => false, 'state' => 'fail', 'message' => '① Skin GAGAL: ' . $e->getMessage()]; }
 }
 
-/** Langkah ② : bangun paket Smart Kit + terapkan HUD (sama dengan "Aktifkan Smart Kit"). Langkah terlama (Python membuat thumbnail). */
+/** Langkah ② : jaga konten (sebelum paket dibangun, supaya paket membaca pano.xml yang sudah lengkap). Hanya menambah yang hilang. */
+function shUpdateGuardStep(array $project, array $st, string $id, array $tour): array
+{
+    try { return shgProtect($project, $st, $id, $tour); }
+    catch (Throwable $e) { return ['ok' => false, 'state' => 'fail', 'message' => '② Jaga konten GAGAL: ' . $e->getMessage()]; }
+}
+
+/** Langkah ③ : bangun paket Smart Kit + terapkan HUD (sama dengan "Aktifkan Smart Kit"). Langkah terlama (Python membuat thumbnail). */
 function shUpdateKitStep(array $st, string $id, array $tour): array
 {
     try {
@@ -828,25 +848,26 @@ function shUpdateKitStep(array $st, string $id, array $tour): array
         $content = is_file($packDir . '/content.json') ? json_decode((string) file_get_contents($packDir . '/content.json'), true) : null;
         $pinsFile = shPinsFile($st, $id);
         $readiness = shReadiness(is_array($content) ? $content : null, 0, is_file($pinsFile) ? count((array) json_decode((string) file_get_contents($pinsFile), true)) : 0);
-        return ['ok' => true, 'state' => 'ok', 'message' => '② Smart Kit: ' . $appliedKit . '. Kesiapan konten ' . $readiness['score'] . '%' . ($readiness['todo'] ? ' (masih perlu: ' . implode('; ', array_slice($readiness['todo'], 0, 3)) . ')' : '') . '.'];
-    } catch (Throwable $e) { return ['ok' => false, 'state' => 'fail', 'message' => '② Smart Kit GAGAL: ' . $e->getMessage()]; }
+        return ['ok' => true, 'state' => 'ok', 'message' => '③ Smart Kit: ' . $appliedKit . '. Kesiapan konten ' . $readiness['score'] . '%' . ($readiness['todo'] ? ' (masih perlu: ' . implode('; ', array_slice($readiness['todo'], 0, 3)) . ')' : '') . '.'];
+    } catch (Throwable $e) { return ['ok' => false, 'state' => 'fail', 'message' => '③ Smart Kit GAGAL: ' . $e->getMessage()]; }
 }
 
-/** Langkah ③ : salin hasil build ke smart-kit di folder proyek (salinan yang dimuat tur). */
+/** Langkah ④ : salin hasil build ke smart-kit di folder proyek (salinan yang dimuat tur). */
 function shUpdateCopyStep(array $project, array $st, string $id): array
 {
     try {
         $hasCopy = shDeployedKitDir($project, $st) !== null;
         $n = shPublishPackFiles($project, $st, $id, ['scenes.js', 'pins.js', 'pins.json', 'img/scenes']);
-        return ['ok' => true, 'state' => $hasCopy ? 'ok' : 'skip', 'count' => $n, 'message' => $hasCopy ? '③ Salinan tur (smart-kit di folder proyek): ' . ($n > 0 ? $n . ' berkas diperbarui' : 'sudah sama') . '.' : ''];
-    } catch (Throwable $e) { return ['ok' => false, 'state' => 'fail', 'count' => 0, 'message' => '③ Salinan tur GAGAL: ' . $e->getMessage()]; }
+        return ['ok' => true, 'state' => $hasCopy ? 'ok' : 'skip', 'count' => $n, 'message' => $hasCopy ? '④ Salinan tur (smart-kit di folder proyek): ' . ($n > 0 ? $n . ' berkas diperbarui' : 'sudah sama') . '.' : ''];
+    } catch (Throwable $e) { return ['ok' => false, 'state' => 'fail', 'count' => 0, 'message' => '④ Salinan tur GAGAL: ' . $e->getMessage()]; }
 }
 
-/** Ketiga langkah sekaligus untuk satu lokasi (dipakai bila klien tidak mengirim `step`). Tombol di CMS memanggil langkah satu per satu agar progresnya terlihat. */
+/** Keempat langkah sekaligus untuk satu lokasi (dipakai bila klien tidak mengirim `step`). Tombol di CMS memanggil langkah satu per satu agar progresnya terlihat. */
 function shUpdateSkinAndKit(array $project, array $st, string $id, array $tour): array
 {
-    $lines = []; $ok = true; $steps = ['skin' => 'skip', 'kit' => 'fail', 'copy' => 0];
+    $lines = []; $ok = true; $steps = ['skin' => 'skip', 'guard' => 'fail', 'kit' => 'fail', 'copy' => 0];
     $s = shUpdateSkinStep($project, $id, $tour); $lines[] = $s['message']; $steps['skin'] = $s['state']; if (!$s['ok']) $ok = false;
+    $g = shUpdateGuardStep($project, $st, $id, $tour); $lines[] = $g['message']; $steps['guard'] = $g['state']; if (!$g['ok']) $ok = false;
     $k = shUpdateKitStep($st, $id, $tour); $lines[] = $k['message']; if (!$k['ok']) $ok = false; else $steps['kit'] = 'ok';
     if ($k['ok']) {
         $c = shUpdateCopyStep($project, $st, $id); $steps['copy'] = $c['count']; if ($c['message'] !== '') $lines[] = $c['message']; if (!$c['ok']) $ok = false;
@@ -860,6 +881,7 @@ function shStepRun(string $op, string $step, array $project, array $st, string $
     $ok = static fn(string $message = '') => ['ok' => true, 'state' => 'ok', 'message' => $message];
     switch ($op . ':' . $step) {
         case 'update_skin_kit:skin': return shUpdateSkinStep($project, $id, $tour);
+        case 'update_skin_kit:guard': return shUpdateGuardStep($project, $st, $id, $tour);
         case 'update_skin_kit:kit': return shUpdateKitStep($st, $id, $tour);
         case 'update_skin_kit:copy': return shUpdateCopyStep($project, $st, $id);
     }
@@ -887,6 +909,7 @@ function shStepFinish(string $op, array $project, array $doneIds, array $failedI
     if ($op === 'update_skin_kit') {
         cmsAudit('smartkit.update_skin_kit', ['lokasi' => array_merge($doneIds, $failedIds), 'gagal' => $failedIds]);
         ivMarkStale($pid, $doneIds, 'skin + Smart Kit diperbarui');
+        try { shgUpdatesRecord($project, $doneIds, shTours((string) $project['path'])); } catch (Throwable) { /* hanya untuk kolom Generate Pano2VR */ }
     } elseif ($op === 'activate') {
         cmsAudit('smartkit.aktifkan', ['lokasi' => array_merge($doneIds, $failedIds)]);
         ivMarkStale($pid, $doneIds, 'Smart Kit diaktifkan');
@@ -999,13 +1022,25 @@ if (!defined('SMART_HUB_INCLUDE_ONLY')) {
         if ($op === 'state') cmsJsonResponse(['success' => true, 'state' => shState($project)]);
         if (in_array($op, ['save_settings', 'apply', 'unapply', 'upload_logo', 'activate', 'update_skin_kit'], true)) cmsRequireAdmin('Pengaturan Smart Kit, logo, Terapkan, dan Lepas');
         if ($op === 'save_settings') { shSaveSettings((string) $project['id'], (array) ($payload['settings'] ?? [])); cmsJsonResponse(['success' => true, 'message' => 'Pengaturan Smart Kit project disimpan.', 'state' => shState(activeProject())]); }
+        if (str_starts_with($op, 'qc_sheet_')) {   // Spreadsheet QC (includes/qc-sheet.php): tanggal Generate Pano2VR → kolom UPDATE spreadsheet produksi
+            if ($op !== 'qc_sheet_sync') cmsRequireAdmin('Sambungan spreadsheet QC');
+            $qcTours = shTours((string) $project['path']);
+            if ($op === 'qc_sheet_script') cmsJsonResponse(['success' => true, 'code' => qcSheetScript($project)]);
+            if ($op === 'qc_sheet_save') qcSheetSave($project, (array) ($payload['qc'] ?? []));
+            if ($op !== 'qc_sheet_save' && $op !== 'qc_sheet_sync') throw new RuntimeException('Aksi spreadsheet tidak dikenal.');
+            $qcPrefix = $op === 'qc_sheet_save' ? 'Sambungan spreadsheet QC disimpan. ' : '';
+            if (qcSheetRead($project)['url'] === '') cmsJsonResponse(['success' => true, 'ok' => true, 'message' => $qcPrefix . 'Isi URL aplikasi web untuk mulai mengirim.', 'qcSheet' => qcSheetPublic($project, $qcTours)]);
+            try { $qcResult = qcSheetSync($project, $qcTours, $op === 'qc_sheet_save' || !empty($payload['all'])); }
+            catch (Throwable $e) { cmsJsonResponse(['success' => true, 'ok' => false, 'message' => $qcPrefix . 'Pengiriman ke spreadsheet gagal: ' . $e->getMessage(), 'qcSheet' => qcSheetPublic($project, $qcTours)]); }
+            cmsJsonResponse(['success' => true, 'ok' => true, 'message' => $qcPrefix . qcSheetMessage($qcResult), 'result' => $qcResult, 'qcSheet' => qcSheetPublic($project, $qcTours)]);
+        }
         $st = shSettings($project);
         if (!is_file($st['path'] . '/hub-catalog.json')) throw new RuntimeException('Smart Kit belum terhubung: atur folder Smart Kit di Pengaturan.');
         $tours = shTours((string) $project['path']);
         $pick = static function (array $ids) use ($tours): array { $out = []; foreach ($ids as $id) { $id = cmsCleanKey((string) $id); if (!isset($tours[$id])) throw new RuntimeException('Lokasi tidak ditemukan: ' . $id); $out[$id] = $tours[$id]; } if (!$out) throw new RuntimeException('Pilih minimal satu lokasi.'); return $out; };
         /* Proses bertahap (panel progres di tab Lokasi): satu langkah untuk satu lokasi per permintaan; `step=finish` menutup proses.
            Kegagalan langkah dilaporkan lewat `ok:false` (HTTP 200) agar klien lanjut ke lokasi berikutnya. Tanpa `step`, op berjalan seperti semula (semua langkah sekaligus). */
-        $stepOps = ['update_skin_kit' => ['skin', 'kit', 'copy'], 'activate' => ['build', 'apply'], 'build' => ['pack', 'runtime'], 'apply' => ['run'], 'unapply' => ['run']];
+        $stepOps = ['update_skin_kit' => ['skin', 'guard', 'kit', 'copy'], 'activate' => ['build', 'apply'], 'build' => ['pack', 'runtime'], 'apply' => ['run'], 'unapply' => ['run']];
         $step = (string) ($payload['step'] ?? '');
         if ($step !== '' && isset($stepOps[$op])) {
             if ($step === 'finish') {
@@ -1190,6 +1225,7 @@ if (!defined('SMART_HUB_INCLUDE_ONLY')) {
                 foreach ($pick((array) ($payload['locations'] ?? [])) as $id => $t) $results[] = shUpdateSkinAndKit($project, $st, (string) $id, $t);
                 cmsAudit('smartkit.update_skin_kit', ['lokasi' => array_column($results, 'id'), 'gagal' => array_column(array_filter($results, static fn($r) => !$r['ok']), 'id')]);
                 ivMarkStale((string) $project['id'], array_column(array_filter($results, static fn($r) => $r['ok']), 'id'), 'skin + Smart Kit diperbarui');
+                try { shgUpdatesRecord($project, array_column(array_filter($results, static fn($r) => $r['ok']), 'id'), $tours); } catch (Throwable) { /* hanya untuk kolom Generate Pano2VR */ }
                 $okN = count(array_filter($results, static fn($r) => $r['ok']));
                 cmsJsonResponse(['success' => $okN > 0, 'message' => $okN . ' dari ' . count($results) . ' lokasi diperbarui (skin + Smart Kit).', 'results' => $results, 'state' => shState($project)]);
             case 'pinning_ignore':

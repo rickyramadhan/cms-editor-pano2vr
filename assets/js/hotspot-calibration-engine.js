@@ -154,14 +154,16 @@
       it.rects = () => oiRects(m.id);
       items.push(it);
     }
-    const db = window.LOKASI_DATABASE, slug = (String(window.SMART_PACK_URL || '').split('/packs/')[1] || '').split('/')[1] || '';
+    const ldb = window.LOKASI_DATABASE, slug = (String(window.SMART_PACK_URL || '').split('/packs/')[1] || '').split('/')[1] || '';
     const gd = window.GLOBAL_DATABASE && window.GLOBAL_DATABASE[slug];
-    if (db && gd && String(gd.drone || '') === String(window.SmartKit.scenes.cur()) && window.__bdgLocs) {
-      for (const lk of (db.links?.[slug] || [])) {
-        const loc = db.locations?.[lk.to]; if (!loc || lk.hidden || !Number.isFinite(+lk.pan) || !Number.isFinite(+lk.tilt) || lk.pan === null || lk.tilt === null) continue;
-        const it = { key: 'n:' + lk.to, kind: 'near', id: lk.to, source: 'lokasi', sourceSlug: slug, label: loc.name, pan: +lk.pan, tilt: +lk.tilt };
+    // runtime baru: daftar hidup dari pano.xml (<gvnearby>, sejak 9 Des 2026) lewat __bdgLocs.links(); runtime lama: lokasi-database.js
+    const nearLinks = window.__bdgLocs && window.__bdgLocs.links ? window.__bdgLocs.links() : (ldb?.links?.[slug] || []);
+    if (gd && String(gd.drone || '') === String(window.SmartKit.scenes.cur()) && window.__bdgLocs) {
+      for (const lk of nearLinks) {
+        const name = lk.name || ldb?.locations?.[lk.to]?.name || ''; if (!name || lk.hidden || !Number.isFinite(+lk.pan) || !Number.isFinite(+lk.tilt) || lk.pan === null || lk.tilt === null) continue;
+        const it = { key: 'n:' + lk.to, kind: 'near', id: lk.to, source: 'lokasi', sourceSlug: slug, label: name, pan: +lk.pan, tilt: +lk.tilt };
         it.move = (p, t) => { lk.pan = normPan(p); lk.tilt = t; window.__bdgLocs.rebuild(); it.pan = lk.pan; it.tilt = t; };
-        it.rects = () => nearRects(loc.name);
+        it.rects = () => nearRects(name);
         items.push(it);
       }
     }
@@ -255,11 +257,12 @@
     for (let i = 0; i < 160 && !(window.pano && window.SmartKit && window.SmartKit.scenes && window.SmartKit.scenes.cur && window.SmartKit.scenes.cur()); i++) await sleep(250);
     if (!(window.pano && window.SmartKit?.scenes?.cur?.())) throw new Error('Tur belum siap dimuat.');
     try { await window.SmartKit.ready; } catch (e) { /* lanjut */ }
-    // data lokasi terdekat (LOKASI_DATABASE, hotspot "lokasi terdekat" Badung) dimuat main-loader belakangan: tunggu paling lama 6 dtk,
-    // TETAPI hanya pada tur yang memang memakainya (frontend badung-ui atau ada skrip lokasi-database). Tur lain (mis. Kotabaru) tidak pernah
-    // punya data itu, jadi dulu selalu menunggu 6 dtk penuh tanpa guna.
+    // hotspot "lokasi terdekat" Badung (nearby-locs.js) dibangun belakangan dari pano.xml (<gvnearby>) atau lokasi-database.js lama: tunggu paling
+    // lama 6 dtk, TETAPI hanya pada tur yang memang memakainya (frontend badung-ui atau ada skrip lokasi-database). Tur lain (mis. Kotabaru) tidak
+    // pernah punya data itu, jadi dulu selalu menunggu 6 dtk penuh tanpa guna. Runtime baru memberi window.__bdgLocsReady (selesai dibangun).
     const usesLokasiDb = document.documentElement.dataset.smtFrontend === 'badung-ui' || !!document.querySelector('script[src*="lokasi-database"]');
-    for (let i = 0; usesLokasiDb && i < 24 && window.LOKASI_DATABASE === undefined; i++) await sleep(250);
+    for (let i = 0; usesLokasiDb && i < 24 && !window.__bdgLocsReady && window.LOKASI_DATABASE === undefined; i++) await sleep(250);
+    if (usesLokasiDb && window.__bdgLocsReady) await Promise.race([window.__bdgLocsReady, sleep(6000)]);
     // intro skin tur (pilihan suara + teaser): Badung = window.TemplateSkin (?cms_preview kadang sudah dibuang skin Pano2VR dari alamat sebelum dibaca), Jakarta = window.JakartaOnboarding
     // (tanpa lompatan cms_preview sama sekali). Keduanya dilewati di sini dengan langkah yang sama seperti lompatan aslinya: tanpa suara, splash suara dianggap sudah dijawab, finish().
     const intro = window.TemplateSkin || window.JakartaOnboarding, P = window.pano;

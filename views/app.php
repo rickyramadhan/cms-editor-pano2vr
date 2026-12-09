@@ -900,14 +900,42 @@
             <select id="videoLocation" hidden><option value="<?= e($selectedId) ?>" data-path="<?= e($detectedTours[$selectedId]['path'] ?? '') ?>" data-online="<?= e(json_encode($videoOnlineBases, JSON_UNESCAPED_SLASHES)) ?>" selected><?= e($selectedId) ?></option></select>
             <div class="video-grid">
                 <article class="video-card">
-                    <div class="video-card-head"><div><strong>Mobile</strong><small id="mobileFileName">video/mobile.webm / .mp4</small></div><span id="mobileStatus" class="media-status">Memeriksa…</span></div>
+                    <div class="video-card-head">
+                        <div>
+                            <strong>Mobile</strong>
+                            <small id="mobileFileName">video/mobile.webm / .mp4</small>
+                            <small class="video-meta-info" id="mobileMeta" hidden></small>
+                        </div>
+                        <div class="video-card-head-actions">
+                            <button type="button" class="video-load-btn" id="mobileLoadBtn" data-video-load="mobile" title="Muat ulang video &amp; cek update terbaru">
+                                <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M21 12a9 9 0 1 1-2.64-6.36"/><path d="M21 3v6h-6"/></svg>
+                                <span>Load</span>
+                            </button>
+                            <span id="mobileStatus" class="media-status">Memeriksa…</span>
+                        </div>
+                    </div>
+                    <div class="video-card-note is-update" id="mobileUpdateBanner" hidden><b>!</b><div class="video-update-body"><span class="video-update-text"></span><button type="button" class="video-pull-btn" data-video-pull="mobile">Ambil &amp; Simpan</button></div></div>
                     <p class="video-card-note is-online" id="mobileOnline" hidden><b>↗</b><span></span></p>
                     <p class="video-card-note" id="mobileNote" hidden><b>i</b>Versi mobile belum ada. Tur memakai video desktop yang dipotong otomatis agar memenuhi layar ponsel; unggah video mobile bila ingin hasil yang pas.</p>
                     <video id="mobilePreview" controls playsinline></video>
                     <label class="upload-box"><span>Pilih video mobile (WebM/MP4)</span><input type="file" id="mobileFile" accept="video/webm,video/mp4,.webm,.mp4"></label>
                 </article>
                 <article class="video-card">
-                    <div class="video-card-head"><div><strong>Desktop</strong><small id="desktopFileName">video/desktop.webm / .mp4</small></div><span id="desktopStatus" class="media-status">Memeriksa…</span></div>
+                    <div class="video-card-head">
+                        <div>
+                            <strong>Desktop</strong>
+                            <small id="desktopFileName">video/desktop.webm / .mp4</small>
+                            <small class="video-meta-info" id="desktopMeta" hidden></small>
+                        </div>
+                        <div class="video-card-head-actions">
+                            <button type="button" class="video-load-btn" id="desktopLoadBtn" data-video-load="desktop" title="Muat ulang video &amp; cek update terbaru">
+                                <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M21 12a9 9 0 1 1-2.64-6.36"/><path d="M21 3v6h-6"/></svg>
+                                <span>Load</span>
+                            </button>
+                            <span id="desktopStatus" class="media-status">Memeriksa…</span>
+                        </div>
+                    </div>
+                    <div class="video-card-note is-update" id="desktopUpdateBanner" hidden><b>!</b><div class="video-update-body"><span class="video-update-text"></span><button type="button" class="video-pull-btn" data-video-pull="desktop">Ambil &amp; Simpan</button></div></div>
                     <p class="video-card-note is-online" id="desktopOnline" hidden><b>↗</b><span></span></p>
                     <video id="desktopPreview" controls playsinline></video>
                     <label class="upload-box"><span>Pilih video desktop (WebM/MP4)</span><input type="file" id="desktopFile" accept="video/webm,video/mp4,.webm,.mp4"></label>
@@ -1200,6 +1228,18 @@
                 <?php $originCount = array_count_values(array_filter(array_map(static fn(array $hotspot): string => (string) ($hotspot['origin'] ?? ''), $auditResult['hotspots']))); ?>
                 <?php $hotspotsByNode = []; foreach ($auditResult['hotspots'] as $hotspotItem) $hotspotsByNode[strtolower((string) $hotspotItem['nodeId'])][] = $hotspotItem; ?><?php $hotspotEdits = []; try { if (isset($memoryTourDir)) $hotspotEdits = hotspotEditsLoad($memoryTourDir); } catch (Throwable $hotspotEditsError) { $hotspotEdits = []; } ?>
                 <section class="pano-editor-panel active" data-pano-editor-panel="main">
+                    <?php /* tab Darat / Drone: memisahkan panorama darat dan panorama udara (drone) beserta jumlahnya; $auditAirNodes dari index.php */
+                    $kindCount = ['all' => [0, 0], 'ground' => [0, 0], 'air' => [0, 0]];
+                    foreach ($selectedPanoramas as $kindPanorama) {
+                        $kindKey = isset($auditAirNodes[strtolower((string) $kindPanorama['nodeId'])]) ? 'air' : 'ground';
+                        $kindHotspots = count($hotspotsByNode[strtolower((string) $kindPanorama['nodeId'])] ?? []);
+                        foreach (['all', $kindKey] as $kindBucket) { $kindCount[$kindBucket][0]++; $kindCount[$kindBucket][1] += $kindHotspots; }
+                    } ?>
+                    <div class="pe-kind-tabs" role="group" aria-label="Jenis panorama">
+                        <?php foreach (['all' => 'Semua', 'ground' => 'Darat', 'air' => 'Drone'] as $kindKey => $kindLabel): [$kindPanos, $kindSpots] = $kindCount[$kindKey]; ?>
+                        <button type="button" class="<?= $kindKey === 'all' ? 'active' : '' ?>" data-pano-kind="<?= $kindKey ?>" aria-pressed="<?= $kindKey === 'all' ? 'true' : 'false' ?>" <?= $kindPanos === 0 ? 'disabled' : '' ?> title="<?= e($kindPanos === 0 ? 'Lokasi ini tidak punya panorama ' . strtolower($kindLabel) : $kindPanos . ' panorama' . ($kindKey === 'all' ? '' : ' ' . strtolower($kindLabel)) . ', ' . $kindSpots . ' hotspot') ?>"><?= e($kindLabel) ?> <b><?= $kindPanos ?></b><small>panorama</small></button>
+                        <?php endforeach; ?>
+                    </div>
                     <div class="pe-toolbar">
                         <input type="search" class="pe-search" id="hotspotSearch" placeholder="Cari panorama, hotspot, atau node ID…" aria-label="Cari panorama atau hotspot">
                         <div class="pe-chips"><button type="button" class="active" data-hotspot-filter="all">Semua</button><button type="button" data-hotspot-filter="missing">Belum ada tujuan <b data-missing-count><?= e($missingHotspotCount) ?></b></button><button type="button" data-hotspot-filter="untitled">Belum ada judul</button><button type="button" data-hotspot-filter="nogeo">Belum ada koordinat</button><button type="button" data-hotspot-filter="ai" title="Hotspot yang ditempatkan generator AI atau skrip (urutan atribut baku / sudut bulat di pano.xml)"><i class="pe-origin-dot is-ai" aria-hidden="true"></i>Penitikan AI <b class="pe-n"><?= e((string) ($originCount['ai'] ?? 0)) ?></b></button><button type="button" data-hotspot-filter="p2vr" title="Hotspot bawaan export Pano2VR (posisi diklik di editor Pano2VR)"><i class="pe-origin-dot is-p2vr" aria-hidden="true"></i>Penitikan Pano2VR <b class="pe-n"><?= e((string) ($originCount['p2vr'] ?? 0)) ?></b></button></div>
@@ -1208,10 +1248,11 @@
                     <div class="pano-hotspot-groups" id="panoHotspotEditor">
                     <?php foreach ($selectedPanoramas as $sourcePanorama): $sourceHotspots = $hotspotsByNode[strtolower((string) $sourcePanorama['nodeId'])] ?? []; $groupMissing = count(array_filter($sourceHotspots, static fn(array $hotspot): bool => trim((string) ($hotspot['url'] ?? '')) === '' && !str_contains(strtolower((string) ($hotspot['skinId'] ?? '')), '360_video_experience'))); ?>
                     <?php $panoramaDomId = 'pe-cid-' . preg_replace('/[^a-z0-9_-]/i', '', (string) $sourcePanorama['nodeId']); ?>
-                    <details class="pano-hotspot-group" data-hotspot-group="<?= e($sourcePanorama['nodeId']) ?>">
+                    <?php $groupAir = isset($auditAirNodes[strtolower((string) $sourcePanorama['nodeId'])]); ?>
+                    <details class="pano-hotspot-group" data-hotspot-group="<?= e($sourcePanorama['nodeId']) ?>" data-pano-kind="<?= $groupAir ? 'air' : 'ground' ?>">
                         <summary>
-                            <span class="pano-group-thumb" data-preview-node="<?= e($sourcePanorama['nodeId']) ?>" title="Klik untuk preview 360°"><?php if ($sourcePanorama['thumbnail'] !== ''): ?><img src="<?= e($sourcePanorama['thumbnail']) ?>" alt="" loading="lazy"><?php else: ?><i>360°</i><?php endif; ?></span>
-                            <span class="pe-group-text"><strong data-group-title><?= e($sourcePanorama['title'] !== '' ? $sourcePanorama['title'] : 'Panorama ' . $sourcePanorama['nodeId']) ?></strong><small data-group-ids><?= e($sourcePanorama['nodeId']) ?><?= $sourcePanorama['customNodeId'] !== '' ? ' · ' . e($sourcePanorama['customNodeId']) : '' ?></small></span>
+                            <span class="pano-group-thumb" data-preview-node="<?= e($sourcePanorama['nodeId']) ?>" title="Klik untuk preview 360°"><?php if ($sourcePanorama['thumbnail'] !== ''): ?><img src="<?= e($sourcePanorama['thumbnail']) ?>" alt="" loading="lazy"><?php else: ?><i>360°</i><?php endif; ?><?php if ($groupAir): ?><em class="pe-thumb-kind" title="Panorama drone (udara)">Drone</em><?php endif; ?></span>
+                            <span class="pe-group-text"><strong data-group-title><?= e($sourcePanorama['title'] !== '' ? $sourcePanorama['title'] : 'Panorama ' . $sourcePanorama['nodeId']) ?></strong><?php $groupKey = strtolower((string) $sourcePanorama['nodeId']); $groupIsStart = ($auditDefaults['start'] ?? '') === $groupKey; $groupIsDrone = ($auditDefaults['drone'] ?? '') === $groupKey; ?><?php if ($groupIsStart || $groupIsDrone): ?><span class="pe-idline"><?php endif; ?><small data-group-ids><?= e($sourcePanorama['nodeId']) ?><?= $sourcePanorama['customNodeId'] !== '' ? ' · ' . e($sourcePanorama['customNodeId']) : '' ?></small><?php if ($groupIsStart || $groupIsDrone): ?><?php if ($groupIsStart): ?><b class="pe-default is-start" title="Panorama yang pertama terbuka saat tur dimulai (tab Data › Panorama awal)">Panorama awal</b><?php endif; ?><?php if ($groupIsDrone): ?><b class="pe-default is-drone<?= !empty($auditDefaults['droneOn']) ? '' : ' is-off' ?>" title="<?= e('Panorama yang dibuka saat ikon drone ditekan di tur (tab Data › Drone)' . (!empty($auditDefaults['droneOn']) ? '' : '. Fitur drone sedang nonaktif, jadi belum dipakai tur')) ?>">Default drone<?= !empty($auditDefaults['droneOn']) ? '' : ' · nonaktif' ?></b><?php endif; ?></span><?php endif; ?></span>
                             <span class="pe-group-meta"><?php if ($hotspotLiveState !== null): ?><button type="button" class="pe-live-btn" data-hotspot-live="<?= e($sourcePanorama['nodeId']) ?>" title="Buka panorama ini dengan HUD asli Smart Kit untuk menggeser, menambah, menghapus, dan mengganti nama hotspot">Edit di panorama</button><?php endif; ?><?php $hsEdit = $hotspotEdits[strtolower((string) $sourcePanorama['nodeId'])] ?? null; if (is_array($hsEdit)): ?><b class="pe-done" title="Hotspot panorama ini sudah disimpan lewat Edit di panorama <?= e((string) (int) ($hsEdit['saves'] ?? 1)) ?> kali (<?= e((string) (int) ($hsEdit['changes'] ?? 0)) ?> perubahan). Terakhir: <?= e(hotspotEditsLabel((string) ($hsEdit['at'] ?? ''))) ?>">&#10003; Sudah diedit · <?= e(hotspotEditsLabel((string) ($hsEdit['at'] ?? ''))) ?></b><?php endif; ?><b class="pe-count"><?= count($sourceHotspots) ?> hotspot</b><?php $groupAi = count(array_filter($sourceHotspots, static fn(array $hotspot): bool => ($hotspot['origin'] ?? '') === 'ai')); $groupP2vr = count(array_filter($sourceHotspots, static fn(array $hotspot): bool => ($hotspot['origin'] ?? '') === 'p2vr')); $groupOriginTotal = $groupAi + $groupP2vr; ?><?php if ($groupOriginTotal > 0): $groupOrigin = $groupP2vr === 0 ? 'ai' : ($groupAi === 0 ? 'p2vr' : 'mix'); ?><b class="pe-origin is-<?= $groupOrigin ?>" title="<?= e(['ai' => 'Semua ' . $groupOriginTotal . ' hotspot panorama ini ditempatkan AI (generator AI / skrip).', 'p2vr' => 'Semua ' . $groupOriginTotal . ' hotspot panorama ini bawaan export Pano2VR.', 'mix' => $groupAi . ' dari ' . $groupOriginTotal . ' hotspot ditempatkan AI, sisanya bawaan Pano2VR.'][$groupOrigin]) ?>"><i aria-hidden="true"></i><?= e(['ai' => 'AI', 'p2vr' => 'Pano2VR', 'mix' => 'AI ' . $groupAi . '/' . $groupOriginTotal][$groupOrigin]) ?></b><?php endif; ?><b class="pe-warn" data-group-missing <?= $groupMissing === 0 ? 'hidden' : '' ?>><?= $groupMissing ?> belum ada tujuan</b><b class="pe-warn" data-group-untitled <?= $sourcePanorama['title'] !== '' ? 'hidden' : '' ?>>belum ada judul</b><b class="pe-warn" data-group-nogeo <?= $sourcePanorama['latitude'] !== '' && $sourcePanorama['longitude'] !== '' ? 'hidden' : '' ?>>belum ada koordinat</b></span>
                             <span class="pe-chevron" aria-hidden="true"></span>
                         </summary>
@@ -2116,7 +2157,7 @@ if (panoSaveButton) {
     };
 
     // --- Hotspot: pencarian, filter, buka/tutup semua
-    let hotspotFilter = 'all';
+    let hotspotFilter = 'all', panoKind = 'all';   // panoKind = tab Darat / Drone (all | ground | air)
     const hotspotSearch = document.getElementById('hotspotSearch');
     const panoramaMatchesFilter = group => {   // filter "belum ada judul" / "belum ada koordinat" menilai data panorama pada grup
         const card = group.querySelector('[data-panorama-node-id]'); if (!card) return true;
@@ -2128,6 +2169,7 @@ if (panoSaveButton) {
         const panoFilter = hotspotFilter === 'untitled' || hotspotFilter === 'nogeo';
         let shownGroups = 0;
         groups().forEach(group => {
+            if (panoKind !== 'all' && group.dataset.panoKind !== panoKind) { group.hidden = true; return; }
             const groupMatch = !query || lower(group.querySelector('[data-group-title]').textContent + ' ' + group.querySelector('[data-group-ids]').textContent).includes(query);
             let visible = 0;
             group.querySelectorAll('.pano-edit-card').forEach(card => {
@@ -2147,6 +2189,12 @@ if (panoSaveButton) {
         document.querySelectorAll('[data-hotspot-filter]').forEach(item => item.classList.toggle('active', item === button));
         hotspotFilter = button.dataset.hotspotFilter; applyHotspotView();
     }));
+    const setPanoKind = kind => {
+        panoKind = kind;
+        document.querySelectorAll('[data-pano-kind]:is(button)').forEach(item => { const on = item.dataset.panoKind === kind; item.classList.toggle('active', on); item.setAttribute('aria-pressed', on ? 'true' : 'false'); });
+        applyHotspotView();
+    };
+    document.querySelectorAll('button[data-pano-kind]').forEach(button => button.addEventListener('click', () => setPanoKind(button.dataset.panoKind)));
     document.querySelectorAll('[data-hotspot-expand]').forEach(button => button.addEventListener('click', () => {
         groups().forEach(group => { if (!group.hidden) group.open = button.dataset.hotspotExpand === '1'; });
     }));
@@ -2606,7 +2654,7 @@ if (panoSaveButton) {
         if (invalid) {
             flash(invalid + ' Custom Node ID belum valid. Perbaiki dulu sebelum menyimpan.', 'error');
             showEditorTab('main'); hotspotSearch.value = ''; hotspotFilter = 'all';
-            document.querySelectorAll('[data-hotspot-filter]').forEach(item => item.classList.toggle('active', item.dataset.hotspotFilter === 'all')); applyHotspotView();
+            document.querySelectorAll('[data-hotspot-filter]').forEach(item => item.classList.toggle('active', item.dataset.hotspotFilter === 'all')); setPanoKind('all');
             const first = document.querySelector('.pe-pano-data.has-error'), firstGroup = first?.closest('.pano-hotspot-group'); if (firstGroup) { firstGroup.hidden = false; firstGroup.open = true; }
             first?.scrollIntoView({behavior:'smooth', block:'center'}); first?.querySelector('[data-panorama-field="customNodeId"]').focus({preventScroll:true});
             return;
@@ -3980,78 +4028,210 @@ function mountVideoPlayer(video) {
 
 const videoLocation = document.getElementById('videoLocation');
 const videoProbeToken = { mobile: 0, desktop: 0 };
-function refreshVideoStatus() {
-    if (!videoLocation || !videoLocation.value) return;
+function applyVideoMetaUi(type, info, path, onlineBases, stale) {
+    const preview = document.getElementById(type + 'Preview');
+    const status = document.getElementById(type + 'Status');
+    const fileName = document.getElementById(type + 'FileName');
+    const metaEl = document.getElementById(type + 'Meta');
+    const onlineHint = document.getElementById(type + 'Online');
+    const updateBanner = document.getElementById(type + 'UpdateBanner');
+    const card = status.closest('.video-card'), note = document.getElementById(type + 'Note');
+
+    const renderUpdateBanner = function (src) {
+        if (!updateBanner) return;
+        if (src && src.found && src.has_update) {
+            const textEl = updateBanner.querySelector('.video-update-text');
+            if (textEl) textEl.textContent = (src.reason || 'Ada update di folder sumber') + ': ' + src.name + ' (' + src.size_label + (src.updated_label ? ' · ' + src.updated_label : '') + ')';
+            updateBanner.hidden = false;
+        } else {
+            updateBanner.hidden = true;
+        }
+    };
+
+    const urlFor = function (extension, ver) {
+        const relativeVideoPath = path.split('/').filter(Boolean).map(encodeURIComponent).join('/') + '/video/' + type + '.' + extension;
+        const videoUrl = new URL(relativeVideoPath, activeProjectBaseUrl);
+        videoUrl.searchParams.set('v', String(ver || Date.now()));
+        return videoUrl.href;
+    };
+
+    const setMeta = function (text, title) {
+        if (!metaEl) return;
+        metaEl.textContent = text || '';
+        metaEl.title = title || text || '';
+        metaEl.hidden = !text;
+    };
+
+    const missing = function () {
+        const optional = type === 'mobile';
+        status.textContent = optional ? 'Belum ada \u00b7 opsional' : 'Belum ada'; status.className = 'media-status ' + (optional ? 'warn' : 'missing');
+        card?.classList.toggle('is-warn', optional); card?.classList.toggle('is-missing', !optional); if (note) note.hidden = !optional;
+        if (onlineHint) onlineHint.hidden = true;
+        preview.removeAttribute('src'); preview.style.display = 'none';
+        if (fileName) fileName.textContent = 'video/' + type + '.webm / .mp4';
+        setMeta('');
+        renderUpdateBanner(info && info.source);
+    };
+
+    const found = function (url, extension, online) {
+        status.textContent = (online ? 'Tersedia online (' : 'Tersedia (') + extension.toUpperCase() + ')';
+        status.className = 'media-status exists' + (online ? ' online' : '');
+        preview.src = url; preview.style.display = 'block';
+        card?.classList.remove('is-warn', 'is-missing'); if (note) note.hidden = true;
+        if (fileName) {
+            fileName.textContent = online
+                ? url.replace(/^https?:\/\//i, '')
+                : 'video/' + type + '.' + extension + (info && info.size_label ? ' \u00b7 ' + info.size_label : '');
+        }
+        if (!online && info && info.updated_label) {
+            const parts = ['Diperbarui ' + info.updated_label];
+            if (info.source_name) parts.push(info.source_name);
+            setMeta(parts.join(' \u00b7 '), info.note || parts.join(' \u00b7 '));
+        } else {
+            setMeta('');
+        }
+        if (onlineHint) {
+            onlineHint.hidden = !online;
+            if (online) onlineHint.querySelector('span').textContent = 'Berkas belum ada di komputer ini, jadi pratinjau diambil dari tur online (' + new URL(url).host + '). Hanya dibaca: Upload tetap menyimpan ke folder lokal.';
+        }
+        renderUpdateBanner(info && info.source);
+    };
+
+    if (info && info.exists && info.ext) {
+        found(urlFor(info.ext, Date.now()), info.ext, false);
+        return;
+    }
+
+    // Fallback bila belum ada di lokal: cek tur online
+    const candidates = [];
+    onlineBases.forEach(function (base) { ['webm', 'mp4'].forEach(function (extension) { candidates.push([base + '/video/' + type + '.' + extension, extension]); }); });
+    const probeOnline = function (index) {
+        if (stale()) return;
+        if (index >= candidates.length) { missing(); return; }
+        const url = candidates[index][0], extension = candidates[index][1], test = document.createElement('video');
+        let finished = false, timer = 0;
+        const finish = function (ok) {
+            if (finished) return; finished = true; clearTimeout(timer);
+            test.removeAttribute('src'); test.load();
+            if (stale()) return;
+            if (ok) found(url, extension, true); else probeOnline(index + 1);
+        };
+        timer = setTimeout(function () { finish(false); }, 8000);
+        test.preload = 'metadata'; test.muted = true;
+        test.onloadedmetadata = function () { finish(true); }; test.onerror = function () { finish(false); };
+        test.src = url;
+    };
+    probeOnline(0);
+}
+
+async function refreshVideoStatus(onlyType, announce) {
+    if (!videoLocation || !videoLocation.value) return null;
     const option = videoLocation.selectedOptions[0], path = option.dataset.path;
-    let onlineBases = [];   // alamat tur online (Daftar URL): cadangan bila video tidak ada di komputer ini
+    let onlineBases = [];
     try { onlineBases = JSON.parse(option.dataset.online || '[]').filter(function (url) { return /^https?:\/\//i.test(url); }); } catch (error) { onlineBases = []; }
-    ['mobile', 'desktop'].forEach(function (type) {
-        const token = ++videoProbeToken[type], stale = function () { return token !== videoProbeToken[type]; };   // hasil pemeriksaan lama diabaikan bila lokasi berganti
-        const preview = document.getElementById(type + 'Preview');
-        const status = document.getElementById(type + 'Status');
-        const fileName = document.getElementById(type + 'FileName');
-        const onlineHint = document.getElementById(type + 'Online');
-        const urlFor = function (extension) {
-            const relativeVideoPath = path.split('/').filter(Boolean).map(encodeURIComponent).join('/') + '/video/' + type + '.' + extension;
-            const videoUrl = new URL(relativeVideoPath, activeProjectBaseUrl);
-            videoUrl.searchParams.set('v', Date.now());
-            return videoUrl.href;
-        };
-        const card = status.closest('.video-card'), note = document.getElementById(type + 'Note');
-        const missing = function () {
-            const optional = type === 'mobile';   // mobile opsional: kuning (perhatian), desktop wajib: merah
-            status.textContent = optional ? 'Belum ada \u00b7 opsional' : 'Belum ada'; status.className = 'media-status ' + (optional ? 'warn' : 'missing');
-            card?.classList.toggle('is-warn', optional); card?.classList.toggle('is-missing', !optional); if (note) note.hidden = !optional;
-            if (onlineHint) onlineHint.hidden = true;
-            preview.removeAttribute('src'); preview.style.display = 'none'; if (fileName) fileName.textContent = 'video/' + type + '.webm / .mp4';
-        };
-        const found = function (url, extension, online) {
-            status.textContent = (online ? 'Tersedia online (' : 'Tersedia (') + extension.toUpperCase() + ')'; status.className = 'media-status exists' + (online ? ' online' : '');
-            preview.src = url; preview.style.display = 'block';
-            card?.classList.remove('is-warn', 'is-missing'); if (note) note.hidden = true;
-            if (fileName) fileName.textContent = online ? url.replace(/^https?:\/\//i, '') : 'video/' + type + '.' + extension;
-            if (onlineHint) {
-                onlineHint.hidden = !online;
-                if (online) onlineHint.querySelector('span').textContent = 'Berkas belum ada di komputer ini, jadi pratinjau diambil dari tur online (' + new URL(url).host + '). Hanya dibaca: Upload tetap menyimpan ke folder lokal.';
+    const types = (onlyType === 'mobile' || onlyType === 'desktop') ? [onlyType] : ['mobile', 'desktop'];
+    const tokens = {};
+    types.forEach(function (type) { tokens[type] = ++videoProbeToken[type]; });
+    const staleOf = function (type) { return function () { return tokens[type] !== videoProbeToken[type]; }; };
+
+    try {
+        const qs = new URLSearchParams({ action: 'status', id_lokasi: videoLocation.value, _: String(Date.now()) });
+        if (types.length === 1) qs.set('type', types[0]);
+        const response = await fetch('upload-video.php?' + qs.toString(), { cache: 'no-store' });
+        const result = await response.json();
+        if (!response.ok || !result.success || !result.videos) throw new Error(result.message || 'Gagal memeriksa status video.');
+        types.forEach(function (type) {
+            if (staleOf(type)()) return;
+            applyVideoMetaUi(type, result.videos[type] || null, path, onlineBases, staleOf(type));
+        });
+        if (announce && types.length === 1) {
+            const info = result.videos[types[0]];
+            const label = types[0] === 'desktop' ? 'Desktop' : 'Mobile';
+            const progress = document.getElementById('videoProgress');
+            if (progress && info) {
+                if (info.source && info.source.found && info.source.has_update) {
+                    progress.textContent = label + ': ditemukan video lebih baru di folder sumber (' + info.source.name + ' \u00b7 ' + info.source.size_label + (info.source.updated_label ? ' \u00b7 ' + info.source.updated_label : '') + '). Klik \u201cAmbil & Simpan\u201d untuk memperbarui.';
+                } else if (info.exists) {
+                    const srcNote = info.source && info.source.dir_configured && !info.source.dir_available ? ' (folder sumber sedang tidak terhubung)' : (info.source && info.source.found ? ' \u00b7 sudah versi terbaru dari folder sumber' : '');
+                    progress.textContent = label + ' dimuat ulang' + srcNote + ' \u00b7 ' + info.size_label + (info.updated_label ? ' \u00b7 Diperbarui ' + info.updated_label : '') + '.';
+                } else {
+                    progress.textContent = label + ' belum ada di lokal' + (info.source && info.source.found ? ' (tersedia di folder sumber: ' + info.source.name + ').' : '.');
+                }
             }
-        };
-        // Tur online: <video> dimuat sebagai uji (fetch lintas-origin butuh CORS, pemutaran tidak). WebM dulu, lalu MP4, per alamat.
-        const candidates = [];
-        onlineBases.forEach(function (base) { ['webm', 'mp4'].forEach(function (extension) { candidates.push([base + '/video/' + type + '.' + extension, extension]); }); });
-        const probeOnline = function (index) {
-            if (stale()) return;
-            if (index >= candidates.length) { missing(); return; }
-            const url = candidates[index][0], extension = candidates[index][1], test = document.createElement('video');
-            let finished = false, timer = 0;
-            const finish = function (ok) {
-                if (finished) return; finished = true; clearTimeout(timer);
-                test.removeAttribute('src'); test.load();
-                if (stale()) return;
-                if (ok) found(url, extension, true); else probeOnline(index + 1);
+        }
+        return result.videos;
+    } catch (error) {
+        // Fallback ke HEAD probe langsung jika endpoint status gagal
+        types.forEach(function (type) {
+            const stale = staleOf(type);
+            const urlFor = function (extension) {
+                const relativeVideoPath = path.split('/').filter(Boolean).map(encodeURIComponent).join('/') + '/video/' + type + '.' + extension;
+                const videoUrl = new URL(relativeVideoPath, activeProjectBaseUrl);
+                videoUrl.searchParams.set('v', Date.now());
+                return videoUrl.href;
             };
-            timer = setTimeout(function () { finish(false); }, 8000);
-            test.preload = 'metadata'; test.muted = true;
-            test.onloadedmetadata = function () { finish(true); }; test.onerror = function () { finish(false); };
-            test.src = url;
-        };
-        // Komputer ini lebih dulu: WebM diprioritaskan (sama dengan urutan di tur), lalu MP4; baru tur online.
-        const probe = function (extensions) {
-            if (stale()) return;
-            if (!extensions.length) { probeOnline(0); return; }
-            const url = urlFor(extensions[0]);
-            fetch(url, { method: 'HEAD', cache: 'no-store' }).then(function (response) {
+            const probe = function (extensions) {
                 if (stale()) return;
-                if (!response.ok) { probe(extensions.slice(1)); return; }
-                found(url, extensions[0], false);
-            }).catch(function () { probe(extensions.slice(1)); });
-        };
-        probe(['webm', 'mp4']);
-    });
+                if (!extensions.length) { applyVideoMetaUi(type, { exists: false }, path, onlineBases, stale); return; }
+                fetch(urlFor(extensions[0]), { method: 'HEAD', cache: 'no-store' }).then(function (resp) {
+                    if (stale()) return;
+                    if (!resp.ok) { probe(extensions.slice(1)); return; }
+                    applyVideoMetaUi(type, { exists: true, ext: extensions[0] }, path, onlineBases, stale);
+                }).catch(function () { probe(extensions.slice(1)); });
+            };
+            probe(['webm', 'mp4']);
+        });
+        if (announce) {
+            const progress = document.getElementById('videoProgress');
+            if (progress) progress.textContent = 'Gagal memeriksa update: ' + error.message;
+        }
+        return null;
+    }
 }
 if (videoLocation) {
-    videoLocation.addEventListener('change', refreshVideoStatus);
+    videoLocation.addEventListener('change', function () { refreshVideoStatus(); });
     ['mobilePreview', 'desktopPreview'].forEach(function (id) { const element = document.getElementById(id); if (element) mountVideoPlayer(element); });
     refreshVideoStatus();
+    // tombol Load per kartu: muat ulang preview terbaru & cek apakah ada update di folder sumber
+    document.querySelectorAll('[data-video-load]').forEach(function (btn) {
+        btn.addEventListener('click', async function () {
+            const type = btn.dataset.videoLoad;
+            const span = btn.querySelector('span');
+            const origText = span ? span.textContent : 'Load';
+            const input = document.getElementById(type + 'File');
+            if (input) input.value = '';
+            btn.disabled = true; btn.classList.add('is-loading');
+            if (span) span.textContent = 'Cek…';
+            try { await refreshVideoStatus(type, true); }
+            finally { btn.disabled = false; btn.classList.remove('is-loading'); if (span) span.textContent = origText; }
+        });
+    });
+    // tombol Ambil & Simpan: salin langsung video terbaru dari folder sumber tanpa buka File Manager
+    document.querySelectorAll('[data-video-pull]').forEach(function (btn) {
+        btn.addEventListener('click', async function () {
+            const type = btn.dataset.videoPull;
+            const progress = document.getElementById('videoProgress');
+            const origText = btn.textContent;
+            btn.disabled = true; btn.textContent = 'Menyalin…';
+            if (progress) progress.textContent = 'Menyalin video ' + type + ' terbaru dari folder sumber…';
+            try {
+                const form = new FormData();
+                form.append('csrf', voiceCsrf);
+                form.append('action', 'pull');
+                form.append('id_lokasi', videoLocation.value);
+                form.append('type', type);
+                const response = await fetch('upload-video.php', { method: 'POST', body: form });
+                const result = await response.json();
+                if (!response.ok || !result.success) throw new Error(result.message || 'Gagal menyalin video dari folder sumber.');
+                if (progress) progress.textContent = result.message;
+                await refreshVideoStatus(type, false);
+            } catch (error) {
+                if (progress) progress.textContent = 'Gagal: ' + error.message;
+            } finally {
+                btn.disabled = false; btn.textContent = origText;
+            }
+        });
+    });
     // file yang baru dipilih langsung dipratinjau di pemutar yang sama (belum diunggah); batal pilih = kembali ke video di server
     ['mobile', 'desktop'].forEach(function (type) {
         const input = document.getElementById(type + 'File'), preview = document.getElementById(type + 'Preview'), status = document.getElementById(type + 'Status'), fileName = document.getElementById(type + 'FileName');
@@ -4064,6 +4244,8 @@ if (videoLocation) {
             preview.src = objectUrl; preview.style.display = 'block';
             status.textContent = 'Pratinjau file baru'; status.className = 'media-status pending';
             if (fileName) fileName.textContent = file.name;
+            const metaEl = document.getElementById(type + 'Meta');
+            if (metaEl) { metaEl.textContent = 'File baru dipilih · ' + (file.size / 1048576).toLocaleString('id-ID', { maximumFractionDigits: file.size >= 104857600 ? 0 : 1 }) + ' MB · belum disimpan'; metaEl.hidden = false; }
             const card = status.closest('.video-card'); card?.classList.remove('is-warn', 'is-missing'); const note = document.getElementById(type + 'Note'); if (note) note.hidden = true;
             document.getElementById('videoProgress').textContent = 'Pratinjau ' + type + ': ' + file.name + ' (belum diunggah). Tekan \u201cUpload & Timpa Video\u201d untuk menerapkan.';
         });

@@ -72,6 +72,7 @@ $xml = preg_replace_callback('#(<panorama\s+id="([^"]+)"[^>]*>\s*)(<input\b[^>]*
     return $pre . $open . $body . $close;
 }, $xml);
 if ($xml === null) { fwrite(STDERR, "pano.xml gagal diproses.\n"); exit(1); }
+$xml = (string) preg_replace('#[ \t]*<gvnearby\b[^>]*?(?:/>|>.*?</gvnearby>)\r?\n?#s', '', $xml);   // hotspot "lokasi terdekat" (CMS URL Lokasi, sejak 9 Des 2026 di pano.xml): tur tujuan tidak ikut paket
 
 say('2/8 membersihkan keluaran lama');
 // ---------- 2. bersihkan keluaran lokasi + bagian bersama ----------
