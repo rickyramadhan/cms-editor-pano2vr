@@ -4,13 +4,11 @@
   if (window.__badungPanoPrefetch) return;
   window.__badungPanoPrefetch = true;
 
-  // 1. Daftarkan Service Worker di root (/sw.js) untuk cache persisten tile WebP & aset
-  if ('serviceWorker' in navigator && (location.protocol === 'https:' || location.hostname === 'localhost' || location.hostname === '127.0.0.1')) {
-    window.addEventListener('load', function () {
-      var swUrl = new URL('../sw.js', location.href).href;
-      var swScope = new URL('../', location.href).href;
-      navigator.serviceWorker.register(swUrl, { scope: swScope }).catch(function () {});
-    }, { once: true });
+  // 1. Bersihkan Service Worker lama bila masih terpasang (native O(1) HTTP cache + VRAM pool pano2vr_player.js jauh lebih cepat dari CacheStorage SW)
+  if ('serviceWorker' in navigator) {
+    navigator.serviceWorker.getRegistrations().then(function (regs) {
+      regs.forEach(function (r) { r.unregister().catch(function () {}); });
+    }).catch(function () {});
   }
 
   // Hormati mode hemat data / jaringan lambat
