@@ -242,8 +242,11 @@ function fastInspectTour(string $dir): array
     if (str_contains($html, 'main-loader/main-loader.js') && !preg_match('/main-loader\/main-loader\.js\?v=/', $html)) $loaderOk = false;
     if (str_contains($html, 'template-skin-loader.js') && preg_match('/template-skin-loader\.js\?v=([0-9]+)/', $html, $m) && (int) $m[1] < 10) $loaderOk = false;
 
-    $score = ($preload ? 1 : 0) + ($instantXml ? 1 : 0) + ($smoothTransition ? 1 : 0) + ($loaderOk ? 1 : 0);
-    $status = $score === 4 ? 'sudah' : ($preload || ($noLoadWait && $noDateNow) ? 'sebagian' : 'belum');
+    $playerPath = $dir . '/pano2vr_player.js';
+    $playerOk = !is_file($playerPath) || str_contains((string) @file_get_contents($playerPath), '__p2vrVram2');
+
+    $score = ($preload ? 1 : 0) + ($instantXml ? 1 : 0) + ($smoothTransition ? 1 : 0) + ($loaderOk ? 1 : 0) + ($playerOk ? 1 : 0);
+    $status = $score === 5 ? 'sudah' : ($preload || ($noLoadWait && $noDateNow) || $playerOk ? 'sebagian' : 'belum');
 
     $vidBytes = 0;
     foreach (['/video/desktop.mp4', '/media/desktop.mp4'] as $vp) {
@@ -252,7 +255,7 @@ function fastInspectTour(string $dir): array
     return [
         'name' => basename($dir),
         'status' => $status,
-        'checks' => ['preload' => $preload, 'instantXml' => $instantXml, 'fastBlend' => $smoothTransition, 'loaderOk' => $loaderOk],
+        'checks' => ['preload' => $preload, 'instantXml' => $instantXml, 'fastBlend' => $smoothTransition, 'loaderOk' => $loaderOk, 'player' => $playerOk],
         'videoMb' => $vidBytes > 0 ? round($vidBytes / 1048576, 1) : 0,
     ];
 }
@@ -334,6 +337,54 @@ function fastApplyTour(string $dir, string $root): array
         }
     }
     if ($filledThumbs > 0) $notes[] = "+{$filledThumbs} thumb hotspot (anti-404)";
+
+    // Patch pano2vr_player.js (VRAM LRU pool 420/180 + 144Hz 1:1 drag + zero-reflow pi() + pan-aware Ks())
+    $playerPath = $dir . '/pano2vr_player.js';
+    if (is_file($playerPath)) {
+        $ps = (string) file_get_contents($playerPath);
+        if (!str_contains($ps, '__p2vrVram2') && str_contains($ps, 'this.Dn=5;this.pe=0;this.Gr=50;')) {
+            $origPs = $ps;
+            $ps = str_replace('this.Dn=5;this.pe=0;this.Gr=50;', 'this.Dn=8;this.pe=0;this.Gr=180;', $ps);
+            $ps = str_replace(
+                'ck(a,b,e){let f=this.D,h=this.o;f.Xt++;a.M=new Image;a.Wm++;a.Ve=1<<a.Wm;a.M.onload=this.Sv(a);a.M.onerror=this.Hr(a);a.M.onabort=this.Hr(a);a.M.crossOrigin=h.crossOrigin;a.M.setAttribute("src",e);b.cache&&h.md.push(a.M);f.Xi++}',
+                'ck(a,b,e){let f=this.D,h=this.o,g=h.O;a._u=e;if(g&&g.__p2vrVram2){let c=g.__p2vrVram2.get(e);if(c){g.__p2vrVram2.delete(e);g.__p2vrVram2.set(e,c);a.Eb=c;a.loaded=!0;a.Wm=0;a.Ve=0;h.Ma=!0;h.Eh=!0;h.update(2);return}}f.Xt++;a.M=new Image;a.Wm++;a.Ve=1<<a.Wm;a.M.onload=this.Sv(a);a.M.onerror=this.Hr(a);a.M.onabort=this.Hr(a);a.M.crossOrigin=h.crossOrigin;a.M.setAttribute("src",e);b.cache&&h.md.push(a.M);f.Xi++}',
+                $ps
+            );
+            $jsNew = 'Js(a){function b(){if(!f)return;let m=f.__p2vrVram2||(f.__p2vrVram2=new Map),lim=window.innerWidth<800?180:420;if(a._u&&m.has(a._u)){a.Eb=m.get(a._u);m.delete(a._u);m.set(a._u,a.Eb);return}a.Eb=f.createTexture();e.o.de++;f.pixelStorei(f.UNPACK_FLIP_Y_WEBGL,1);f.bindTexture(f.TEXTURE_2D,a.Eb);try{f.texImage2D(f.TEXTURE_2D,0,f.RGBA,f.RGBA,f.UNSIGNED_BYTE,a.M)}catch(h){f.texImage2D(f.TEXTURE_2D,0,f.RGBA,1,1,0,f.RGBA,f.UNSIGNED_BYTE,new Uint8Array([128,128,128,250]))}if(a._u){m.set(a._u,a.Eb);while(m.size>lim){let k=m.keys().next().value,t=m.get(k);m.delete(k);try{f.deleteTexture(t);e.o.de--}catch(h){}}}a.M=null}let e=this;e.o.Ma=!0;e.o.Eh=!0;a.loaded=!0;a.Wm=0;a.Ve=0;let f=e.o.O;this.Eo();null!=a.M&&a.M.complete&&("decode"in a.M?a.M.decode().then(()=>{a.M&&b();e.o.update(2)}):b());e.o.update(2)}';
+            $ps = preg_replace(
+                '/Js\(a\)\{function b\(\)\{a\.Eb=f\.createTexture\(\);e\.o\.de\+\+;f\.pixelStorei\(f\.UNPACK_FLIP_Y_WEBGL,1\);f\.bindTexture\(f\.TEXTURE_2D,a\.Eb\);try\{f\.texImage2D\(f\.TEXTURE_2D,0,f\.RGBA,f\.RGBA,f\.UNSIGNED_BYTE,a\.M\)\}catch\(h\)\{f\.texImage2D\(f\.TEXTURE_2D,0,f\.RGBA,1,1,0,f\.RGBA,f\.UNSIGNED_BYTE,new Uint8Array\(\[128,128,128,250\]\)\)\}\}let e=\r?\nthis;e\.o\.Ma=!0;e\.o\.Eh=!0;a\.loaded=!0;a\.Wm=0;a\.Ve=0;let f=e\.o\.O;this\.Eo\(\);null!=a\.M&&a\.M\.complete&&\("decode"in a\.M\?a\.M\.decode\(\)\.then\(\(\)=>\{a\.M&&\(a\.vb=document\.createElement\("canvas"\),a\.vb\.width=a\.M\.width,a\.vb\.height=a\.M\.height,a\.Yd=a\.vb\.getContext\("2d"\),a\.Yd&&a\.Yd\.drawImage\(a\.M,0,0\),b\(\),a\.Yd&&\(delete a\.Yd,a\.Yd=null\)\)\}\):b\(\)\);e\.o\.update\(2\)\}/',
+                str_replace(['\\', '$'], ['\\\\', '\\$'], $jsNew),
+                $ps,
+                1
+            ) ?? $ps;
+            $ps = str_replace(
+                'Ks(){let a=2;for(;0<this.Jl.length&&0<a;){let b=this.Jl.shift();this.Js(b);a--}}',
+                'Ks(){let a=document.body&&document.body.classList.contains("smt-panning")?1:3;for(;0<this.Jl.length&&0<a;){let b=this.Jl.shift();this.Js(b);a--}}',
+                $ps
+            );
+            $ps = str_replace(
+                'e.Eb&&(f.deleteTexture(e.Eb),a.de--,e.Eb=0)',
+                'e.Eb&&(!(f.__p2vrVram2&&e._u&&f.__p2vrVram2.has(e._u))&&(f.deleteTexture(e.Eb),a.de--),e.Eb=0)',
+                $ps
+            );
+            $ps = str_replace(
+                'this.H.width!=this.ia.offsetWidth||this.H.height!=this.ia.offsetHeight)&&(this.H.width=this.ia.offsetWidth,this.H.height=this.ia.offsetHeight)',
+                '0===this.Tl%20&&(this.H.width!=this.ia.offsetWidth||this.H.height!=this.ia.offsetHeight))&&(this.H.width=this.ia.offsetWidth,this.H.height=this.ia.offsetHeight)',
+                $ps
+            );
+            $quNew = 'Qu(){var a=this.D;let b=this.qa,n=performance.now(),dt=this._qT?Math.min(33,Math.max(1,n-this._qT))/16.6667:1;this._qT=n;let kd=1-Math.pow(.08,dt),kz=1-Math.pow(.45,dt);this.U.Sj()&&(this.K.pc?(b.ma.x=kd*(this.oa.na.x-b.na.x),b.ma.y=kd*(this.oa.na.y-b.na.y),b.na.x+=b.ma.x,b.na.y+=b.ma.y):(b.ma.x=.1*-this.oa.ma.x*this.K.sensitivity/8*dt,b.ma.y=.1*-this.oa.ma.y*this.K.sensitivity/8*dt),this.Zr(b.ma.x,b.ma.y),this.update());b.fov.active&&(this.K.re&&b.fov.center.enabled?this.no(kz*(b.fov.nc-a.fov.m),b.fov.center):this.vh(kz*(b.fov.nc-a.fov.m)),.001>Math.abs(b.fov.nc-a.fov.m)/a.fov.m&&(b.fov.active=!1),this.update());!b.enabled||0==b.ma.x&&0==b.ma.y||this.U.Sj()||(a=Math.pow(.92*(1-b.cn),dt),b.ma.x*=a,b.ma.y*=a,this.I.Nj=!0,.004>b.ma.x*b.ma.x+b.ma.y*b.ma.y?(b.ma.x=0,b.ma.y=0):(this.Zr(b.ma.x,b.ma.y),this.update()))}';
+            $ps = preg_replace(
+                '/Qu\(\)\{var a=this\.D;let b=this\.qa;this\.U\.Sj\(\)&&\(this\.K\.pc\?\(b\.ma\.x=\.4\*\(this\.oa\.na\.x-b\.na\.x\),b\.ma\.y=\.4\*\(this\.oa\.na\.y-b\.na\.y\),b\.na\.x\+=b\.ma\.x,b\.na\.y\+=b\.ma\.y\):\(b\.ma\.x=\.1\*-this\.oa\.ma\.x\*this\.K\.sensitivity\/8,b\.ma\.y=\r?\n\.1\*-this\.oa\.ma\.y\*this\.K\.sensitivity\/8\),this\.Zr\(b\.ma\.x,b\.ma\.y\),this\.update\(\)\);b\.fov\.active&&\(this\.K\.re&&b\.fov\.center\.enabled\?this\.no\(\.4\*\(b\.fov\.nc-a\.fov\.m\),b\.fov\.center\):this\.vh\(\.4\*\(b\.fov\.nc-a\.fov\.m\)\),\.001>Math\.abs\(b\.fov\.nc-a\.fov\.m\)\/a\.fov\.m&&\(b\.fov\.active=!1\),this\.update\(\)\);!b\.enabled\|\|0==b\.ma\.x&&0==b\.ma\.y\|\|this\.U\.Sj\(\)\|\|\(a=\.9\*\(1-b\.cn\),b\.ma\.x\*=a,b\.ma\.y\*=a,this\.I\.Nj=!0,\.01>b\.ma\.x\*b\.ma\.x\+b\.ma\.y\*b\.ma\.y\?\(b\.ma\.x=0,b\.ma\.y=0\):\(this\.Zr\(b\.ma\.x,b\.ma\.y\),this\.update\(\)\)\)\}/',
+                str_replace(['\\', '$'], ['\\\\', '\\$'], $quNew),
+                $ps,
+                1
+            ) ?? $ps;
+            if ($ps !== $origPs && str_contains($ps, '__p2vrVram2')) {
+                file_put_contents($playerPath, $ps, LOCK_EX);
+                $notes[] = 'pano2vr_player.js (VRAM pool + 144Hz 1:1)';
+            }
+        }
+    }
     return ['name' => basename($dir), 'status' => $notes ? 'OK' : 'SUDAH', 'notes' => $notes ?: ['Sudah teroptimasi']];
 }
 

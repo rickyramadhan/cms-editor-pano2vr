@@ -245,6 +245,32 @@
         <?php $completeTours = count(array_filter($dashboardTours, static fn(array $tour): bool => $tour['data_complete'])); $builtTours = count(array_filter($dashboardTours, static fn(array $tour): bool => $tour['bundle_built'])); $implementedTours = count(array_filter($dashboardTours, static fn(array $tour): bool => $tour['implemented'])); $totalPanorama = array_sum(array_map(static fn(array $tour): int => (int) ($tour['panoramas'] ?? 0), $dashboardTours)); $builtPanorama = array_sum(array_map(static fn(array $tour): int => $tour['bundle_built'] ? (int) ($tour['panoramas'] ?? 0) : 0, $dashboardTours)); ?>
         <section class="dashboard" aria-labelledby="dashboardTitle">
             <div class="dashboard-intro"><div><span class="eyebrow">OVERVIEW</span><h2 id="dashboardTitle">Dashboard Produksi</h2><p>Pantau kesiapan konten dan kelola seluruh lokasi virtual tour dari satu tempat.</p><?php if (!empty($newLocationIds)): $scopeQs = static fn(string $scope): string => '?' . http_build_query(array_merge($_GET, ['scope' => $scope])); ?><div class="loc-scope" role="group" aria-label="Lingkup lokasi" style="display:inline-flex;gap:2px;padding:2px;border-radius:999px;background:rgba(127,127,127,.15);font-size:12px"><a href="<?= e($scopeQs('semua')) ?>" style="padding:3px 10px;border-radius:999px;text-decoration:none;<?= $locationScope === 'semua' ? 'background:#6d3fc7;color:#fff' : 'color:inherit' ?>">Semua</a><a href="<?= e($scopeQs('baru')) ?>" style="padding:3px 10px;border-radius:999px;text-decoration:none;<?= $locationScope === 'baru' ? 'background:#6d3fc7;color:#fff' : 'color:inherit' ?>">Baru (<?= count($newLocationIds) ?>)</a></div><?php endif; ?></div><a href="?tab=lokasi&lokasi=baru"><span aria-hidden="true">＋</span> Buat Lokasi Baru</a></div>
+            <?php
+            $unoptList = [];
+            foreach ($dashboardTours as $dt) {
+                $tp = rtrim(str_replace('\\', '/', (string) ($dt['path'] ?? '')), '/');
+                if ($tp === '' || !is_file($tp . '/index.html') || !is_file($tp . '/pano.xml')) continue;
+                $h = (string) @file_get_contents($tp . '/index.html');
+                $x = (string) @file_get_contents($tp . '/pano.xml');
+                $p = is_file($tp . '/pano2vr_player.js') ? (string) @file_get_contents($tp . '/pano2vr_player.js') : '__p2vrVram2';
+                $miss = [];
+                if (!str_contains($p, '__p2vrVram2')) $miss[] = 'pano2vr_player.js';
+                if (!preg_match('/rel="preload"[^>]*href="pano\.xml\?ts=/i', $h) || preg_match('/pano\.xml\?ts=["\']\s*\+\s*Date\.now\(\)/', $h)) $miss[] = 'index.html';
+                if (!str_contains($x, 'delay="previewtrack"') || preg_match('/levelbias="0\.400"/', $x)) $miss[] = 'pano.xml';
+                if ($miss) $unoptList[] = ['name' => (string) ($dt['name'] ?? $dt['id']), 'miss' => $miss];
+            }
+            if ($unoptList):
+                $sampleNames = array_map(static fn(array $u): string => $u['name'] . ' (' . implode(', ', $u['miss']) . ')', array_slice($unoptList, 0, 5));
+                $moreCount = count($unoptList) - count($sampleNames);
+            ?>
+            <div class="card" role="alert" style="margin:0 0 16px;padding:14px 18px;border:1px solid #f59e0b;background:rgba(245,158,11,.10);display:flex;align-items:center;justify-content:space-between;gap:14px;flex-wrap:wrap">
+                <div style="min-width:0;flex:1">
+                    <strong style="color:#b45309;display:block;margin-bottom:4px">⚠ <?= count($unoptList) ?> lokasi belum dioptimasi / tertimpa hasil export Pano2VR</strong>
+                    <div style="font-size:13px;opacity:.9;line-height:1.45">Perlu dioptimasi ulang agar VRAM pool, 144Hz smooth drag, dan preload tetap aktif: <?= e(implode(' · ', $sampleNames)) ?><?= $moreCount > 0 ? ' · +' . $moreCount . ' lokasi lainnya' : '' ?>.</div>
+                </div>
+                <a href="?tab=loading" style="flex:none;padding:9px 16px;border-radius:10px;background:#d97706;color:#fff;font-weight:700;font-size:13px;text-decoration:none;white-space:nowrap">⚡ Optimasi Sekarang</a>
+            </div>
+            <?php endif; ?>
             <div class="dashboard-summary">
                 <article class="card"><i aria-hidden="true"><span data-lucide="map-pin"></span></i><div><span>Total lokasi</span><strong><?= count($dashboardTours) ?></strong><small>Folder tur terdeteksi</small></div></article>
                 <article class="card"><i aria-hidden="true"><span data-lucide="image"></span></i><div><span>Total panorama</span><strong><?= $totalPanorama ?></strong><small><?= $builtPanorama ?> panorama sudah dibangun</small></div></article>

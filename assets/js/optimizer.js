@@ -65,7 +65,7 @@
       h('td', null, h('input', { type: 'checkbox', checked: F.sel.has(t.name), 'aria-label': 'Pilih ' + t.name, onchange: (e) => { e.target.checked ? F.sel.add(t.name) : F.sel.delete(t.name); paintFastRows(); } })),
       h('td', null, h('b', null, t.name)),
       h('td', null, h('span', { class: 'op-badge s-' + t.status }, FLBL[t.status] || t.status)),
-      h('td', null, tag(t.checks.preload, 'preload'), tag(t.checks.instantXml, 'instant XML'), tag(t.checks.fastBlend, '0.2s'), tag(t.checks.loaderOk, 'loader')),
+      h('td', null, tag(t.checks.preload, 'preload'), tag(t.checks.instantXml, 'instant XML'), tag(t.checks.fastBlend, '144Hz XML'), tag(t.checks.loaderOk, 'loader'), tag(t.checks.player !== false, 'player VRAM')),
       h('td', null, t.videoMb > 0 ? h('span', { class: 'op-mini', style: t.videoMb >= 30 ? 'color:#b91c1c;font-weight:600' : '' }, t.videoMb + ' MB' + (t.videoMb >= 30 ? ' (besar)' : '')) : h('span', { class: 'op-mini is-muted' }, '—')),
       h('td', null, h('div', { style: 'display:flex;gap:4px;flex-wrap:wrap' },
         t.status === 'sudah'
