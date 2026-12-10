@@ -122,7 +122,7 @@
                         <option value="suspect">Terjemahan mencurigakan</option>
                         <option value="links">Link hotspot kosong</option>
                         <option value="objects">Object Informasi belum lengkap</option>
-                        <option value="pinning">Penitikan hotspot baru</option>
+                        <option value="pinning">Export baru (wajib update)</option>
                         <option value="origin-ai">Penitikan AI (semua/sebagian)</option>
                         <option value="origin-p2vr">Penitikan bawaan Pano2VR</option>
                         <option value="origin-none">Belum ada penitikan</option>
@@ -193,18 +193,20 @@
                 <div class="memory-banner-head">
                     <span class="memory-icon is-pinning" aria-hidden="true">!</span>
                     <div>
-                        <strong>Terdeteksi penitikan hotspot baru di pano.xml</strong>
-                        <small><?= e($selectedPinningInfo['summaryText'] !== '' ? $selectedPinningInfo['summaryText'] . ' · ' : '') ?>Biasanya muncul setelah proyek tur di-generate ulang dari Pano2VR. Hanya mendeteksi <b>penitikan hotspot panorama</b> (Video 360, Object Info, dan URL Konten tetap aman).</small>
+                        <strong>Export baru Pano2VR terdeteksi — wajib update Smart Hub &amp; Optimasi Loading</strong>
+                        <small><?= e($selectedPinningInfo['summaryText'] !== '' ? $selectedPinningInfo['summaryText'] . ' · ' : '') ?>Export ulang Pano2VR dapat menimpa skin, Smart Kit, dan patch <code>pano2vr_player.js</code>. Jalankan <b>Update Skin + Smart Kit</b> di Smart Hub lalu <b>Optimasi Loading</b> (Video 360, Object Info, dan URL Konten tetap aman).</small>
                     </div>
                     <div class="memory-actions">
+                        <a class="save" href="?tab=smart">Update Smart Hub</a>
+                        <a class="pe-link" href="?tab=loading">⚡ Optimasi Loading</a>
                         <?php if (!empty($selectedPinningInfo['canRestoreOld'])): ?>
                             <?php if ($activeTab === 'audit'): ?>
-                                <button type="button" class="save" id="hsPinningOpenLoad">Pakai penitikan lama (<?= (int) $selectedPinningInfo['differ'] ?>)</button>
+                                <button type="button" class="pe-link" id="hsPinningOpenLoad">Pulihkan posisi hotspot lama (<?= (int) $selectedPinningInfo['differ'] ?>)</button>
                             <?php else: ?>
-                                <a class="save" href="?tab=audit&amp;lokasi=<?= e($selectedId) ?>&amp;open=hsload">Pakai penitikan lama (<?= (int) $selectedPinningInfo['differ'] ?>)</a>
+                                <a class="pe-link" href="?tab=audit&amp;lokasi=<?= e($selectedId) ?>&amp;open=hsload">Pulihkan posisi hotspot lama (<?= (int) $selectedPinningInfo['differ'] ?>)</a>
                             <?php endif; ?>
                         <?php endif; ?>
-                        <button type="button" class="pe-link" id="hsPinningIgnore">Pakai penitikan baru (Abaikan)</button>
+                        <button type="button" class="pe-link" id="hsPinningIgnore">Tandai sudah dicek (Abaikan)</button>
                     </div>
                 </div>
             </div>
@@ -281,7 +283,7 @@
                 <article class="card"><i aria-hidden="true"><span data-lucide="circle-check"></span></i><div><span>Data lengkap</span><strong><?= $completeTours ?></strong><small>Profil Smart Kit lengkap</small></div></article>
             </div>
             <section class="card dashboard-list">
-                <div class="dashboard-heading"><div><h2>Daftar Produksi Virtual Tour</h2><p>Status dan kategori bersumber dari paket Smart Kit setiap lokasi.</p></div><div class="dashboard-controls"><label><span>Cari lokasi</span><input type="search" id="dashboardSearch" placeholder="Nama, ID, atau kategori…"></label><label><span>Status data</span><select id="dashboardFilter"><option value="all">Semua status</option><option value="incomplete">Belum lengkap</option><option value="complete">Data lengkap</option><option value="pinning">Penitikan baru</option></select></label></div></div>
+                <div class="dashboard-heading"><div><h2>Daftar Produksi Virtual Tour</h2><p>Status dan kategori bersumber dari paket Smart Kit setiap lokasi.</p></div><div class="dashboard-controls"><label><span>Cari lokasi</span><input type="search" id="dashboardSearch" placeholder="Nama, ID, atau kategori…"></label><label><span>Status data</span><select id="dashboardFilter"><option value="all">Semua status</option><option value="incomplete">Belum lengkap</option><option value="complete">Data lengkap</option><option value="pinning">Export baru (wajib update)</option></select></label></div></div>
                 <?php $dashboardCategories = []; foreach ($dashboardTours as $item) { $dashboardCategories[$item['category']] = $item['category_label']; } asort($dashboardCategories, SORT_NATURAL | SORT_FLAG_CASE); ?>
                 <nav class="dashboard-category-tabs" aria-label="Kategori lokasi Smart Kit">
                     <button type="button" class="active" data-dashboard-category="all" aria-pressed="true">Semua <span><?= count($dashboardTours) ?></span></button>
@@ -294,7 +296,7 @@
                 <div class="bulk-production-results" id="bulkProductionResults" hidden aria-live="polite"></div>
                 <div class="dashboard-table-wrap"><table class="dashboard-table"><thead><tr><th class="select-column"></th><th>Lokasi</th><th>Kategori Smart Kit</th><th>Panorama</th><th>OI</th><th>Video 360</th><th>Kelengkapan data</th><th>Bundle</th><th>Implementasi</th><th>URL Local</th><th>URL Deploy</th><th class="dashboard-actions-column">Aksi</th></tr></thead><tbody id="tourStatusList">
                     <?php foreach ($dashboardTours as $tour): ?><tr class="tour-status-card" data-href="?tab=lokasi&lokasi=<?= e($tour['id']) ?>" title="Buka halaman <?= e($tour['name']) ?>" data-location-id="<?= e($tour['id']) ?>" data-dashboard-category-row="<?= e($tour['category']) ?>" data-dashboard-name="<?= e($tour['search_text']) ?>" data-dashboard-score="<?= $tour['score'] ?>" data-dashboard-pinning="<?= !empty($tour['pinning_changed']) ? '1' : '0' ?>">
-                        <td class="select-column"><input type="checkbox" class="bulk-location" value="<?= e($tour['id']) ?>" aria-label="Pilih <?= e($tour['name']) ?>"></td><td><a class="dashboard-tour-link" href="?tab=lokasi&lokasi=<?= e($tour['id']) ?>"><strong><?= e($tour['name']) ?></strong><small><?= e($tour['id']) ?></small><?php if (!empty($tour['pinning_changed'])): ?><span class="pinning-pill" title="<?= e('Penitikan hotspot baru: ' . ($tour['pinning_summary'] ?: 'pano.xml berubah') . ' (Video, Object Info & URL Konten tetap aman)') ?>">Penitikan baru</span><?php endif; ?></a></td><td><span class="smartkit-category"><?= e($tour['category_label']) ?></span></td><td><b class="dashboard-count"><?= (int) ($tour['panoramas'] ?? 0) ?></b></td><td><b class="dashboard-count"><?= (int) ($tour['oi_count'] ?? 0) ?></b><?php if ((int) ($tour['oi_off_count'] ?? 0) > 0): ?><small class="oi-off-inline" title="<?= e('Tidak aktif: tidak dipakai di tur, hanya data pendukung untuk AI Guide Node.') ?>">+<?= (int) $tour['oi_off_count'] ?> tidak aktif</small><?php endif; ?></td><td><b class="dashboard-count"><?= (int) ($tour['video360_count'] ?? 0) ?></b></td><td><span class="table-progress"><i style="--progress:<?= $tour['score'] ?>%"></i><b><?= $tour['score'] ?>%</b></span></td>
+                        <td class="select-column"><input type="checkbox" class="bulk-location" value="<?= e($tour['id']) ?>" aria-label="Pilih <?= e($tour['name']) ?>"></td><td><a class="dashboard-tour-link" href="?tab=lokasi&lokasi=<?= e($tour['id']) ?>"><strong><?= e($tour['name']) ?></strong><small><?= e($tour['id']) ?></small><?php if (!empty($tour['pinning_changed'])): ?><span class="pinning-pill" title="<?= e('Export baru Pano2VR — wajib update Smart Hub & Optimasi Loading (' . ($tour['pinning_summary'] ?: 'pano.xml berubah') . ')') ?>">Export baru · Wajib update</span><?php endif; ?></a></td><td><span class="smartkit-category"><?= e($tour['category_label']) ?></span></td><td><b class="dashboard-count"><?= (int) ($tour['panoramas'] ?? 0) ?></b></td><td><b class="dashboard-count"><?= (int) ($tour['oi_count'] ?? 0) ?></b><?php if ((int) ($tour['oi_off_count'] ?? 0) > 0): ?><small class="oi-off-inline" title="<?= e('Tidak aktif: tidak dipakai di tur, hanya data pendukung untuk AI Guide Node.') ?>">+<?= (int) $tour['oi_off_count'] ?> tidak aktif</small><?php endif; ?></td><td><b class="dashboard-count"><?= (int) ($tour['video360_count'] ?? 0) ?></b></td><td><span class="table-progress"><i style="--progress:<?= $tour['score'] ?>%"></i><b><?= $tour['score'] ?>%</b></span></td>
                         <td><span class="readiness-indicator <?= $tour['bundle_built'] ? 'is-ready' : 'is-pending' ?>" title="<?= $tour['bundle_built'] ? 'Bundle Smart Kit sudah dibuat' : 'Bundle Smart Kit belum dibuat' ?>"><i data-lucide="<?= $tour['bundle_built'] ? 'check' : 'minus' ?>" aria-hidden="true"></i></span></td><td><span class="readiness-indicator <?= $tour['implemented'] ? 'is-ready' : 'is-pending' ?>" title="<?= $tour['implemented'] ? 'Smart Kit sudah diterapkan' : 'Smart Kit belum diterapkan' ?>"><i data-lucide="<?= $tour['implemented'] ? 'check' : 'minus' ?>" aria-hidden="true"></i></span></td>
                         <td><div class="dashboard-preview-links"><button type="button" data-tour-preview="<?= e($tour['local_url']) ?>" data-preview-title="<?= e($tour['name']) ?> · Local">Preview</button></div></td><td><div class="dashboard-preview-links"><button type="button" data-tour-preview="<?= e($tour['deploy_url']) ?>" data-preview-title="<?= e($tour['name']) ?> · Deploy">Preview</button></div></td><td class="dashboard-actions-column"><div class="dashboard-row-actions"><button type="button" data-open-location="<?= e($tour['path']) ?>" title="Buka folder di File Explorer"><i data-lucide="folder-open" aria-hidden="true"></i></button><button type="button" data-zip-location="<?= e($tour['id']) ?>" data-zip-path="<?= e($tour['path']) ?>" data-zip-score="<?= e($tour['score']) ?>" title="ZIP semua isi lokasi"><span>ZIP</span></button><a class="dashboard-manage" href="?tab=lokasi&lokasi=<?= e($tour['id']) ?>">Kelola</a></div></td>
                     </tr><?php endforeach; ?>

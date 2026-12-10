@@ -97,7 +97,7 @@
     const sorted = [...S.locations].sort((a, b) => (a.pack.exists - b.pack.exists) || ((b.p2vr?.stale ? 1 : 0) - (a.p2vr?.stale ? 1 : 0)) || ((b.pack.exists && b.pinning?.changed ? 1 : 0) - (a.pack.exists && a.pinning?.changed ? 1 : 0)) || a.name.localeCompare(b.name, 'id', { numeric: true }));   // belum dibentuk paling atas, lalu penitikan baru
     const updateChosenText = () => { const c = document.getElementById('shChosen'); if (c) c.textContent = chosen.size ? chosen.size + ' lokasi dipilih' : 'Centang lokasi di tabel'; };
     const ignorePinningIds = async (ids) => {
-      if (!ids.length) return toast('Pilih lokasi yang memiliki penitikan baru.', true);
+      if (!ids.length) return toast('Pilih lokasi yang memiliki export baru.', true);
       try {
         const j = await post('pinning_ignore', { locations: ids });
         if (j.state) S = j.state;
@@ -121,7 +121,7 @@
       const hasPinNew = !!(l.pack.exists && l.pinning?.changed);
       const cb = h('input', { type: 'checkbox', 'data-loc-id': l.id, 'data-pin-new': hasPinNew ? '1' : '0', 'data-p2vr-stale': l.p2vr?.stale ? '1' : '0', 'aria-label': 'Pilih ' + l.name, onchange: (e) => { e.target.checked ? chosen.add(l.id) : chosen.delete(l.id); updateChosenText(); } });
       const c = l.pack.counts;
-      const pinDetail = hasPinNew ? ((l.pinning.summary || 'Penitikan berubah') + ' · Hanya penitikan hotspot panorama (Video 360, Objek Info & URL konten tetap aman).') : '';
+      const pinDetail = hasPinNew ? ((l.pinning.summary || 'pano.xml berubah') + ' · Export baru Pano2VR terdeteksi: wajib jalankan Update Skin + Smart Kit & Optimasi Loading (Video 360, Objek Info & URL konten tetap aman).') : '';
       return h('tr', { class: !l.pack.exists ? 'is-unbuilt' : (l.p2vr?.stale ? 'is-p2vr-stale' : (hasPinNew ? 'is-pinning-new' : '')) },
         h('td', null, cb),
         h('td', null, h('b', null, l.name), h('small', null, l.id + ' · ' + l.path)),
@@ -129,8 +129,8 @@
         h('td', null, h('div', { class: 'sh-packcell' },
           l.pack.exists ? h('span', { class: 'sh-badge is-ok' }, l.pack.scenes + ' scene' + (hasPinNew && l.pinning.xmlScenes && l.pinning.xmlScenes !== l.pack.scenes ? ' → ' + l.pinning.xmlScenes : '')) : h('span', { class: 'sh-badge' }, 'belum dibangun'),
           hasPinNew ? h('span', { class: 'sh-pinning-row' },
-            h('span', { class: 'sh-badge is-warn', title: pinDetail }, 'Penitikan baru'),
-            h('button', { type: 'button', class: 'sh-pinning-ignore', title: 'Abaikan notifikasi penitikan baru untuk lokasi ini sampai pano.xml berubah lagi', onclick: (ev) => { ev.stopPropagation(); ignorePinningIds([l.id]); } }, 'Abaikan')) : null,
+            h('span', { class: 'sh-badge is-warn', title: pinDetail }, 'Export baru · Wajib update'),
+            h('button', { type: 'button', class: 'sh-pinning-ignore', title: 'Abaikan notifikasi export baru untuk lokasi ini sampai pano.xml berubah lagi', onclick: (ev) => { ev.stopPropagation(); ignorePinningIds([l.id]); } }, 'Abaikan')) : null,
           hasPinNew && l.pinning.summary ? h('small', { class: 'sh-pinning-sub', title: pinDetail }, l.pinning.summary) : null)),
         h('td', null, l.pack.content ? h('span', { class: 'sh-metrics' }, ...[['layanan', c.layanan], ['fakta', c.fakta], ['acara', c.acara], ['rute', c.rute], ['stempel', c.stempel]].map(([label, value]) => h('span', null, h('b', null, value), label)), c.belumVerif ? h('span', { class: 'sh-unverified', title: c.belumVerif + ' layanan Tourism Guide belum terverifikasi (jam, harga, kontak belum dicek ke pengelola). Buka Isi Konten › Tourism Guide.' }, '⚠ ' + c.belumVerif + ' belum terverifikasi') : null) : h('span', { class: 'sh-mini is-muted' }, 'Belum ada konten')),
         h('td', null, l.pack.exists ? h('span', { class: 'sh-badge ' + (l.ready.score >= 80 ? 'is-ok' : 'is-muted'), title: l.ready.todo.length ? 'Masih perlu:\n- ' + l.ready.todo.join('\n- ') : 'Lengkap' }, l.ready.score + '%') : h('span', { class: 'sh-mini is-muted' }, '—')),
@@ -209,8 +209,13 @@
         panel);
     };
     main.append(h('div', { class: 'card sh-card' },
-      h('div', { class: 'sh-card__h' }, h('div', null, h('h3', null, 'Lokasi di project ini'), h('p', null, `${S.locations.length} tur terdeteksi di ${S.project.path}. Paket konten dibuat dari pano.xml (tur tidak diubah); "Terapkan" memasang HUD Smart Kit ke index.html.`), h('div', { class: 'sh-sumchips' }, h('span', { class: 'sh-badge ' + (unbuilt ? 'is-warn' : 'is-ok') }, unbuilt ? unbuilt + ' belum dibentuk (di atas)' : 'Semua paket sudah dibentuk'), h('span', { class: 'sh-badge is-muted' }, (S.locations.length - unbuilt) + ' sudah dibentuk'), pinningNew ? h('span', { class: 'sh-badge is-warn', title: 'Terdeteksi perubahan penitikan hotspot/scene di pano.xml dibandingkan paket Smart Kit. Video 360, Objek Info & URL konten tetap aman.' }, pinningNew + ' penitikan baru') : null, pinningNew ? h('button', { type: 'button', class: 'sh-pinning-select', onclick: selectPinningNew }, 'Pilih penitikan baru (' + pinningNew + ')') : null, p2vrStale ? h('span', { class: 'sh-badge is-warn', title: 'Tur di-export ulang dari Pano2VR setelah Update Skin + Smart Kit terakhir. Jalankan Update Skin + Smart Kit untuk lokasi ini.' }, p2vrStale + ' wajib Update Smart Hub') : null, p2vrStale ? h('button', { type: 'button', class: 'sh-pinning-select', onclick: selectP2vrStale }, 'Pilih wajib update (' + p2vrStale + ')') : null)),
+      h('div', { class: 'sh-card__h' }, h('div', null, h('h3', null, 'Lokasi di project ini'), h('p', null, `${S.locations.length} tur terdeteksi di ${S.project.path}. Paket konten dibuat dari pano.xml (tur tidak diubah); "Terapkan" memasang HUD Smart Kit ke index.html.`), h('div', { class: 'sh-sumchips' }, h('span', { class: 'sh-badge ' + (unbuilt ? 'is-warn' : 'is-ok') }, unbuilt ? unbuilt + ' belum dibentuk (di atas)' : 'Semua paket sudah dibentuk'), h('span', { class: 'sh-badge is-muted' }, (S.locations.length - unbuilt) + ' sudah dibentuk'), pinningNew ? h('span', { class: 'sh-badge is-warn', title: 'Terdeteksi export baru dari Pano2VR di pano.xml dibandingkan paket Smart Kit. Wajib jalankan Update Skin + Smart Kit lalu Optimasi Loading.' }, pinningNew + ' export baru (wajib update)') : null, pinningNew ? h('button', { type: 'button', class: 'sh-pinning-select', onclick: selectPinningNew }, 'Pilih export baru (' + pinningNew + ')') : null, p2vrStale ? h('span', { class: 'sh-badge is-warn', title: 'Tur di-export ulang dari Pano2VR setelah Update Skin + Smart Kit terakhir. Jalankan Update Skin + Smart Kit lalu Optimasi Loading.' }, p2vrStale + ' wajib Update Smart Hub') : null, p2vrStale ? h('button', { type: 'button', class: 'sh-pinning-select', onclick: selectP2vrStale }, 'Pilih wajib update (' + p2vrStale + ')') : null)),
         h('label', { class: 'sh-selall' }, h('input', { type: 'checkbox', onchange: (e) => { main.querySelectorAll('tbody input[type=checkbox]').forEach((x) => { x.checked = e.target.checked; x.dispatchEvent(new Event('change')); }); } }), 'Pilih semua')),
+      (pinningNew || p2vrStale) ? h('div', { role: 'alert', style: 'margin:0 0 12px;padding:12px 16px;border-radius:12px;border:1px solid #f59e0b;background:rgba(245,158,11,.10);display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap' },
+        h('div', { style: 'min-width:0;flex:1' },
+          h('strong', { style: 'color:#b45309;display:block;margin-bottom:2px' }, `⚠ Terdeteksi export baru Pano2VR (${Math.max(pinningNew, p2vrStale)} lokasi)`),
+          h('small', { style: 'opacity:.9' }, 'Export ulang Pano2VR dapat menimpa skin, Smart Kit, dan patch pano2vr_player.js. Wajib jalankan Update Skin + Smart Kit di bawah, lalu lanjutkan Optimasi Loading.')),
+        h('a', { href: '?tab=loading', class: 'translate', style: 'flex:none;text-decoration:none;font-weight:700' }, '⚡ Buka Optimasi Loading')) : null,
       qcBar(),
       job ? jobPanel() : null,
       h('div', { class: 'sh-bar' },
@@ -223,7 +228,7 @@
           h('div', null,
             h('button', { type: 'button', class: 'translate', onclick: () => run('build', 'Bangun paket') }, ico('package-cog'), 'Bangun / perbarui paket'),
             h('button', { type: 'button', class: 'translate', onclick: () => run('apply', 'Terapkan Smart Kit') }, ico('check'), 'Terapkan'),
-            pinningNew ? h('button', { type: 'button', class: 'translate', title: 'Abaikan notifikasi penitikan baru untuk lokasi terpilih tanpa mengubah Video, Objek Info, atau URL konten', onclick: () => { const ids = [...chosen].filter((id) => S.locations.find((l) => l.id === id)?.pinning?.changed); ignorePinningIds(ids); } }, ico('eye-off'), 'Abaikan penitikan') : null,
+            pinningNew ? h('button', { type: 'button', class: 'translate', title: 'Abaikan notifikasi export baru untuk lokasi terpilih tanpa mengubah Video, Objek Info, atau URL konten', onclick: () => { const ids = [...chosen].filter((id) => S.locations.find((l) => l.id === id)?.pinning?.changed); ignorePinningIds(ids); } }, ico('eye-off'), 'Abaikan export baru') : null,
             h('button', { type: 'button', class: 'translate sh-danger-soft', onclick: () => run('unapply', 'Lepas Smart Kit') }, ico('undo-2'), 'Lepas')))),
       S.locations.length ? h('div', { class: 'sh-tablewrap' }, h('table', { class: 'sh-table' }, h('thead', null, h('tr', null, h('th', null, ''), h('th', null, 'Lokasi'), h('th', null, 'Generate Pano2VR'), h('th', null, 'Paket'), h('th', null, 'Konten'), h('th', null, 'Kesiapan'), h('th', null, 'Inspector'), h('th', null, 'Tampilan'), h('th', null, ''))), h('tbody', null, rows)))
         : h('div', { class: 'sh-empty' }, 'Belum ada folder tur (berisi pano.xml) di project ini.'),
