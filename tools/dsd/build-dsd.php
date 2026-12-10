@@ -250,8 +250,7 @@ if (!$DRY) {
         ["const pull = () => BW.load().catch(() => {});", "const pull = () => {};"],
     ]);
     $patch('smart-kit/frontends/badung-ui/pages/guide.html', [
-        ["const maps = (r) => r.maps || (r.lat != null ? 'https://www.google.com/maps/search/?api=1&query=' + encodeURIComponent(r.name + ' ' + (r.addr || '')) : '');", "const maps = () => '';"],
-        ["const u = r.url && c.id === 'stay' ? r.url : maps(r);", "const u = '';"],
+        ["const u = maps(r);", "const u = '';"],
     ]);
     $patch('smart-kit/m-guide.js', [["S.track('guide.go', { id: s.id }); window.open(u, '_blank', 'noopener');", "S.track('guide.go', { id: s.id });   // DSD: offline, tanpa tautan keluar"]]);
 }
