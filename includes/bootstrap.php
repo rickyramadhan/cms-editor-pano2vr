@@ -125,9 +125,6 @@ function cmsReplaceJsObject(string $file, string $variable, array $data): void
     if ($updated === null) {
         throw new RuntimeException('Gagal memperbarui ' . basename($file));
     }
-    $json = json_encode($data, JSON_PRETTY_PRINT | JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES | JSON_THROW_ON_ERROR);
-    $replacement = 'window.' . $variable . ' = ' . $json . ';';
-    $updated = substr($content, 0, $span[0]) . $replacement . substr($content, $span[1]);
     if (file_put_contents($file, $updated, LOCK_EX) === false) {
         throw new RuntimeException('Gagal menyimpan ' . basename($file) . '. Periksa izin folder assets.');
     }

@@ -122,6 +122,18 @@ function heSize(mixed $value, string $label): int
     return (int) round((float) $value);
 }
 
+/** Arah tiba (atribut target, dipakai openNext saat hotspot diklik): "pan/tilt/fov" atau kosong (= arah bawaan panorama tujuan). */
+function heTarget(mixed $value, string $label): string
+{
+    $text = trim((string) ($value ?? ''));
+    if ($text === '') return '';
+    if (!preg_match('~^(-?\d+(?:\.\d+)?)/(-?\d+(?:\.\d+)?)/(\d+(?:\.\d+)?)$~D', $text, $m)) throw new RuntimeException($label . ' harus berbentuk pan/tilt/fov, mis. 35/-1/90.');
+    [$pan, $tilt, $fov] = [(float) $m[1], (float) $m[2], (float) $m[3]];
+    if (abs($pan) > 3600 || abs($tilt) > 90 || $fov < 1 || $fov > 180) throw new RuntimeException($label . ' di luar batas (tilt -90..90, fov 1..180).');
+    $pan = fmod($pan, 360.0); if ($pan > 180) $pan -= 360; elseif ($pan <= -180) $pan += 360;
+    return number_format($pan, 2, '.', '') . '/' . number_format($tilt, 2, '.', '') . '/' . number_format($fov, 2, '.', '');
+}
+
 function heAngle(mixed $value, string $label, float $limit): float
 {
     if (!is_numeric($value) || !is_finite((float) $value) || abs((float) $value) > $limit) throw new RuntimeException($label . ' tidak valid.');
@@ -344,6 +356,7 @@ function heEditNode(DOMDocument $dom, array $in, array &$memory, array $availabl
         if (array_key_exists('url', $u)) { $fields['url'] = heUrl($u['url']); heCheckFormat($kinds, $find($id)->getAttribute('skinid'), $fields['url'], 'Hotspot ' . $id); if ($projectRoot !== '') heCheckLocationTarget($projectRoot, $fields['url'], 'Hotspot ' . $id); }
         if (array_key_exists('pan', $u)) $fields['pan'] = heAngle($u['pan'], 'Pan hotspot ' . $id, 3600);
         if (array_key_exists('tilt', $u)) $fields['tilt'] = heAngle($u['tilt'], 'Tilt hotspot ' . $id, 90);
+        if (array_key_exists('target', $u)) $fields['target'] = heTarget($u['target'], 'Arah tiba hotspot ' . $id);
         if (array_key_exists('size', $u)) {
             $fields['size'] = heSize($u['size'], 'Ukuran hotspot ' . $id);
             if (!panoHotspotCanSize($find($id))) throw new RuntimeException('Hotspot ' . $id . ' bukan hotspot 3D (use3D), jadi ukurannya diatur skin dan tidak bisa diubah dari sini. Tidak ada yang diubah.');
@@ -362,7 +375,8 @@ function heEditNode(DOMDocument $dom, array $in, array &$memory, array $availabl
         if (!preg_match('/^[A-Za-z0-9_-]{1,80}$/D', $skin)) throw new RuntimeException('Jenis hotspot baru #' . ($i + 1) . ' tidak valid.');
         $row = ['skin' => $skin, 'title' => heTitle($a['title'] ?? ''), 'url' => heUrl($a['url'] ?? ''), 'pan' => heAngle($a['pan'] ?? null, 'Pan hotspot baru', 3600), 'tilt' => heAngle($a['tilt'] ?? null, 'Tilt hotspot baru', 90),
             'fromNode' => preg_match('/^[A-Za-z][A-Za-z0-9_-]{0,63}$/D', (string) ($a['copyFromNode'] ?? '')) ? (string) $a['copyFromNode'] : '', 'fromId' => preg_match('/^[A-Za-z][A-Za-z0-9_-]{0,63}$/D', (string) ($a['copyFromId'] ?? '')) ? (string) $a['copyFromId'] : '',
-            'keepTarget' => !empty($a['keepTarget']), 'size' => array_key_exists('size', $a) ? heSize($a['size'], 'Ukuran hotspot baru') : 100];   // hasil Salin-Tempel: arah tiba (target) hotspot asal ikut, bila tujuannya sama
+            'keepTarget' => !empty($a['keepTarget']), 'size' => array_key_exists('size', $a) ? heSize($a['size'], 'Ukuran hotspot baru') : 100,
+            'target' => array_key_exists('target', $a) ? heTarget($a['target'], 'Arah tiba hotspot baru') : ''];   // hasil Salin-Tempel: arah tiba (target) hotspot asal ikut, bila tujuannya sama
         if ($row['title'] === '') throw new RuntimeException('Hotspot baru #' . ($i + 1) . ' belum diberi judul.');
         heCheckFormat($kinds, $skin, $row['url'], 'Hotspot baru "' . $row['title'] . '"');
         if ($projectRoot !== '') heCheckLocationTarget($projectRoot, $row['url'], 'Hotspot baru "' . $row['title'] . '"');
@@ -444,6 +458,7 @@ function heEditNode(DOMDocument $dom, array $in, array &$memory, array $availabl
         else $new->removeAttribute('cmssize');
         // hotspot baru memakai arah bawaan panorama tujuan (bisa diatur lewat kartu Audit); hasil Tempel dari hotspot yang tujuannya sama membawa arah tibanya
         if (!($row['keepTarget'] && trim($row['template']->getAttribute('url')) === $row['url'])) $new->removeAttribute('target');
+        if ($row['target'] !== '') $new->setAttribute('target', $row['target']);   // arah tiba yang diatur di editor langsung
         $indent = ($last instanceof DOMElement && $last->previousSibling instanceof DOMText && trim($last->previousSibling->nodeValue ?? '') === '') ? $last->previousSibling->nodeValue : "\n      ";
         $anchor = $last instanceof DOMElement ? $last->nextSibling : null;
         $container->insertBefore($dom->createTextNode((string) $indent), $anchor);

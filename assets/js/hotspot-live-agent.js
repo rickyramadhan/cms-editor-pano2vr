@@ -23,7 +23,7 @@
   const norm = (p) => ((p + 180) % 360 + 360) % 360 - 180;
   const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
 
-  let cb = {}, scene = '', selected = null, drag = null, selRaf = 0, watch = 0, started = false;
+  let cb = {}, scene = '', selected = null, drag = null, selRaf = 0, watch = 0, started = false, aiming = false, aimBack = null;
   const previews = new Set();   // id hotspot pratinjau (belum ada di pano.xml)
 
   const ids = () => P().getPointHotspotIds().filter((id) => !String(id).startsWith('bdg_loc_'));   // hotspot "lokasi terdekat" (nearby-locs.js) bukan hotspot pano.xml: tak boleh ikut disunting/disimpan
@@ -89,6 +89,8 @@
     if (!started || (e.button != null && e.button !== 0)) return;
     const id = idFromPath(e.composedPath ? e.composedPath() : []); if (!id) return;
     e.preventDefault(); e.stopPropagation(); e.stopImmediatePropagation();
+    if (aiming) return;   // mode atur arah tiba: hotspot panorama tujuan hanya patokan, tidak dipilih/digeser/diikuti
+    if (e.altKey) { if (e.type === 'pointerdown' && cb.follow) cb.follow(id); return; }   // Alt+klik: editor pindah ke panorama tujuan hotspot ini
     select(id);
     if (e.type !== 'pointerdown') return;   // mousedown/touchstart susulan hanya ditahan agar panorama tidak ikut bergeser
     const h = P().getHotspot(id), first = angles(e.clientX, e.clientY);
@@ -117,8 +119,11 @@
     if (!started) return;
     if (idFromPath(e.composedPath ? e.composedPath() : [])) { e.preventDefault(); e.stopPropagation(); e.stopImmediatePropagation(); }
   }
+  function altHint(on) { document.body.classList.toggle('__hslive_alt', !!on && !aiming); }   // kursor tanda Alt+klik = buka panorama tujuan
+  function onAltKey(e) { if (e.key !== 'Alt') return; e.preventDefault(); altHint(e.type === 'keydown'); }   // preventDefault: Alt tidak memindah fokus ke menu browser
+  const onBlur = () => altHint(false);
   const OPT = { capture: true, passive: false };
-  const bound = [['pointerdown', onDown], ['mousedown', onDown], ['touchstart', onDown], ['pointermove', onMove], ['pointerup', onUp], ['pointercancel', onUp], ['click', swallow], ['dblclick', swallow], ['auxclick', swallow], ['contextmenu', swallow]];
+  const bound = [['pointerdown', onDown], ['mousedown', onDown], ['touchstart', onDown], ['pointermove', onMove], ['pointerup', onUp], ['pointercancel', onUp], ['click', swallow], ['dblclick', swallow], ['auxclick', swallow], ['contextmenu', swallow], ['keydown', onAltKey], ['keyup', onAltKey], ['blur', onBlur]];
 
   /* HUD bawaan (header, cuaca, dock, minimap, chat, kartu sambutan) disembunyikan: yang dibutuhkan editor hanya panorama + hotspot-nya.
      Hotspot (darat/drone/Objek Info/lokasi terdekat) ada di #container, bukan di anak <body> lain, jadi aman. */
@@ -131,7 +136,7 @@
     if (!started) {
       started = true;
       const css = document.createElement('style'); css.id = '__hslive_css';
-      css.textContent = '.ggskin_hotspot, .ggskin_hotspot * { cursor: grab !important; } body.__hslive_drag, body.__hslive_drag * { cursor: grabbing !important; } [data-hslive-hidden="1"], [data-hslive-chrome="1"] { display: none !important; }';
+      css.textContent = '.ggskin_hotspot, .ggskin_hotspot * { cursor: grab !important; } body.__hslive_alt .ggskin_hotspot, body.__hslive_alt .ggskin_hotspot * { cursor: alias !important; } body.__hslive_aim .ggskin_hotspot, body.__hslive_aim .ggskin_hotspot * { cursor: default !important; } body.__hslive_drag, body.__hslive_drag * { cursor: grabbing !important; } [data-hslive-hidden="1"], [data-hslive-chrome="1"] { display: none !important; }';
       document.head.append(css);
       hideChrome(); chromeObs = new MutationObserver(hideChrome); chromeObs.observe(document.body, { childList: true });
       for (const [ev, fn] of bound) window.addEventListener(ev, fn, OPT);
@@ -160,6 +165,31 @@
     if (window.SmartKit.scenes.cur() !== id) throw new Error('Tur tidak berpindah ke panorama ' + id + ' (sekarang di ' + window.SmartKit.scenes.cur() + ').');
     try { if (P().stopAutorotate) P().stopAutorotate(); } catch (e) { /* lanjut */ }
     return list();
+  }
+
+  /* ---------- mode atur arah tiba ----------
+     Panorama tujuan dibuka PERSIS seperti klik hotspot di tur (openNext + target), jadi yang terlihat = yang dilihat pengunjung saat tiba.
+     Hotspot panorama tujuan tetap tampil sebagai patokan; pengawas menjaga tur di panorama tujuan sampai aimEnd. */
+  const view = () => ({ pan: Number(P().getPan()), tilt: Number(P().getTilt()), fov: Number(P().getFov()) });
+  async function aimStart(sceneId, target) {
+    if (!aiming) aimBack = { scene, ...view() };
+    aiming = true; select(null, true); drag = null; altHint(false); document.body.classList.add('__hslive_aim');
+    scene = sceneId; previews.clear();
+    P().openNext('{' + sceneId + '}', target || '');
+    for (let i = 0; i < 30 && window.SmartKit.scenes.cur() !== sceneId; i++) await sleep(200);
+    if (window.SmartKit.scenes.cur() !== sceneId) throw new Error('Panorama ' + sceneId + ' tidak terbuka.');
+    await sleep(600);   // transisi + hotspot panorama tujuan terpasang
+    try { if (P().stopAutorotate) P().stopAutorotate(); } catch (e) { /* lanjut */ }
+    return view();
+  }
+  async function aimEnd() {   // kembali ke panorama yang disunting, kamera seperti sebelum mode atur arah
+    const back = aimBack; aimBack = null;
+    try {
+      if (back && back.scene) {
+        await openScene(back.scene);
+        try { P().setPan(back.pan); P().setTilt(back.tilt); P().setFov(back.fov); } catch (e) { /* arah awal Pano2VR */ }
+      }
+    } finally { aiming = false; document.body.classList.remove('__hslive_aim'); if (back && back.scene) scene = back.scene; }   // gagal: pengawas tetap mengembalikan tur ke panorama yang disunting
   }
 
   async function focus(id) {
@@ -235,5 +265,5 @@
   function removePreview(tempId) { previews.delete(tempId); try { P().removeHotspot(tempId); } catch (e) { /* sudah hilang */ } if (selected === tempId) selected = null; }
   function viewCenter() { return { pan: Number(P().getPan()), tilt: Number(P().getTilt()) }; }
 
-  window.__HSLIVE = { version: 1, start, stop, openScene, list, select: (id) => select(id, true), focus, setPos, setTitle, setHidden, setThumb: (id, thumb) => setThumb(divOf(id), thumb), addPreview, removePreview, viewCenter, setDist: use3d, distOf };
+  window.__HSLIVE = { version: 1, start, stop, isStarted: () => started, aimStart, aimEnd, isAiming: () => aiming, view, altHint, openScene, list, select: (id) => select(id, true), focus, setPos, setTitle, setHidden, setThumb: (id, thumb) => setThumb(divOf(id), thumb), addPreview, removePreview, viewCenter, setDist: use3d, distOf };
 })();
