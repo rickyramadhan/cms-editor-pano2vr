@@ -12,6 +12,7 @@ declare(strict_types=1);
  */
 define('SMART_HUB_INCLUDE_ONLY', true);
 require_once __DIR__ . '/smart-hub.php';   // memuat gerbang login, project aktif, dan shTours()
+require_once __DIR__ . '/includes/video-optimizer.php';
 
 const OPT_ACTIONS = ['check', 'optimize', 'restore', 'video'];
 
@@ -131,6 +132,265 @@ function optSpawn(string $node, string $reqFile, string $jobFile, string $logFil
     }
 }
 
+/* ==================== FAST-LOAD & INSTANT-PANO (NATIF PHP) ==================== */
+
+function fastInspectShared(string $root): array
+{
+    $items = [];
+    $items[] = ['key' => 'sw', 'label' => 'Service Worker (sw.js)', 'ok' => is_file($root . '/sw.js'), 'applicable' => true];
+
+    $mlDir = $root . '/assets/main-loader';
+    $mlFile = $mlDir . '/main-loader.js';
+    $items[] = ['key' => 'prefetch', 'label' => 'Tile Prefetcher (pano-prefetch.js)', 'ok' => is_file($mlDir . '/pano-prefetch.js'), 'applicable' => is_dir($mlDir)];
+    if (is_file($mlFile)) {
+        $ml = (string) @file_get_contents($mlFile);
+        $items[] = ['key' => 'main_loader', 'label' => 'main-loader.js (cache + prefetch)', 'ok' => str_contains($ml, 'pano-prefetch.js') && !str_contains($ml, 'String(Date.now())'), 'applicable' => true];
+    }
+    $tsHtml = $root . '/assets/template-skin/template-skin.html';
+    if (is_file($tsHtml)) {
+        $items[] = ['key' => 'template_skin', 'label' => 'Video intro preload="metadata"', 'ok' => str_contains((string) @file_get_contents($tsHtml), 'preload="metadata"'), 'applicable' => true];
+    }
+    $smartCss = $root . '/smart-kit/smart.css';
+    if (is_file($smartCss)) {
+        $items[] = ['key' => 'fps144', 'label' => 'Smart-Kit 144Hz Pan (no blur lag)', 'ok' => str_contains((string) @file_get_contents($smartCss), 'body.smt-panning'), 'applicable' => true];
+    }
+    $oiJs = $root . '/assets/main-loader/oi-config.js';
+    if (is_file($oiJs)) {
+        $items[] = ['key' => 'oi_fast', 'label' => 'Popup Objek Info Cepat', 'ok' => str_contains((string) @file_get_contents($oiJs), 'prefetchOi'), 'applicable' => true];
+    }
+    $guideJs = $root . '/govirtual-ai/frontend/guide.js';
+    if (is_file($guideJs)) {
+        $items[] = ['key' => 'guide', 'label' => 'guide.js (tanpa 404 catalog)', 'ok' => str_contains((string) @file_get_contents($guideJs), 'if (!_cfg.catalogPath)'), 'applicable' => true];
+    }
+    $fontCss = $root . '/smart-kit/fonts/jakarta.css';
+    if (is_file($fontCss)) {
+        $items[] = ['key' => 'woff2', 'label' => 'Font Smart-Kit WOFF2', 'ok' => is_file($root . '/smart-kit/fonts/plus-jakarta-sans-400-800.woff2') && str_contains((string) @file_get_contents($fontCss), 'plus-jakarta-sans-400-800.woff2'), 'applicable' => true];
+    }
+    return $items;
+}
+
+function fastApplyShared(string $root): array
+{
+    $tplDir = str_replace('\\', '/', __DIR__) . '/tools/fastload';
+    $notes = [];
+    if (is_file($tplDir . '/sw.js') && @copy($tplDir . '/sw.js', $root . '/sw.js')) {
+        $notes[] = 'sw.js terpasang';
+    }
+    $mlDir = $root . '/assets/main-loader';
+    if (is_dir($mlDir) && is_file($tplDir . '/pano-prefetch.js') && @copy($tplDir . '/pano-prefetch.js', $mlDir . '/pano-prefetch.js')) {
+        $notes[] = 'pano-prefetch.js terpasang';
+    }
+    $mlFile = $mlDir . '/main-loader.js';
+    if (is_file($mlFile)) {
+        $ml = (string) file_get_contents($mlFile);
+        $orig = $ml;
+        $ml = str_replace('String(Date.now())', "'20261210'", $ml);
+        if (!str_contains($ml, 'pano-prefetch.js')) {
+            $ml = preg_replace("/('oi-config\.js')/", "$1,\n    'pano-prefetch.js?v=20261210-3'", $ml, 1) ?? $ml;
+        } else {
+            $ml = preg_replace("/pano-prefetch\.js(\?v=[^'\"]*)?/", 'pano-prefetch.js?v=20261210-3', $ml) ?? $ml;
+        }
+        if ($ml !== $orig) { file_put_contents($mlFile, $ml, LOCK_EX); $notes[] = 'main-loader.js diperbarui'; }
+    }
+    $tsHtml = $root . '/assets/template-skin/template-skin.html';
+    if (is_file($tsHtml)) {
+        $h = (string) file_get_contents($tsHtml);
+        $orig = $h;
+        $h = str_replace(['preload="auto"', 'preload="none"'], 'preload="metadata"', $h);
+        if ($h !== $orig) { file_put_contents($tsHtml, $h, LOCK_EX); $notes[] = 'template-skin.html preload="metadata"'; }
+    }
+    $guideJs = $root . '/govirtual-ai/frontend/guide.js';
+    if (is_file($guideJs)) {
+        $g = (string) file_get_contents($guideJs);
+        if (!str_contains($g, 'if (!_cfg.catalogPath)') && str_contains($g, "data/semarang-destinations.json")) {
+            $g2 = str_replace(
+                "return fetch(basePath + 'data/semarang-destinations.json')",
+                "if (!_cfg.catalogPath) return Promise.resolve(null);\n    return fetch(basePath + _cfg.catalogPath)",
+                $g
+            );
+            if ($g2 !== $g) { file_put_contents($guideJs, $g2, LOCK_EX); $notes[] = 'guide.js 404 diperbaiki'; }
+        }
+    }
+    $fontCss = $root . '/smart-kit/fonts/jakarta.css';
+    $srcWoff = str_replace('\\', '/', __DIR__) . '/tools/dsd/fonts/plus-jakarta-sans-400-800.woff2';
+    if (is_file($fontCss) && is_file($srcWoff)) {
+        @copy($srcWoff, $root . '/smart-kit/fonts/plus-jakarta-sans-400-800.woff2');
+        $css = "@font-face { font-family: 'Plus Jakarta Sans'; font-style: normal; font-weight: 400 800; font-display: swap; src: url('plus-jakarta-sans-400-800.woff2') format('woff2'); }\n"
+             . "@font-face { font-family: 'Plus Jakarta Sans'; font-style: italic; font-weight: 500; font-display: swap; src: url('pjs-500i.ttf') format('truetype'); }\n"
+             . "@font-face { font-family: 'Plus Jakarta Sans'; font-style: italic; font-weight: 600; font-display: swap; src: url('pjs-600i.ttf') format('truetype'); }\n";
+        file_put_contents($fontCss, $css, LOCK_EX);
+        $notes[] = 'font WOFF2 terpasang';
+    }
+    return $notes;
+}
+
+function fastInspectTour(string $dir): array
+{
+    $html = is_file($dir . '/index.html') ? (string) @file_get_contents($dir . '/index.html') : '';
+    $xml = is_file($dir . '/pano.xml') ? (string) @file_get_contents($dir . '/pano.xml') : '';
+    $preload = (bool) preg_match('/rel="preload"[^>]*href="pano\.xml\?ts=/i', $html);
+    $noLoadWait = !preg_match('/window\.addEventListener\(\s*["\']load["\']\s*,\s*function\s*\(\s*\)\s*\{\s*pano\.readConfigUrlAsync/s', $html);
+    $noDateNow = !preg_match('/pano\.xml\?ts=["\']\s*\+\s*Date\.now\(\)/', $html);
+    $instantXml = $noLoadWait && $noDateNow && (bool) preg_match('/pano\.readConfigUrlAsync\(/', $html);
+    $smoothTransition = $xml === '' || (
+        str_contains($xml, 'delay="previewtrack"')
+        && !preg_match('/<level\b(?=[^>]*\bpreload="1")(?=[^>]*\bwidth="(?:8\d\d|9\d\d|10\d\d)")[^>]*>/i', $xml)
+        && !preg_match('/levelbias="0\.400"/', $xml)
+    );
+
+    $loaderOk = true;
+    if (str_contains($html, 'main-loader/main-loader.js') && !preg_match('/main-loader\/main-loader\.js\?v=/', $html)) $loaderOk = false;
+    if (str_contains($html, 'template-skin-loader.js') && preg_match('/template-skin-loader\.js\?v=([0-9]+)/', $html, $m) && (int) $m[1] < 10) $loaderOk = false;
+
+    $score = ($preload ? 1 : 0) + ($instantXml ? 1 : 0) + ($smoothTransition ? 1 : 0) + ($loaderOk ? 1 : 0);
+    $status = $score === 4 ? 'sudah' : ($preload || ($noLoadWait && $noDateNow) ? 'sebagian' : 'belum');
+
+    $vidBytes = 0;
+    foreach (['/video/desktop.mp4', '/media/desktop.mp4'] as $vp) {
+        if (is_file($dir . $vp)) { $vidBytes = (int) @filesize($dir . $vp); break; }
+    }
+    return [
+        'name' => basename($dir),
+        'status' => $status,
+        'checks' => ['preload' => $preload, 'instantXml' => $instantXml, 'fastBlend' => $smoothTransition, 'loaderOk' => $loaderOk],
+        'videoMb' => $vidBytes > 0 ? round($vidBytes / 1048576, 1) : 0,
+    ];
+}
+
+function fastApplyTour(string $dir, string $root): array
+{
+    $htmlPath = $dir . '/index.html';
+    $xmlPath = $dir . '/pano.xml';
+    if (!is_file($htmlPath) || !is_file($xmlPath)) {
+        return ['name' => basename($dir), 'status' => 'GAGAL', 'notes' => ['index.html atau pano.xml tidak ditemukan']];
+    }
+    $notes = [];
+    $html = (string) file_get_contents($htmlPath);
+    $origHtml = $html;
+
+    $ts = '20261210';
+    if (preg_match('/pano2vr_player\.js\?ts=([0-9a-zA-Z_-]+)/', $html, $m) || preg_match('/setQueryParameter\(["\']ts=([0-9a-zA-Z_-]+)["\']\)/', $html, $m)) {
+        $ts = $m[1];
+    }
+    if (!preg_match('/rel="preload"[^>]*href="pano\.xml/i', $html)) {
+        $tag = "\t\t<link rel=\"preload\" as=\"fetch\" href=\"pano.xml?ts={$ts}\" crossorigin=\"anonymous\">";
+        $html = preg_replace('/<\/head>/i', $tag . "\n\t</head>", $html, 1) ?? $html;
+        $notes[] = 'preload pano.xml';
+    }
+    $html = preg_replace('/template-skin-loader\.js(\?v=[^"\']*)?/', 'template-skin-loader.js?v=10', $html) ?? $html;
+    $html = preg_replace('/main-loader\/main-loader\.js(\?v=[^"\']*)?/', 'main-loader/main-loader.js?v=20261210', $html) ?? $html;
+
+    $loadRe = '/window\.addEventListener\(\s*["\']load["\']\s*,\s*function\s*\(\s*\)\s*\{\s*pano\.readConfigUrlAsync\(\s*["\']pano\.xml(?:\?ts=["\']\s*\+\s*Date\.now\(\)|[^"\']*["\'])\s*\)\s*;?\s*\}\s*\)\s*;?/s';
+    if (preg_match($loadRe, $html)) {
+        $html = preg_replace($loadRe, 'pano.readConfigUrlAsync("pano.xml?ts=' . $ts . '");', $html) ?? $html;
+        $notes[] = 'instant pano.xml (tanpa window.load)';
+    } elseif (preg_match('/pano\.readConfigUrlAsync\(\s*["\']pano\.xml\?ts=["\']\s*\+\s*Date\.now\(\)\s*\)/', $html)) {
+        $html = preg_replace('/pano\.readConfigUrlAsync\(\s*["\']pano\.xml\?ts=["\']\s*\+\s*Date\.now\(\)\s*\)/', 'pano.readConfigUrlAsync("pano.xml?ts=' . $ts . '")', $html) ?? $html;
+        $notes[] = 'cacheable pano.xml';
+    }
+    // Bila tur tidak memakai main-loader.js, tetap pasang pano-prefetch.js bila tersedia di project
+    if (!str_contains($html, 'main-loader/main-loader.js') && !str_contains($html, 'pano-prefetch.js') && is_file($root . '/assets/main-loader/pano-prefetch.js')) {
+        $html = preg_replace('/<\/body>/i', "\t\t<script defer src=\"../assets/main-loader/pano-prefetch.js?v=20261210\"></script>\n\t</body>", $html, 1) ?? $html;
+        $notes[] = 'pasang pano-prefetch.js';
+    }
+    if ($html !== $origHtml) file_put_contents($htmlPath, $html, LOCK_EX);
+
+    $xml = (string) file_get_contents($xmlPath);
+    $origXml = $xml;
+    // Tahan panorama lama sampai base cube WebGL (l_0) siap, lalu crossdissolve cepat 0.25s; jaga l_1 preload="0" & levelbias 0.200 agar 144Hz bebas hitch
+    $xml = preg_replace('/delay="none"/', 'delay="previewtrack"', $xml) ?? $xml;
+    $xml = preg_replace('/blendtime="0\.(?:2|35|40*2?)"/', 'blendtime="0.25"', $xml) ?? $xml;
+    $xml = preg_replace('/levelbias="0\.400"/', 'levelbias="0.200"', $xml) ?? $xml;
+    $xml = preg_replace('/levelbiashidpi="1\.000"/', 'levelbiashidpi="0.700"', $xml) ?? $xml;
+    $xml = preg_replace_callback('/<level\b[^>]*\bwidth="(?:8\d\d|9\d\d|10\d\d)"[^>]*>/i', static function (array $m): string {
+        return str_replace(['preload="1"', 'predecode="1"'], ['preload="0"', 'predecode="0"'], $m[0]);
+    }, $xml) ?? $xml;
+    if ($xml !== $origXml) {
+        file_put_contents($xmlPath, $xml, LOCK_EX);
+        $notes[] = 'smooth 144Hz (delay=previewtrack, 0.25s, levelbias=0.200)';
+    }
+    // Isi otomatis thumbnail hotspot (images/ht_node_thumb_1_*.webp) yang hilang agar 0x 404 pada lokasi baru
+    $imgDir = $dir . '/images';
+    if (!is_dir($imgDir)) @mkdir($imgDir, 0775, true);
+    $filledThumbs = 0;
+    if (preg_match_all('/<panorama\b[^>]*\bid="([^"]+)"[^>]*>([\s\S]*?)<\/panorama>/', $xml, $pms, PREG_SET_ORDER)) {
+        $slug = basename($dir);
+        foreach ($pms as $pm) {
+            $nodeId = $pm[1];
+            if (!preg_match_all('/<hotspot\b([^>]*)>/', $pm[2], $hms)) continue;
+            foreach ($hms[1] as $attrs) {
+                if (!preg_match('/\bid="([^"]+)"/', $attrs, $im) || !preg_match('/\burl="\{([^}]+)\}"/', $attrs, $um)) continue;
+                $outThumb = $imgDir . '/ht_node_thumb_1_' . $nodeId . '_' . $im[1] . '.webp';
+                if (is_file($outThumb)) continue;
+                $targetNode = $um[1];
+                foreach ([
+                    $root . '/smart-kit/packs/' . basename($root) . '/' . $slug . '/img/scenes/' . $targetNode . '.webp',
+                    $dir . '/tiles/' . $targetNode . '/cf_0/l_0/c_0/tile_0.webp',
+                    $dir . '/tiles/' . $nodeId . '/cf_0/l_0/c_0/tile_0.webp',
+                ] as $cand) {
+                    if (is_file($cand) && @copy($cand, $outThumb)) { $filledThumbs++; break; }
+                }
+            }
+        }
+    }
+    if ($filledThumbs > 0) $notes[] = "+{$filledThumbs} thumb hotspot (anti-404)";
+    return ['name' => basename($dir), 'status' => $notes ? 'OK' : 'SUDAH', 'notes' => $notes ?: ['Sudah teroptimasi']];
+}
+
+function fastCompressVideo(string $dir, array $bin, string $projectRoot = ''): array
+{
+    $mp4 = $dir . '/video/desktop.mp4';
+    $rootNorm = $projectRoot !== '' ? rtrim(str_replace('\\', '/', $projectRoot), '/') : dirname($dir);
+    $backupRoot = dirname($rootNorm) . '/_' . basename($rootNorm) . '-video-originals';
+    $origDir = $backupRoot . '/' . basename($dir);
+    $origPath = $origDir . '/desktop.mp4';
+    // Dukung migrasi backup lama dari video/_original bila ada
+    $legacyOrig = $dir . '/video/_original/desktop.mp4';
+    if (is_file($legacyOrig) && !is_file($origPath)) {
+        if (!is_dir($origDir)) @mkdir($origDir, 0775, true);
+        @rename($legacyOrig, $origPath);
+        @rmdir($dir . '/video/_original');
+    }
+    $src = is_file($origPath) ? $origPath : $mp4;
+    if (!is_file($src)) return ['name' => basename($dir), 'status' => 'TIDAK ADA', 'message' => 'video/desktop.mp4 tidak ada'];
+    $before = (int) filesize($mp4);
+    $probe = voProbe($bin, $src);
+    $tmp = $dir . '/video/desktop.tmp.mp4';
+    @unlink($tmp);
+    // Tajam 1080p, pertahankan fps asli bila <=30, H.264 CRF 26 + maxrate 3.5 Mbps + faststart (~12-20 MB per 45 dtk)
+    $vf = "scale='if(gt(ih,1080),-2,trunc(iw/2)*2)':'if(gt(ih,1080),1080,trunc(ih/2)*2)'" . ($probe['fps'] > 31 ? ',fps=30' : '');
+    $cmd = [
+        $bin['ffmpeg'], '-hide_banner', '-nostats', '-loglevel', 'error', '-y',
+        '-i', $src,
+        '-vf', $vf,
+        '-c:v', 'libx264', '-profile:v', 'high', '-crf', '26', '-maxrate', '3500k', '-bufsize', '7000k', '-preset', 'medium', '-pix_fmt', 'yuv420p',
+        '-c:a', 'aac', '-b:a', '128k',
+        '-movflags', '+faststart',
+        $tmp
+    ];
+    [$code, , $err] = voRun($cmd, null, 1800);
+    if ($code !== 0 || !is_file($tmp) || (int) filesize($tmp) < 10000) {
+        @unlink($tmp);
+        return ['name' => basename($dir), 'status' => 'GAGAL', 'message' => trim($err) ?: 'FFmpeg gagal'];
+    }
+    $after = (int) filesize($tmp);
+    if ($after >= $before) {
+        @unlink($tmp);
+        return ['name' => basename($dir), 'status' => 'TETAP', 'before' => $before, 'after' => $before, 'message' => 'Ukuran sudah optimal'];
+    }
+    if (!is_dir($origDir)) @mkdir($origDir, 0775, true);
+    if (!is_file($origPath)) @copy($mp4, $origPath);
+    if (!@rename($tmp, $mp4)) {
+        @copy($tmp, $mp4);
+        @unlink($tmp);
+    }
+    // Ekstrak frame pertama video sebagai video/poster.webp untuk latar layar pilihan suara yang seamless
+    $poster = $dir . '/video/poster.webp';
+    voRun([$bin['ffmpeg'], '-hide_banner', '-nostats', '-loglevel', 'error', '-y', '-i', $mp4, '-frames:v', '1', '-q:v', '82', $poster], null, 60);
+    return ['name' => basename($dir), 'status' => 'OK', 'before' => (int) filesize($origPath), 'after' => $after,
+        'message' => round(filesize($origPath) / 1048576, 1) . ' MB → ' . round($after / 1048576, 1) . ' MB'];
+}
+
 try {
     if (($_SERVER['REQUEST_METHOD'] ?? 'GET') !== 'POST') cmsJsonResponse(['success' => false, 'message' => 'Metode tidak diizinkan.'], 405);
     $payload = cmsJsonPayload();
@@ -142,6 +402,18 @@ try {
     $op = (string) ($payload['op'] ?? 'state');
     $isAdmin = cmsIsAdmin();
 
+    if ($op === 'fast_state') {
+        $tours = array_values(array_map(static fn($t) => fastInspectTour($t['dir']), shTours($root)));
+        usort($tours, static fn($a, $b) => strcmp($a['name'], $b['name']));
+        cmsJsonResponse([
+            'success' => true,
+            'project' => ['id' => $project['id'], 'name' => $project['name'] ?? $project['id'], 'path' => $root],
+            'isAdmin' => $isAdmin,
+            'ffmpeg' => voFfmpeg($set['ffmpeg_dir']) !== null,
+            'shared' => fastInspectShared($root),
+            'tours' => $tours,
+        ]);
+    }
     if ($op === 'state') {
         $node = optNode($set); $eng = optEngine($set, $root);
         $out = ['success' => true, 'project' => ['id' => $project['id'], 'name' => $project['name'] ?? $project['id'], 'path' => $root], 'isAdmin' => $isAdmin,
@@ -167,6 +439,54 @@ try {
 
     cmsRequireAdmin('Optimasi loading (mengubah index.html dan skin.js tur)');
     switch ($op) {
+        case 'fast_video':
+            if (function_exists('set_time_limit')) @set_time_limit(0);
+            $bin = voFfmpeg($set['ffmpeg_dir']);
+            if (!$bin) throw new RuntimeException('FFmpeg tidak ditemukan. Pasang di C:/ffmpeg/bin atau isi Folder FFmpeg di Pengaturan mesin.');
+            $targets = [];
+            foreach ((array) ($payload['dirs'] ?? []) as $name) {
+                $name = trim(str_replace('\\', '/', (string) $name), '/');
+                if ($name === '' || preg_match('~(^|/)\.\.?(/|$)~', $name) || preg_match('/[\x00-\x1F:*?"<>|]/', $name)) throw new RuntimeException('Nama folder tidak valid: ' . $name);
+                $real = realpath($root . '/' . $name);
+                if ($real === false || !is_dir($real) || !str_starts_with(strtolower(str_replace('\\', '/', $real)) . '/', strtolower($root) . '/')) throw new RuntimeException('Folder di luar project: ' . $name);
+                $targets[] = str_replace('\\', '/', $real);
+            }
+            if (!$targets) throw new RuntimeException('Pilih minimal satu lokasi.');
+            $results = [];
+            foreach ($targets as $d) $results[] = fastCompressVideo($d, $bin, $root);
+            $ok = array_values(array_filter($results, static fn($r) => $r['status'] === 'OK'));
+            cmsAudit('optimasi.fast_video', ['project' => $project['id'], 'jumlah' => count($results), 'berhasil' => count($ok)]);
+            $summary = count($ok) === 1 ? $ok[0]['name'] . ': ' . $ok[0]['message'] : count($ok) . '/' . count($results) . ' video dikompres';
+            cmsJsonResponse(['success' => true, 'results' => $results, 'message' => $summary]);
+        case 'fast_apply':
+            $includeShared = ($payload['includeShared'] ?? true) !== false;
+            $sharedNotes = $includeShared ? fastApplyShared($root) : [];
+            $allTodo = !empty($payload['allTodo']);
+            $targets = [];
+            if ($allTodo) {
+                foreach (shTours($root) as $t) {
+                    $st = fastInspectTour($t['dir']);
+                    if ($st['status'] !== 'sudah') $targets[] = $t['dir'];
+                }
+            } else {
+                foreach ((array) ($payload['dirs'] ?? []) as $name) {
+                    $name = trim(str_replace('\\', '/', (string) $name), '/');
+                    if ($name === '' || preg_match('~(^|/)\.\.?(/|$)~', $name) || preg_match('/[\x00-\x1F:*?"<>|]/', $name)) throw new RuntimeException('Nama folder tidak valid: ' . $name);
+                    $real = realpath($root . '/' . $name);
+                    if ($real === false || !is_dir($real) || !str_starts_with(strtolower(str_replace('\\', '/', $real)) . '/', strtolower($root) . '/')) throw new RuntimeException('Folder di luar project: ' . $name);
+                    $targets[] = str_replace('\\', '/', $real);
+                }
+            }
+            $results = [];
+            foreach ($targets as $d) $results[] = fastApplyTour($d, $root);
+            $okCnt = count(array_filter($results, static fn($r) => $r['status'] === 'OK'));
+            cmsAudit('optimasi.fast_apply', ['project' => $project['id'], 'jumlah' => count($results), 'berhasil' => $okCnt]);
+            cmsJsonResponse([
+                'success' => true,
+                'sharedNotes' => $sharedNotes,
+                'results' => $results,
+                'message' => ($okCnt > 0 ? "{$okCnt} lokasi dioptimasi" : 'Semua lokasi target sudah teroptimasi') . ($sharedNotes ? ' · Aset bersama: ' . implode(', ', $sharedNotes) : ''),
+            ]);
         case 'settings':
             $s = optSaveSettings((array) ($payload['settings'] ?? []));
             cmsAudit('optimasi.pengaturan');

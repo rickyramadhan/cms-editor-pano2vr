@@ -3,11 +3,48 @@
     <header class="op-hero card">
         <div>
             <span class="eyebrow">PERFORMA</span>
-            <h2 id="opTitle">Optimasi Loading Virtual Tour</h2>
-            <p>Mempercepat pembukaan awal tur: video teaser diunduh lebih awal, audio dan Guide AI ditunda, mode jaringan lambat otomatis, dan cache untuk kunjungan berikutnya. Hanya <code>index.html</code> dan <code>skin.js</code> yang diubah (ditambah <code>sw.js</code>); tile dan gambar tidak disentuh. Backup dibuat otomatis dan bisa dikembalikan.</p>
+            <h2 id="opTitle">Optimasi Loading &amp; Transisi Instan Pano2VR</h2>
+            <p>Mempercepat buka awal &amp; pindah antar panorama tanpa loading ulang: <b>3-Tier Tile Prefetcher</b>, <b>Service Worker cache tile</b>, preload <code>pano.xml</code> instan (tanpa tunggu <code>window.load</code>), <code>preload="none"</code> video intro, font WOFF2, dan <code>blendtime 0.2s</code>. Lokasi baru yang belum dioptimasi otomatis ditandai dan bisa diproses sekali klik.</p>
         </div>
         <div class="op-hero__stats" id="opEnv" aria-live="polite"><span class="op-pill">Memuat…</span></div>
     </header>
+
+    <div class="card op-card" id="opFastCard">
+        <div class="op-fast-head" style="display:flex;justify-content:space-between;align-items:center;gap:12px;flex-wrap:wrap;margin-bottom:12px">
+            <div>
+                <h3 style="margin:0 0 4px">Fast-Load &amp; Instant-Pano (Siap Pakai)</h3>
+                <div class="op-hero__stats" id="opFastShared" style="justify-content:flex-start;margin-top:6px"><span class="op-pill">Memindai…</span></div>
+            </div>
+            <div style="display:flex;gap:8px;flex-wrap:wrap">
+                <button type="button" class="translate" id="opFastSharedBtn" hidden>Perbarui Aset Bersama</button>
+                <button type="button" class="save" id="opFastTodoBtn" disabled>⚡ Optimasi Semua yang Belum</button>
+            </div>
+        </div>
+        <div class="op-toolbar">
+            <input type="search" id="opFastSearch" placeholder="Cari lokasi…" aria-label="Cari lokasi">
+            <div class="op-chips" id="opFastChips" role="group" aria-label="Saring status Fast-Load"></div>
+            <div class="op-sel">
+                <button type="button" class="translate" id="opFastSelTodo">Pilih yang belum</button>
+                <button type="button" class="translate" id="opFastSelNone">Kosongkan</button>
+                <button type="button" class="save" id="opFastSelRun" disabled>⚡ Optimasi dipilih</button>
+            </div>
+        </div>
+        <div class="op-tablewrap">
+            <table class="op-table">
+                <thead>
+                    <tr>
+                        <th style="width:36px"><input type="checkbox" id="opFastAllBox" aria-label="Pilih semua"></th>
+                        <th>Lokasi</th>
+                        <th>Status</th>
+                        <th>Detail Optimasi</th>
+                        <th>Video Intro</th>
+                        <th style="width:110px">Aksi</th>
+                    </tr>
+                </thead>
+                <tbody id="opFastRows"><tr><td colspan="6" class="op-empty">Memuat daftar lokasi…</td></tr></tbody>
+            </table>
+        </div>
+    </div>
 
     <div class="card op-card" id="opProblem" hidden></div>
 

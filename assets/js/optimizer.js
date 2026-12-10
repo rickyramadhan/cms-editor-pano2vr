@@ -18,9 +18,100 @@
     return j;
   }
   const LBL = { belum: 'Belum dioptimasi', lama: 'Versi lama (upgrade)', sudah: 'Sudah dioptimasi', sebagian: 'Setengah (perlu undo)' };
+  const FLBL = { belum: 'Belum / Baru', sebagian: 'Sebagian', sudah: 'Sudah dioptimasi' };
   const S = { tours: [], sel: new Set(), q: '', st: 'all', isAdmin: false, busy: false, state: null };
+  const F = { tours: [], shared: [], sel: new Set(), q: '', st: 'all', isAdmin: false, busy: false, ffmpeg: false };
 
   function fmtBytes(n) { return n >= 1048576 ? (n / 1048576).toFixed(1) + ' MB' : Math.round(n / 1024) + ' KB'; }
+
+  /* ---------- Fast-Load & Instant-Pano (natif PHP, 1 klik) ---------- */
+  function fastVisible() {
+    const q = F.q.toLowerCase();
+    return F.tours.filter((t) => (F.st === 'all' || t.status === F.st) && (!q || t.name.toLowerCase().includes(q)));
+  }
+  function paintFastShared() {
+    const box = $('opFastShared');
+    if (!box) return;
+    box.replaceChildren(...F.shared.map((it) =>
+      h('span', { class: 'op-pill ' + (it.ok ? 'is-ok' : 'is-bad') }, (it.ok ? '✓ ' : '✗ ') + it.label)
+    ));
+    const missing = F.shared.some((it) => it.applicable && !it.ok);
+    const btn = $('opFastSharedBtn');
+    if (btn) { btn.hidden = !F.isAdmin || !missing; btn.disabled = F.busy; }
+  }
+  function paintFastChips() {
+    const cnt = {}; F.tours.forEach((t) => (cnt[t.status] = (cnt[t.status] || 0) + 1));
+    const chip = (k, t, n) => h('button', { type: 'button', class: 'op-chip' + (F.st === k ? ' is-on' : ''), onclick: () => { F.st = k; paintFastChips(); paintFastRows(); } }, t, h('i', null, String(n)));
+    $('opFastChips').replaceChildren(
+      chip('all', 'Semua', F.tours.length),
+      ...['belum', 'sebagian', 'sudah'].filter((k) => cnt[k]).map((k) => chip(k, FLBL[k], cnt[k]))
+    );
+  }
+  function paintFastRows() {
+    const rows = fastVisible();
+    const todoCount = F.tours.filter((t) => t.status !== 'sudah').length;
+    const todoBtn = $('opFastTodoBtn');
+    if (todoBtn) {
+      todoBtn.textContent = todoCount > 0 ? `⚡ Optimasi Semua yang Belum (${todoCount})` : '✓ Semua Lokasi Sudah Dioptimasi';
+      todoBtn.disabled = !F.isAdmin || F.busy || todoCount === 0;
+    }
+    const selRun = $('opFastSelRun');
+    if (selRun) {
+      selRun.textContent = F.sel.size ? `⚡ Optimasi dipilih (${F.sel.size})` : '⚡ Optimasi dipilih';
+      selRun.disabled = !F.isAdmin || F.busy || F.sel.size === 0;
+    }
+    const tag = (ok, txt) => h('span', { class: 'op-mini', style: ok ? 'color:#15803d;margin-right:6px' : 'color:#b45309;margin-right:6px' }, (ok ? '✓ ' : '✗ ') + txt);
+    $('opFastRows').replaceChildren(...rows.map((t) => h('tr', { class: F.sel.has(t.name) ? 'is-sel' : '' },
+      h('td', null, h('input', { type: 'checkbox', checked: F.sel.has(t.name), 'aria-label': 'Pilih ' + t.name, onchange: (e) => { e.target.checked ? F.sel.add(t.name) : F.sel.delete(t.name); paintFastRows(); } })),
+      h('td', null, h('b', null, t.name)),
+      h('td', null, h('span', { class: 'op-badge s-' + t.status }, FLBL[t.status] || t.status)),
+      h('td', null, tag(t.checks.preload, 'preload'), tag(t.checks.instantXml, 'instant XML'), tag(t.checks.fastBlend, '0.2s'), tag(t.checks.loaderOk, 'loader')),
+      h('td', null, t.videoMb > 0 ? h('span', { class: 'op-mini', style: t.videoMb >= 30 ? 'color:#b91c1c;font-weight:600' : '' }, t.videoMb + ' MB' + (t.videoMb >= 30 ? ' (besar)' : '')) : h('span', { class: 'op-mini is-muted' }, '—')),
+      h('td', null, h('div', { style: 'display:flex;gap:4px;flex-wrap:wrap' },
+        t.status === 'sudah'
+          ? null
+          : h('button', { type: 'button', class: 'translate', style: 'padding:4px 8px;font-size:12px', disabled: !F.isAdmin || F.busy, onclick: () => runFastApply({ dirs: [t.name], includeShared: true }) }, '⚡ Patch'),
+        t.videoMb >= 15
+          ? h('button', { type: 'button', class: 'translate', style: 'padding:4px 8px;font-size:12px', disabled: !F.isAdmin || F.busy || !F.ffmpeg, title: F.ffmpeg ? 'Kompres video/desktop.mp4 ke 1080p H.264 CRF 24 + faststart (backup di video/_original/)' : 'FFmpeg belum ditemukan', onclick: () => runFastVideo([t.name]) }, '🎬 Kompres')
+          : null,
+        t.status === 'sudah' && t.videoMb < 15 ? h('span', { class: 'op-mini is-muted' }, 'Siap') : null
+      ))
+    )));
+    if (!rows.length) $('opFastRows').append(h('tr', null, h('td', { colspan: 6, class: 'op-empty' }, 'Tidak ada lokasi yang cocok.')));
+    const all = $('opFastAllBox');
+    if (all) { all.checked = rows.length > 0 && rows.every((t) => F.sel.has(t.name)); all.indeterminate = !all.checked && rows.some((t) => F.sel.has(t.name)); }
+  }
+  async function refreshFast() {
+    try {
+      const d = await call('fast_state');
+      F.tours = d.tours || []; F.shared = d.shared || []; F.isAdmin = !!d.isAdmin; F.ffmpeg = !!d.ffmpeg;
+      for (const n of [...F.sel]) if (!F.tours.some((t) => t.name === n)) F.sel.delete(n);
+      paintFastShared(); paintFastChips(); paintFastRows();
+    } catch (e) { toast(e.message, true); }
+  }
+  async function runFastVideo(dirs) {
+    if (!F.isAdmin || F.busy || !dirs.length) return;
+    if (!confirm(`Kompres video desktop.mp4 untuk ${dirs.length} lokasi ke 1080p tajam (H.264 CRF 24 + faststart)?\nVideo asli disimpan di video/_original/ (jangan diupload).`)) return;
+    F.busy = true; paintFastShared(); paintFastRows();
+    toast(`Mengompres video ${dirs[0]}… (tunggu 20–90 detik)`);
+    try {
+      const r = await call('fast_video', { dirs });
+      toast(r.message || 'Kompresi video selesai.');
+      await refreshFast();
+    } catch (e) { toast(e.message, true); }
+    finally { F.busy = false; paintFastShared(); paintFastRows(); }
+  }
+  async function runFastApply(payload) {
+    if (!F.isAdmin || F.busy) return;
+    F.busy = true; paintFastShared(); paintFastRows();
+    try {
+      const r = await call('fast_apply', payload);
+      toast(r.message || 'Optimasi Fast-Load selesai.');
+      F.sel.clear();
+      await refreshFast();
+    } catch (e) { toast(e.message, true); }
+    finally { F.busy = false; paintFastShared(); paintFastRows(); }
+  }
 
   /* ---------- status lingkungan ---------- */
   function paintEnv(d) {
@@ -99,15 +190,16 @@
     const box = $('opSettingsBox'); box.hidden = !d.isAdmin; if (!d.isAdmin) return;
     const s = { ...d.settings };
     const inp = (k, ph) => h('input', { value: s[k] || '', placeholder: ph, oninput: (e) => (s[k] = e.target.value) });
-    $('opSettings').replaceChildren(
+    $('opSettings').replaceChildren(...[
       h('p', { class: 'op-note' }, 'Kosongkan untuk deteksi otomatis. Isi bila CMS dijalankan sebagai layanan Windows/Apache yang tidak melihat PATH Anda.'),
       h('label', { class: 'sh-field' }, h('span', null, 'Jalur Node.js'), inp('node', 'C:/Program Files/nodejs/node.exe')),
       h('label', { class: 'sh-field' }, h('span', null, 'Folder FFmpeg (berisi ffmpeg.exe & ffprobe.exe)'), inp('ffmpeg_dir', 'C:/ffmpeg/bin')),
       h('label', { class: 'sh-field' }, h('span', null, 'Folder mesin optimasi (berisi optimize-tour.js)'), inp('engine', 'C:/xampp/htdocs/semarang')),
       h('div', { class: 'sh-bar' },
-        h('button', { type: 'button', class: 'save', onclick: async () => { try { const r = await call('settings', { settings: s }); toast(r.message); await refresh(); } catch (e) { toast(e.message, true); } } }, 'Simpan pengaturan'),
+        h('button', { type: 'button', class: 'save', onclick: async () => { try { const r = await call('settings', { settings: s }); toast(r.message); await refresh(); await refreshFast(); } catch (e) { toast(e.message, true); } } }, 'Simpan pengaturan'),
         d.engine.dir && d.engine.source !== 'salinan di CMS' ? h('button', { type: 'button', class: 'translate', title: 'Salin optimize-tour.js dan optimize-video.js ke cms-virtual-tour/tools/optimizer agar CMS tidak bergantung pada folder sumber', onclick: async () => { try { const r = await call('install_engine'); toast(r.message); await refresh(); } catch (e) { toast(e.message, true); } } }, 'Salin mesin ke CMS') : null),
-      d.engine.dir ? h('small', { class: 'op-mini' }, 'Mesin aktif: ' + d.engine.dir) : null);
+      d.engine.dir ? h('small', { class: 'op-mini' }, 'Mesin aktif: ' + d.engine.dir) : null
+    ].filter(Boolean));
   }
 
   /* ---------- muat ---------- */
@@ -116,7 +208,8 @@
     S.state = d; S.tours = d.tours; S.isAdmin = d.isAdmin; S.busy = !!d.running;
     for (const n of [...S.sel]) if (!S.tours.some((t) => t.name === n)) S.sel.delete(n);
     paintEnv(d); paintSettings(d);
-    $('opProblem').hidden = !d.problem; if (d.problem) $('opProblem').replaceChildren(h('b', null, 'Belum bisa dipakai'), h('p', null, d.problem));
+    $('opProblem').hidden = !d.problem || !d.engine?.dir;
+    if (d.problem && d.engine?.dir) $('opProblem').replaceChildren(h('b', null, 'Mesin lama (optimize-tour.js)'), h('p', null, d.problem));
     $('opMain').hidden = !!d.problem; $('opAdminNote').hidden = d.isAdmin;
     if (!d.problem) { paintChips(); paintRows(); }
     if (d.running && !poll) watch(d.running, 'optimize', 'Pekerjaan yang sedang berjalan', 0);
@@ -130,6 +223,14 @@
   $('opRun').onclick = () => startJob('optimize', 'Optimasi yang dipilih');
   $('opVideo').onclick = () => startJob('video', 'Kompres video teaser');
   $('opRestore').onclick = () => startJob('restore', 'Kembalikan (undo)');
+  $('opFastSearch').addEventListener('input', (e) => { F.q = e.target.value; paintFastRows(); });
+  $('opFastSelTodo').onclick = () => { F.sel = new Set(F.tours.filter((t) => t.status !== 'sudah').map((t) => t.name)); paintFastRows(); };
+  $('opFastSelNone').onclick = () => { F.sel.clear(); paintFastRows(); };
+  $('opFastAllBox').onchange = (e) => { fastVisible().forEach((t) => (e.target.checked ? F.sel.add(t.name) : F.sel.delete(t.name))); paintFastRows(); };
+  $('opFastTodoBtn').onclick = () => runFastApply({ allTodo: true, includeShared: true });
+  $('opFastSharedBtn').onclick = () => runFastApply({ dirs: [], includeShared: true });
+  $('opFastSelRun').onclick = () => runFastApply({ dirs: [...F.sel], includeShared: true });
   addEventListener('beforeunload', (e) => { if (S.busy) { e.preventDefault(); e.returnValue = ''; } });
+  refreshFast();
   refresh();
 })();
