@@ -16,6 +16,7 @@ if (session_status() !== PHP_SESSION_ACTIVE) {
     session_start();
 }
 require_once __DIR__ . '/auth.php';
+require_once __DIR__ . '/js-object.php';
 
 function cmsEnsureCsrfToken(): string
 {
@@ -102,12 +103,12 @@ function cmsReadJsObject(string $file, string $variable): array
         throw new RuntimeException('Asset project belum lengkap: ' . basename($file) . ' tidak ditemukan. Kembali ke pemilih project lalu buka project ini lagi untuk memasang asset bawaan.');
     }
 
-    $span = cmsJsObjectSpan($content, $variable);
-    if (!$span) {
+    $loc = cmsLocateJsObject($content, $variable);
+    if ($loc === null) {
         throw new RuntimeException('Format ' . basename($file) . ' tidak dikenali.');
     }
 
-    $data = json_decode(substr($content, $span[2], $span[3] - $span[2]), true, 512, JSON_THROW_ON_ERROR);
+    $data = json_decode($loc['json'], true, 512, JSON_THROW_ON_ERROR);
     return is_array($data) ? $data : [];
 }
 
@@ -118,8 +119,10 @@ function cmsReplaceJsObject(string $file, string $variable, array $data): void
         throw new RuntimeException('Tidak dapat membaca ' . basename($file));
     }
 
-    $span = cmsJsObjectSpan($content, $variable);
-    if (!$span) {
+    $json = json_encode($data, JSON_PRETTY_PRINT | JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES | JSON_THROW_ON_ERROR);
+    $updated = cmsReplaceJsAssignment($content, $variable, $json);
+
+    if ($updated === null) {
         throw new RuntimeException('Gagal memperbarui ' . basename($file));
     }
     $json = json_encode($data, JSON_PRETTY_PRINT | JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES | JSON_THROW_ON_ERROR);
