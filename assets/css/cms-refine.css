@@ -1880,6 +1880,46 @@ body.hl-open .pts-preview { z-index:11610; }
 }
 @media (prefers-reduced-motion:reduce) { .hl-modal,.hl-card { transition:none; } }
 
+/* Pemilih panorama di kepala editor hotspot (10 Des 2026): pindah panorama tanpa menutup pop-up; tiap baris bergambar */
+.hl-card { position:relative; }
+.hl-head .hl-title { flex:0 1 auto; }
+.hl-pano { position:relative;display:flex;align-items:center;gap:6px;flex:1 1 auto;min-width:0;max-width:560px;margin-right:auto; }
+.hl-pano-step { flex:none;display:grid;place-items:center;width:32px;height:44px;padding:0;border:1px solid var(--ui-line,#d0d5dd);border-radius:9px;background:#fff;color:#344054;cursor:pointer; }
+.hl-pano-step svg { width:16px;height:16px; }
+.hl-pano-step:hover:not(:disabled) { background:#f2f4f7; }
+.hl-pano-step:disabled { opacity:.35;cursor:not-allowed; }
+.hl-pano-btn { flex:1 1 auto;min-width:0;display:flex;align-items:center;gap:10px;height:44px;padding:4px 10px 4px 4px;border:1px solid var(--ui-line,#d0d5dd);border-radius:10px;background:#fff;color:#1b2430;font:inherit;text-align:left;cursor:pointer; }
+.hl-pano-btn:hover { border-color:#b9c1cc; }
+.hl-pano-btn[aria-expanded="true"],.hl-pano-btn:focus-visible,.hl-pano-step:focus-visible { outline:0;border-color:var(--ui-accent,#1d6f5a);box-shadow:0 0 0 3px rgba(29,111,90,.16); }
+.hl-pano-btn > svg { flex:none;width:14px;height:14px;margin-left:auto;color:#667085;transition:transform .15s ease; }
+.hl-pano-btn[aria-expanded="true"] > svg { transform:rotate(180deg); }
+.hl-pano-img { flex:none;position:relative;width:62px;height:34px;border-radius:7px;overflow:hidden;background:#e9edf1; }
+.hl-pano-img img { display:block;width:100%;height:100%;object-fit:cover; }
+.hl-pano-img.is-empty { background:repeating-linear-gradient(135deg,#eef1f4 0 6px,#e4e8ec 6px 12px); }
+.hl-pano-text { display:flex;flex-direction:column;min-width:0;line-height:1.25; }
+.hl-pano-text strong { overflow:hidden;font-size:13.5px;font-weight:700;white-space:nowrap;text-overflow:ellipsis; }
+.hl-pano-text small { overflow:hidden;color:#667085;font-size:11.5px;white-space:nowrap;text-overflow:ellipsis; }
+.hl-pano-pop { position:absolute;top:calc(100% + 6px);left:38px;z-index:30;display:flex;flex-direction:column;width:min(460px,calc(100vw - 80px));border:1px solid #dfe3e9;border-radius:12px;background:#fff;box-shadow:0 16px 40px rgba(16,24,40,.22);overflow:hidden; }
+.hl-pano-pop[hidden] { display:none; }
+.hl-pano-pop input { margin:8px;padding:8px 10px;border:1px solid var(--ui-line,#d0d5dd);border-radius:8px;font:inherit;font-size:13px; }
+.hl-pano-pop input:focus { outline:0;border-color:var(--ui-accent,#1d6f5a);box-shadow:0 0 0 3px rgba(29,111,90,.16); }
+.hl-pano-list { max-height:min(62vh,560px);padding:0 6px 6px;overflow:auto;overscroll-behavior:contain; }
+.hl-pano-group { position:sticky;top:0;z-index:1;padding:8px 6px 4px;background:#fff;color:#667085;font-size:11.5px;font-weight:700; }
+.hl-pano-opt { display:flex;align-items:center;gap:10px;padding:5px 6px;border-radius:9px;cursor:pointer; }
+.hl-pano-opt .hl-pano-img { width:84px;height:46px; }
+.hl-pano-opt.is-active { background:var(--ui-accent-soft,#ecf3f1); }
+.hl-pano-opt[aria-selected="true"] .hl-pano-text strong { color:var(--ui-accent-strong,#256a61); }
+.hl-pano-opt.is-zero .hl-pano-text small { color:#b54708; }
+.hl-pano-now { flex:none;margin-left:auto;padding:2px 7px;border-radius:6px;background:var(--ui-accent-soft,#ecf3f1);color:var(--ui-accent-strong,#256a61);font-size:11px;font-weight:700; }
+.hl-pano-none { margin:6px 6px 10px;color:#667085;font-size:12.5px; }
+.hl-ask { position:absolute;inset:0;z-index:40;display:grid;place-items:center;background:rgba(10,16,28,.45); }
+.hl-ask[hidden] { display:none; }
+.hl-ask-box { width:min(460px,calc(100% - 32px));padding:20px;border-radius:12px;background:#fff;box-shadow:0 20px 50px rgba(0,0,0,.3); }
+.hl-ask-box strong { display:block;font-size:15px;line-height:1.35; }
+.hl-ask-box p { margin:6px 0 16px;color:#475467;font-size:13px;line-height:1.45; }
+.hl-ask-btns { display:flex;flex-wrap:wrap;justify-content:flex-end;gap:8px; }
+@media (max-width:860px) { .hl-pano { order:3;flex-basis:100%;max-width:none; } .hl-pano-pop { left:0;width:100%; } }
+
 /* ---- Audit: Panorama & Hotspot dalam satu daftar (tiap panorama = satu baris yang bisa dibuka) ---- */
 .audit-editor .pe-pano-data { margin:14px 14px 0;border:1px solid var(--ui-line,#e3e6eb);border-radius:12px;background:#fff;transition:border-color .15s,box-shadow .15s; }
 .audit-editor .pe-pano-data.is-dirty { border-color:#b9d3fb;box-shadow:0 0 0 3px #eef5ff; }

@@ -479,7 +479,9 @@
       try {
         const h = internalHotspot(id);
         if (h && h.j.ggUse3d) {
-          const d = Math.round((baseDist * 100 / sizePct) * 1000) / 1000;
+          // UI Badung (shell.html › sync3d) menggambar semua hotspot dengan dasar FOV 12 (window.BDG_HS3D.dist), bukan jarak export, jadi pratinjau ikut dasar itu
+          const base = (window.BDG_HS3D && Number(window.BDG_HS3D.dist)) || baseDist;
+          const d = Math.round((base * 100 / sizePct) * 1000) / 1000;
           h.j.gg3dDistance = d; h.distance3D = d;
         }
       } catch (e) { /* lanjut */ }

@@ -1419,13 +1419,15 @@ if ($auditResult !== null && $selectedPanoramas !== []) {
     $hlDroneRef = trim((string) (is_array($database[$auditId] ?? null) ? ($database[$auditId]['drone'] ?? '') : ''));
     $hlIsAir = static fn(array $p): bool => isset($hlAir[$p['nodeId']]) || isset($hlAir[$p['value']]) || preg_match('/^\s*(drone|udara)\b/iu', (string) $p['title']) === 1
         || ($hlDroneRef !== '' && ($hlDroneRef === $p['nodeId'] || $hlDroneRef === $p['value']));
+    $hlCount = [];   // jumlah hotspot per panorama untuk pemilih panorama di kepala editor (diperbarui dari tur setelah panorama dimuat)
+    foreach ($auditResult['hotspots'] as $hlHotspot) { $hlKey = (string) ($hlHotspot['nodeId'] ?? ''); $hlCount[$hlKey] = ($hlCount[$hlKey] ?? 0) + 1; }
     $hotspotLiveState = [
         'location' => $auditId,
         'tourBase' => projectUrl(trim((string) $detectedTours[$auditId]['path'], '/') . '/'),
         'csrf' => (string) ($_SESSION['cms_csrf'] ?? ''),
         'engineVer' => (string) @filemtime(__DIR__ . '/assets/js/hotspot-calibration-engine.js'),
         'agentVer' => (string) @filemtime(__DIR__ . '/assets/js/hotspot-live-agent.js'),
-        'panoramas' => array_map(static fn(array $p): array => ['nodeId' => $p['nodeId'], 'value' => $p['value'], 'name' => $p['title'] !== '' ? $p['title'] : 'Panorama ' . $p['nodeId'], 'thumb' => $p['thumbnail'], 'air' => $hlIsAir($p)], $selectedPanoramas),
+        'panoramas' => array_map(static fn(array $p): array => ['nodeId' => $p['nodeId'], 'value' => $p['value'], 'name' => $p['title'] !== '' ? $p['title'] : 'Panorama ' . $p['nodeId'], 'thumb' => $p['thumbnail'], 'air' => $hlIsAir($p), 'count' => $hlCount[(string) $p['nodeId']] ?? 0], $selectedPanoramas),
         'skins' => array_values(array_map(static fn(array $s): array => ['skin' => $s['skin'], 'node' => $s['node'], 'id' => $s['id']], $hlSkins)),
         // jenis "Lokasi lain": hotspot ke tur lain di proyek ini (../id/ atau ../id/#node), bila skin.js tur ini punya skin box_ui_location_kategori
         'locSkin' => str_contains((string) @file_get_contents(rtrim($projectRoot, '/\\') . '/' . trim((string) $detectedTours[$auditId]['path'], '/') . '/skin.js'), 'SkinHotspotClass_box_ui_location_kategori') ? 'box_ui_location_kategori' : '',

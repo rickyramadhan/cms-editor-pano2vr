@@ -1,7 +1,9 @@
 // Peta jalur Auto Hotspot Connect: titik = panorama pada posisi GPS-nya, garis = hotspot (yang sudah ada, usulan
 // dicentang, penghubung jalur). Klik titik untuk rute terpendek mengikuti arah hotspot (Dijkstra, walkRoutes).
 // Modul plan harus diimpor dengan URL yang sama persis dengan hotspot-connect.mjs supaya satu instans.
+// basemap: true = latar peta asli (Leaflet, hotspot-connect-geo.mjs) dengan pilihan Satelit / Peta / Skema (SVG di bawah).
 import {gpsDistance, pathTo, walkRoutes} from './hotspot-connect-plan.mjs?v=11';
+import {BASES, geoView, loadLeaflet} from './hotspot-connect-geo.mjs?v=1';
 
 const NS = 'http://www.w3.org/2000/svg';
 const W = 1000, H = 640;   // satuan peta besar
@@ -26,6 +28,23 @@ function coords(n) {
     return [lat, lng];
 }
 const meters = m => m >= 1000 ? (m / 1000).toFixed(1).replace('.', ',') + ' km' : Math.round(m) + ' m';
+const MODE_KEY = 'cmsHotspotMapBase';
+const MODES = {...Object.fromEntries(Object.entries(BASES).map(([k, b]) => [k, b.name])), skema: 'Skema'};
+
+// Koordinat asli untuk peta Leaflet: tanpa GPS atau lebih dari FAR m dari titik tengah = "posisi tidak diketahui".
+function geoLayout(nodes) {
+    const pts = [], loose = [], pos = new Map();
+    for (const n of nodes) { const c = coords(n); if (c) pts.push({n, c}); else loose.push(n); }
+    if (pts.length) {
+        const mid = values => values.sort((a, b) => a - b)[values.length >> 1];
+        const lat0 = mid(pts.map(p => p.c[0])), lng0 = mid(pts.map(p => p.c[1])), kx = 111320 * Math.cos(lat0 * Math.PI / 180);
+        for (const p of pts) {
+            if (Math.hypot((p.c[1] - lng0) * kx, (lat0 - p.c[0]) * 110540) > FAR) loose.push(p.n);
+            else pos.set(p.n.id, p.c);
+        }
+    }
+    return {pos, loose};
+}
 
 /**
  * Posisi tiap panorama di kotak w x h (utara di atas, skala sama ke dua arah). sep = jarak minimal antartitik, supaya
@@ -84,12 +103,51 @@ function layout(nodes, w, h, pad, sep, strip) {
  * open = tombol peta kecil di kepala dialog, dialog = pop-up peta besar, onShowRow(id) = gulir ke baris panorama di daftar.
  * update({nodes, edges, kinds, route, ok, text, label}) dipanggil tiap centang berubah; update(null) saat memindai ulang.
  */
-export function routeMap({open, dialog, onShowRow}) {
+export function routeMap({open, dialog, onShowRow, basemap = false}) {
     const svg = dialog.querySelector('.ac-map-svg'), stage = dialog.querySelector('.ac-map-stage'), tip = dialog.querySelector('.ac-map-tip');
     const fromSel = dialog.querySelector('[data-map-from]'), toSel = dialog.querySelector('[data-map-to]');
     const info = dialog.querySelector('.ac-map-info'), statusEl = dialog.querySelector('.ac-map-status'), scaleNote = dialog.querySelector('.ac-map-scale');
     let data = null, nodes = new Map(), big = null, view = null, start = null, target = null, walk = null, longest = null, drag = null;
     const label = id => data.label(id);
+
+    // Latar peta asli: Leaflet dimuat saat menganggur, peta dibuat saat pertama kali dibuka.
+    let mode = 'skema', geo = null, geoLoading = null, geoFailed = false, geoPos = {pos: new Map(), loose: []};
+    const switcher = html('div', '', 'ac-map-base');
+    if (basemap) {
+        try { mode = localStorage.getItem(MODE_KEY); } catch (e) { mode = null; }
+        if (!MODES[mode]) mode = 'sat';
+        switcher.setAttribute('role', 'group'); switcher.setAttribute('aria-label', 'Latar peta');
+        for (const [key, name] of Object.entries(MODES)) {
+            const b = html('button', name);
+            b.type = 'button'; b.dataset.mapBase = key;
+            b.onclick = () => {
+                const was = useGeo();
+                mode = key;
+                try { localStorage.setItem(MODE_KEY, key); } catch (e) {}
+                paintSwitch();
+                if (data && dialog.open) refresh(null, {fit: !was});
+            };
+            switcher.append(b);
+        }
+        stage.append(switcher);
+        (window.requestIdleCallback || setTimeout)(() => loadLeaflet().catch(() => {}));
+    }
+    const geoReady = () => basemap && !geoFailed && geoPos.pos.size >= 2;
+    const useGeo = () => mode !== 'skema' && geoReady();
+    function paintSwitch() {
+        const ready = geoReady(), shown = useGeo() ? mode : 'skema';
+        for (const b of switcher.children) {
+            const off = b.dataset.mapBase !== 'skema' && !ready;
+            b.disabled = off;
+            b.title = off ? (geoFailed ? 'Peta tidak bisa dimuat' : 'Butuh GPS minimal 2 panorama') : '';
+            b.setAttribute('aria-pressed', b.dataset.mapBase === shown ? 'true' : 'false');
+        }
+    }
+    function ensureGeo() {
+        return geoLoading ||= loadLeaflet()
+            .then(L => { geo = geoView(L, stage, {onSelect: (id, key) => select(id, key)}); })
+            .catch(() => { geoFailed = true; paintSwitch(); });
+    }
 
     // Satu garis per pasangan panorama; arah dicatat supaya hotspot satu arah diberi panah.
     function pairs() {
@@ -156,7 +214,22 @@ export function routeMap({open, dialog, onShowRow}) {
         if (dim) el.dataset.dim = '';
     }
 
-    function draw() {
+    function draw(opts = {}) {
+        if (!data) return;
+        const g = useGeo();
+        stage.dataset.base = g ? mode : 'skema';
+        scaleNote.hidden = g || !big?.condensed;
+        if (g && !geo) { ensureGeo().then(() => draw({...opts, fit: true})); return; }
+        geo?.show(g);
+        if (g) {
+            const steps = start && target && walk?.dist.has(target) ? pathTo(walk.prev, target) : [];
+            geo.render({base: mode, nodes: data.nodes, pos: geoPos.pos, loose: geoPos.loose, pairs: pairs(), steps, start, target,
+                stateOf, unreached: id => !!walk && !walk.dist.has(id), label, tip: tipText}, opts);
+            return;
+        }
+        drawSvg();
+    }
+    function drawSvg() {
         if (!data || !view || !big) return;
         const ppu = (stage.clientWidth || W) / view.w, u = px => px / ppu;   // ukuran tetap di layar walau diperbesar
         setView();
@@ -206,13 +279,15 @@ export function routeMap({open, dialog, onShowRow}) {
         }
     }
 
-    function showTip(id, event) {
-        const n = nodes.get(id), rect = stage.getBoundingClientRect();
+    function tipText(id) {
         const out = data.edges.get(id)?.size || 0;
         let into = 0;
         for (const targets of data.edges.values()) if (targets.has(id)) into++;
-        tip.replaceChildren(html('strong', label(id)), html('span', (n.air ? 'Drone' : 'Darat') + ' · ' + out + ' hotspot keluar · ' + into + ' masuk'
-            + (big.pos.get(id)?.gps ? '' : ' · tanpa GPS')));
+        return (nodes.get(id).air ? 'Drone' : 'Darat') + ' · ' + out + ' hotspot keluar · ' + into + ' masuk';
+    }
+    function showTip(id, event) {
+        const rect = stage.getBoundingClientRect();
+        tip.replaceChildren(html('strong', label(id)), html('span', tipText(id) + (big.pos.get(id)?.gps ? '' : ' · tanpa GPS')));
         tip.hidden = false;
         tip.style.left = Math.max(8, Math.min(event.clientX - rect.left + 14, rect.width - tip.offsetWidth - 8)) + 'px';
         tip.style.top = Math.max(8, event.clientY - rect.top - tip.offsetHeight - 12) + 'px';
@@ -225,11 +300,11 @@ export function routeMap({open, dialog, onShowRow}) {
         else target = id;
         refresh(focus ? id : null);
     }
-    function refresh(focusId) {
+    function refresh(focusId, opts = {}) {
         walk = start ? walkRoutes(data.nodes, data.edges, start) : null;
         fromSel.value = start || ''; toSel.value = target || '';
-        draw(); renderInfo();
-        if (focusId) svg.querySelector('[data-id="' + CSS.escape(focusId) + '"]')?.focus();
+        draw({reveal: true, focusId, ...opts}); renderInfo();
+        if (focusId && !useGeo()) svg.querySelector('[data-id="' + CSS.escape(focusId) + '"]')?.focus();
     }
     // Rute terpendek terpanjang di tur: dari panorama mana pun, berapa langkah paling banyak untuk sampai ke panorama lain.
     function computeLongest() {
@@ -339,27 +414,30 @@ export function routeMap({open, dialog, onShowRow}) {
         const node = event.target.closest?.('[data-id]');
         if (node && (event.key === 'Enter' || event.key === ' ')) { event.preventDefault(); select(node.dataset.id, true); }
     });
-    dialog.querySelector('[data-map-zoom=in]').onclick = () => zoom(1 / 1.4);
-    dialog.querySelector('[data-map-zoom=out]').onclick = () => zoom(1.4);
-    dialog.querySelector('[data-map-fit]').onclick = () => { fit(); draw(); };
+    dialog.querySelector('[data-map-zoom=in]').onclick = () => useGeo() ? geo?.zoom(1) : zoom(1 / 1.4);
+    dialog.querySelector('[data-map-zoom=out]').onclick = () => useGeo() ? geo?.zoom(-1) : zoom(1.4);
+    dialog.querySelector('[data-map-fit]').onclick = () => { if (useGeo()) geo?.fit(); else { fit(); draw(); } };
     dialog.querySelector('[data-map-close]').onclick = () => dialog.close();
     fromSel.onchange = () => { start = fromSel.value || null; if (target === start) target = null; refresh(); };
     toSel.onchange = () => { target = toSel.value || null; if (target === start) target = null; refresh(); };
     new ResizeObserver(() => {
         if (!dialog.open || !view) return;
+        if (useGeo()) { geo?.invalidate(); return; }
         view.h = view.w * (stage.clientHeight / Math.max(1, stage.clientWidth));
         draw();
     }).observe(stage);
     open.addEventListener('click', () => {
         if (!data) return;
         dialog.showModal();
+        geoPos = basemap ? geoLayout(data.nodes) : {pos: new Map(), loose: []};
+        paintSwitch();
         big = null; fit();
         big = layout(data.nodes, W, H, 40, 18 * view.w / (stage.clientWidth || W), true);   // titik minimal ±18 px terpisah di layar
         scaleNote.hidden = !big.condensed;
         if (!nodes.has(start)) start = null;
         if (!nodes.has(target)) target = null;
         statusEl.textContent = data.text; statusEl.dataset.ok = data.ok ? 'yes' : 'no';
-        fillSelects(); longest = computeLongest(); hideTip(); fit(); refresh();
+        fillSelects(); longest = computeLongest(); hideTip(); fit(); refresh(null, {fit: true});
     });
 
     return {

@@ -176,3 +176,74 @@
     .ac-choice { grid-template-columns: 1fr; gap: 8px; }
     .audit-editor .section-heading > div { flex-wrap: wrap; }
 }
+
+/* Peta koneksi di kepala "Audit pano.xml" (hotspot-connect-view.mjs): bentuk sama dengan tombol peta di dialog, sedikit lebih ringkas */
+.section-heading .ac-view-open { display: inline-flex; align-items: center; gap: 9px; height: 40px; margin: 0; padding: 3px 12px 3px 3px; border: 1px solid #d6e0e5; border-radius: 11px; color: inherit; background: #fff; box-shadow: none; font: inherit; text-align: left; vertical-align: middle; cursor: pointer; }
+.section-heading .ac-view-open svg { width: 96px; height: 32px; border-radius: 8px; }
+.ac-map-dot[data-legend=empty] { fill: #fff; stroke: #c2410c; stroke-width: 2.5; }
+.pano-hotspot-group.ac-flash { animation: ac-flash 1.8s ease-out; }
+
+/* Peta asli (Leaflet, hotspot-connect-geo.mjs): Satelit / Peta / Skema di kiri atas; skema SVG disembunyikan bila peta aktif */
+.ac-map-stage:is([data-base=sat], [data-base=osm]) :is(.ac-map-svg, .ac-map-tip) { display: none; }
+.ac-map-tools, .ac-map-scale { z-index: 2; }
+.ac-map-base { position: absolute; top: 10px; left: 10px; z-index: 2; display: flex; gap: 2px; padding: 3px; border: 1px solid #d6e0e5; border-radius: 11px; background: #fff; box-shadow: 0 2px 8px #0f1f2e1f; }
+.ac-map-dialog .ac-map-base button { height: 28px; padding: 0 11px; border: 0; border-radius: 8px; color: #3b4d5c; background: transparent; font-size: 12.5px; }
+.ac-map-dialog .ac-map-base button[aria-pressed=true] { color: #fff; background: #17263a; }
+.ac-map-dialog .ac-map-base button:disabled { color: #a3b1bd; cursor: not-allowed; }
+.ac-map-stage:is([data-base=sat], [data-base=osm]) .ac-map-tools button { border-color: transparent; box-shadow: 0 2px 8px #0f1f2e29; }
+.ac-geo { position: absolute; inset: 0; z-index: 0; isolation: isolate; }
+.ac-geo[hidden] { display: none; }
+.ac-geo-map { position: absolute; inset: 0; z-index: 0; isolation: isolate; background: #dfe6ea; font: inherit; }
+.ac-map-stage[data-base=sat] .ac-geo-map { background: #26343d; }
+.ac-geo-map .leaflet-control-attribution { padding: 1px 6px; color: #3b4d5c; background: #ffffffd1; font-size: 10.5px; }
+.ac-geo-map .leaflet-control-scale-line { border-color: #17263a; color: #17263a; background: #ffffffd9; font-size: 11px; font-weight: 600; }
+
+/* garis hotspot: inti + bayangan supaya terbaca di atas citra maupun peta jalan */
+.ac-geo-casing, .ac-geo-edge, .ac-geo-route-casing, .ac-geo-route { fill: none; stroke-linecap: round; }
+.ac-geo-casing { stroke: #0b1a26; stroke-opacity: .5; stroke-width: 4.5px; }
+.ac-geo-edge { stroke: #fff; stroke-opacity: .95; stroke-width: 2px; }
+.ac-map-stage[data-base=osm] .ac-geo-casing { stroke: #fff; stroke-opacity: .9; stroke-width: 5px; }
+.ac-map-stage[data-base=osm] .ac-geo-edge { stroke: #3e5163; }
+.ac-geo-edge:is(.k-new, .k-journey) { stroke: #5eead4; stroke-width: 2.5px; }
+.ac-map-stage[data-base=osm] .ac-geo-edge:is(.k-new, .k-journey) { stroke: var(--ui-accent, #23776e); }
+.ac-geo-edge.k-journey { stroke-dasharray: 8 6; }
+.ac-geo-route-casing { stroke: #fff; stroke-opacity: .95; stroke-width: 9px; }
+.ac-geo-route { stroke: #0f5e56; stroke-width: 5px; }
+.ac-geo-arrow { filter: drop-shadow(0 0 1.2px #0b1a26); }
+.ac-geo-arrow i { display: block; width: 100%; height: 100%; background: #fff; clip-path: polygon(0 10%, 100% 50%, 0 90%); }
+.ac-map-stage[data-base=osm] .ac-geo-arrow { filter: drop-shadow(0 0 1.2px #fff); }
+.ac-map-stage[data-base=osm] .ac-geo-arrow i { background: #3e5163; }
+.ac-geo-arrow:is(.k-new, .k-journey) i { background: #5eead4; }
+.ac-map-stage[data-base=osm] .ac-geo-arrow:is(.k-new, .k-journey) i { background: var(--ui-accent, #23776e); }
+.ac-geo-arrow.is-route { filter: drop-shadow(0 0 1.5px #fff) drop-shadow(0 0 1px #fff); }
+.ac-geo-arrow.is-route i, .ac-map-stage[data-base=osm] .ac-geo-arrow.is-route i { background: #0f5e56; }
+:is(.ac-geo-casing, .ac-geo-edge, .ac-geo-arrow).is-dim { opacity: .2; }
+
+/* titik panorama: bulat = darat, belah ketupat = drone; jingga = terpisah, berlubang = tanpa hotspot keluar */
+.ac-geo-node { outline: none; cursor: pointer; }
+.ac-geo-dot { position: absolute; top: 50%; left: 50%; box-sizing: border-box; width: 14px; height: 14px; border: 2px solid #fff; border-radius: 50%; background: #2c4152; box-shadow: 0 1px 4px #0b1a2699; translate: -50% -50%; transition: scale .12s; }
+.ac-geo-node.is-air .ac-geo-dot { width: 13px; height: 13px; border-radius: 2px; rotate: 45deg; }
+.ac-geo-node:is(.s-split, .is-unreached) .ac-geo-dot { background: #ea580c; }
+.ac-geo-node.s-empty .ac-geo-dot { border: 3px solid #ea580c; background: #fff; }
+.ac-geo-node:hover .ac-geo-dot { scale: 1.3; }
+.ac-geo-node:focus-visible .ac-geo-dot { scale: 1.3; box-shadow: 0 0 0 3px var(--ui-accent, #23776e), 0 0 0 5px #fff; }
+.ac-geo-node:is(.is-start, .is-end)::before { content: ''; position: absolute; inset: -6px; box-sizing: border-box; border: 3px solid #0f5e56; border-radius: 50%; background: #ffffffe6; box-shadow: 0 0 0 2px #fff, 0 2px 8px #0b1a2666; }
+.ac-geo-node.is-end::before { border-style: dashed; }
+.ac-geo-node.is-dim { opacity: .4; }
+.leaflet-tooltip.ac-geo-tip { padding: 7px 10px; border: 0; border-radius: 9px; color: #fff; background: #17263a; box-shadow: 0 6px 18px #0b1a2640; font-size: 12px; line-height: 1.4; white-space: nowrap; }
+.leaflet-tooltip-top.ac-geo-tip::before { border-top-color: #17263a; }
+.ac-geo-tip strong { display: block; }
+.ac-geo-tip span { color: #c9d4dc; }
+.leaflet-tooltip.ac-geo-label { padding: 3px 9px; border: 0; border-radius: 8px; color: #17263a; background: #fff; box-shadow: 0 2px 8px #0b1a2659; font-size: 12.5px; font-weight: 700; }
+.leaflet-tooltip-right.ac-geo-label::before { border-right-color: #fff; }
+
+/* panorama tanpa posisi GPS: tombol di kiri bawah peta */
+.ac-geo-loose { position: absolute; left: 10px; bottom: 10px; z-index: 1; display: flex; flex-wrap: wrap; align-items: center; gap: 6px; max-width: min(520px, calc(100% - 190px)); max-height: 40%; overflow: auto; padding: 8px 10px; border-radius: 10px; background: #fffffff2; box-shadow: 0 2px 10px #0f1f2e33; }
+.ac-geo-loose[hidden] { display: none; }
+.ac-geo-loose strong { width: 100%; color: var(--ui-muted, #56697b); font-size: 11.5px; }
+.ac-map-dialog .ac-geo-chip { display: inline-flex; align-items: center; gap: 6px; height: 26px; padding: 0 9px; font-size: 12px; }
+.ac-map-dialog .ac-geo-chip[aria-pressed=true] { border-color: #0f5e56; box-shadow: inset 0 0 0 1px #0f5e56; }
+.ac-geo-chip i { flex: none; width: 9px; height: 9px; border-radius: 50%; background: #2c4152; }
+.ac-geo-chip.is-air i { border-radius: 1px; rotate: 45deg; }
+.ac-geo-chip.s-split i { background: #ea580c; }
+.ac-geo-chip.s-empty i { box-sizing: border-box; border: 2px solid #ea580c; background: #fff; }

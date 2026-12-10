@@ -1097,7 +1097,7 @@
         </section>
     <?php else: ?>
         <section class="card section audit-editor">
-            <div class="section-heading"><div><span class="step">AU</span><h2>Audit pano.xml</h2><?php if (!empty($auditResult['stats']['panoramas'])): ?><button type="button" class="translate" id="autoHotspotConnect">Auto Hotspot Connect</button><?php endif; ?></div><p>Memeriksa link kosong dan teks yang belum diterjemahkan. <a href="?tab=inspector&amp;lokasi=<?= e($selectedId) ?>">Inspeksi lengkap di tab Inspector</a></p></div>
+            <div class="section-heading"><div><span class="step">AU</span><h2>Audit pano.xml</h2><?php if (!empty($auditResult['stats']['panoramas'])): ?><button type="button" class="translate" id="autoHotspotConnect">Auto Hotspot Connect</button><button type="button" class="ac-map-open ac-view-open" id="acViewOpen" disabled aria-haspopup="dialog" title="Peta koneksi hotspot yang sudah ada"><svg viewBox="0 0 120 40" aria-hidden="true"></svg><span><strong>Peta koneksi</strong><small>Memeriksa hotspot…</small></span></button><?php endif; ?></div><p>Memeriksa link kosong dan teks yang belum diterjemahkan. <a href="?tab=inspector&amp;lokasi=<?= e($selectedId) ?>">Inspeksi lengkap di tab Inspector</a></p></div>
             <?php if (!empty($auditResult['stats']['panoramas'])) require __DIR__ . '/hotspot-connect.php'; ?>
             <?php
                 // Tur tanpa blok terjemahan Pano2VR: tampilkan kolom bahasa dari registry CMS (en/zh/ar). Blok dibuat otomatis saat disimpan.

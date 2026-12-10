@@ -1,5 +1,5 @@
 import {DRONE_NAME, connectPlan, journey, journeyEdges, panoramaLabel, photoSignature} from './hotspot-connect-plan.mjs?v=11';
-import {routeMap} from './hotspot-connect-map.mjs?v=4';
+import {routeMap} from './hotspot-connect-map.mjs?v=6';
 
 const get = id => document.getElementById(id);
 const dialog = get('acDialog'), status = get('acStatus'), progress = get('acProgress');
@@ -9,7 +9,7 @@ const state = JSON.parse(get('acState').textContent);
 const metadata = new Map(state.panoramas.map(n => [n.nodeId, n]));
 const rows = new Map();
 let snapshot, phase = 'idle', scanId = 0, choices = [], groupBoxes = {}, scanned = [], journeyNote = null;
-const map = routeMap({open: get('acMapOpen'), dialog: get('acMapDialog'), onShowRow: showRow});
+const map = routeMap({open: get('acMapOpen'), dialog: get('acMapDialog'), onShowRow: showRow, basemap: true});
 const KIND = {'air-ground': 'Drone → darat', 'ground-air': 'Darat → drone', 'air-air': 'Drone → drone', 'ground-ground': 'Darat → darat'};
 
 function element(tag, text, className) {
