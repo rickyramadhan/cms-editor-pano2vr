@@ -95,7 +95,22 @@
     const pinningNew = S.locations.filter((l) => l.pack.exists && l.pinning?.changed).length;
     const p2vrStale = S.locations.filter((l) => l.p2vr?.stale).length;   // export Pano2VR lebih baru dari Update Skin + Smart Kit terakhir
     const sorted = [...S.locations].sort((a, b) => (a.pack.exists - b.pack.exists) || ((b.p2vr?.stale ? 1 : 0) - (a.p2vr?.stale ? 1 : 0)) || ((b.pack.exists && b.pinning?.changed ? 1 : 0) - (a.pack.exists && a.pinning?.changed ? 1 : 0)) || a.name.localeCompare(b.name, 'id', { numeric: true }));   // belum dibentuk paling atas, lalu penitikan baru
-    const updateChosenText = () => { const c = document.getElementById('shChosen'); if (c) c.textContent = chosen.size ? chosen.size + ' lokasi dipilih' : 'Centang lokasi di tabel'; };
+    const updateChosenText = () => {
+      const c = document.getElementById('shChosen');
+      if (c) c.textContent = chosen.size ? chosen.size + ' lokasi dipilih' : 'Centang lokasi di tabel';
+      const boxes = [...main.querySelectorAll('tbody input[type=checkbox][data-loc-id]')];
+      const allOn = boxes.length > 0 && boxes.every((x) => x.checked);
+      const someOn = !allOn && boxes.some((x) => x.checked);
+      main.querySelectorAll('input[data-sel-all]').forEach((sa) => { sa.checked = allOn; sa.indeterminate = someOn; });
+    };
+    const setAllChecked = (on) => {
+      chosen.clear();
+      main.querySelectorAll('tbody input[type=checkbox][data-loc-id]').forEach((x) => {
+        x.checked = !!on;
+        if (on) chosen.add(x.dataset.locId);
+      });
+      updateChosenText();
+    };
     const ignorePinningIds = async (ids) => {
       if (!ids.length) return toast('Pilih lokasi yang memiliki export baru.', true);
       try {
@@ -210,7 +225,7 @@
     };
     main.append(h('div', { class: 'card sh-card' },
       h('div', { class: 'sh-card__h' }, h('div', null, h('h3', null, 'Lokasi di project ini'), h('p', null, `${S.locations.length} tur terdeteksi di ${S.project.path}. Paket konten dibuat dari pano.xml (tur tidak diubah); "Terapkan" memasang HUD Smart Kit ke index.html.`), h('div', { class: 'sh-sumchips' }, h('span', { class: 'sh-badge ' + (unbuilt ? 'is-warn' : 'is-ok') }, unbuilt ? unbuilt + ' belum dibentuk (di atas)' : 'Semua paket sudah dibentuk'), h('span', { class: 'sh-badge is-muted' }, (S.locations.length - unbuilt) + ' sudah dibentuk'), pinningNew ? h('span', { class: 'sh-badge is-warn', title: 'Terdeteksi export baru dari Pano2VR di pano.xml dibandingkan paket Smart Kit. Wajib jalankan Update Skin + Smart Kit lalu Optimasi Loading.' }, pinningNew + ' export baru (wajib update)') : null, pinningNew ? h('button', { type: 'button', class: 'sh-pinning-select', onclick: selectPinningNew }, 'Pilih export baru (' + pinningNew + ')') : null, p2vrStale ? h('span', { class: 'sh-badge is-warn', title: 'Tur di-export ulang dari Pano2VR setelah Update Skin + Smart Kit terakhir. Jalankan Update Skin + Smart Kit lalu Optimasi Loading.' }, p2vrStale + ' wajib Update Smart Hub') : null, p2vrStale ? h('button', { type: 'button', class: 'sh-pinning-select', onclick: selectP2vrStale }, 'Pilih wajib update (' + p2vrStale + ')') : null)),
-        h('label', { class: 'sh-selall' }, h('input', { type: 'checkbox', onchange: (e) => { main.querySelectorAll('tbody input[type=checkbox]').forEach((x) => { x.checked = e.target.checked; x.dispatchEvent(new Event('change')); }); } }), 'Pilih semua')),
+        h('label', { class: 'sh-selall' }, h('input', { type: 'checkbox', 'data-sel-all': '1', onchange: (e) => setAllChecked(e.target.checked) }), 'Pilih semua')),
       (pinningNew || p2vrStale) ? h('div', { role: 'alert', style: 'margin:0 0 12px;padding:12px 16px;border-radius:12px;border:1px solid #f59e0b;background:rgba(245,158,11,.10);display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap' },
         h('div', { style: 'min-width:0;flex:1' },
           h('strong', { style: 'color:#b45309;display:block;margin-bottom:2px' }, `⚠ Terdeteksi export baru Pano2VR (${Math.max(pinningNew, p2vrStale)} lokasi)`),
@@ -230,7 +245,7 @@
             h('button', { type: 'button', class: 'translate', onclick: () => run('apply', 'Terapkan Smart Kit') }, ico('check'), 'Terapkan'),
             pinningNew ? h('button', { type: 'button', class: 'translate', title: 'Abaikan notifikasi export baru untuk lokasi terpilih tanpa mengubah Video, Objek Info, atau URL konten', onclick: () => { const ids = [...chosen].filter((id) => S.locations.find((l) => l.id === id)?.pinning?.changed); ignorePinningIds(ids); } }, ico('eye-off'), 'Abaikan export baru') : null,
             h('button', { type: 'button', class: 'translate sh-danger-soft', onclick: () => run('unapply', 'Lepas Smart Kit') }, ico('undo-2'), 'Lepas')))),
-      S.locations.length ? h('div', { class: 'sh-tablewrap' }, h('table', { class: 'sh-table' }, h('thead', null, h('tr', null, h('th', null, ''), h('th', null, 'Lokasi'), h('th', null, 'Generate Pano2VR'), h('th', null, 'Paket'), h('th', null, 'Konten'), h('th', null, 'Kesiapan'), h('th', null, 'Inspector'), h('th', null, 'Tampilan'), h('th', null, ''))), h('tbody', null, rows)))
+      S.locations.length ? h('div', { class: 'sh-tablewrap' }, h('table', { class: 'sh-table' }, h('thead', null, h('tr', null, h('th', null, h('input', { type: 'checkbox', 'data-sel-all': '1', 'aria-label': 'Pilih semua lokasi', title: 'Pilih semua lokasi', onchange: (e) => setAllChecked(e.target.checked) })), h('th', null, 'Lokasi'), h('th', null, 'Generate Pano2VR'), h('th', null, 'Paket'), h('th', null, 'Konten'), h('th', null, 'Kesiapan'), h('th', null, 'Inspector'), h('th', null, 'Tampilan'), h('th', null, ''))), h('tbody', null, rows)))
         : h('div', { class: 'sh-empty' }, 'Belum ada folder tur (berisi pano.xml) di project ini.'),
       h('div', { class: 'sh-note' }, h('b', null, 'Alur per lokasi: '), '① Bangun paket (scenes, thumbnail, content.json, serta memasang custom.css + main-loader.js dengan preload teaser; skin.js tidak ditimpa) → ② isi konten di tab 2–3 → ③ atur aksi, menu & data di tab 4–6 → ④ Terapkan Smart Kit. Sebelum index.html diubah, backup otomatis dibuat di ', h('code', null, '.skin-backups'), '. Konten lokasi tetap di ', h('code', null, `smart-kit/packs/${S.settings.wilayah}/<lokasi>/content.json`), '.')));
     const res = h('div', { id: 'shResults' }); main.append(res);
