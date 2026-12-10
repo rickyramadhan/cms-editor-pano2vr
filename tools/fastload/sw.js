@@ -1,6 +1,6 @@
-/* Badung Virtual Tour Service Worker — Cache-First untuk tile WebP + SWR untuk runtime/XML/font */
+/* Badung Virtual Tour Service Worker — Cache-First untuk tile WebP + Network-First untuk runtime/XML/CSS agar update langsung aktif tanpa Ctrl+Shift+R */
 const TILE_CACHE = 'badung-tiles-v1';
-const ASSET_CACHE = 'badung-assets-v1';
+const ASSET_CACHE = 'badung-assets-v2';
 const MAX_TILE_ENTRIES = 1800;
 
 self.addEventListener('install', () => {
@@ -33,20 +33,26 @@ function isTileRequest(url) {
   return /\/tiles\/[^/]+\/cf_\d+\/l_\d+\/c_\d+\/tile_\d+\.(webp|jpg|jpeg|png)$/i.test(url.pathname);
 }
 
-function isStaticAsset(url) {
+function isImmutableAsset(url) {
+  const p = url.pathname;
+  if (/\.woff2$/i.test(p)) return true;
+  if (/\/webview\/assets\/img\/loc\/thumb\/.+\.webp$/i.test(p)) return true;
+  if (/\/images\/ht_node_thumb_.+\.webp$/i.test(p)) return true;
+  return false;
+}
+
+function isCodeOrXml(url) {
   const p = url.pathname;
   if (/\/(pano2vr_player|skin)\.js$/i.test(p)) return true;
   if (/\/pano\.xml$/i.test(p)) return true;
-  if (/\/(assets\/main-loader|assets\/template-skin|smart-kit)\/.+\.(js|css|woff2|html|svg|json)$/i.test(p)) return true;
-  if (/\/webview\/assets\/img\/loc\/thumb\/.+\.webp$/i.test(p)) return true;
-  if (/\/images\/ht_node_thumb_.+\.webp$/i.test(p)) return true;
+  if (/\/(assets\/main-loader|assets\/template-skin|smart-kit)\/.+\.(js|css|html|json)$/i.test(p)) return true;
   return false;
 }
 
 self.addEventListener('fetch', (event) => {
   const req = event.request;
   if (req.method !== 'GET') return;
-  if (req.headers.has('range')) return; // Jangan sentuh 206 video/audio streaming
+  if (req.headers.has('range')) return;
 
   const url = new URL(req.url);
   if (url.origin !== self.location.origin) return;
@@ -71,18 +77,31 @@ self.addEventListener('fetch', (event) => {
     return;
   }
 
-  // 2. Runtime Pano2VR, pano.xml, smart-kit, font WOFF2, thumbnail: Stale-While-Revalidate
-  if (isStaticAsset(url)) {
+  // 2. Font WOFF2 & thumbnail statis: Cache-First
+  if (isImmutableAsset(url)) {
     event.respondWith(
       caches.open(ASSET_CACHE).then(async (cache) => {
         const cached = await cache.match(req);
-        const networkPromise = fetch(req)
-          .then((res) => {
-            if (res && res.ok && res.status === 200) cache.put(req, res.clone());
-            return res;
-          })
-          .catch(() => cached);
-        return cached || networkPromise;
+        if (cached) return cached;
+        const res = await fetch(req);
+        if (res && res.ok && res.status === 200) cache.put(req, res.clone());
+        return res;
+      })
+    );
+    return;
+  }
+
+  // 3. JS/CSS/XML/HTML runtime: Network-First (selalu versi terbaru tanpa perlu Ctrl+Shift+R; fallback cache bila offline)
+  if (isCodeOrXml(url)) {
+    event.respondWith(
+      caches.open(ASSET_CACHE).then(async (cache) => {
+        try {
+          const res = await fetch(req);
+          if (res && res.ok && res.status === 200) cache.put(req, res.clone());
+          return res;
+        } catch {
+          return (await cache.match(req)) || Response.error();
+        }
       })
     );
   }
