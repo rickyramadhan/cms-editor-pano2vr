@@ -291,8 +291,10 @@ function fastApplyTour(string $dir, string $root): array
     if (preg_match($loadRe, $html)) {
         $html = preg_replace($loadRe, 'pano.readConfigUrlAsync("pano.xml?ts=' . $optTs . '");', $html) ?? $html;
         $notes[] = 'instant pano.xml (tanpa window.load)';
-    } elseif (preg_match('/pano\.readConfigUrlAsync\(\s*["\']pano\.xml[^)]*\)/', $html)) {
-        $html = preg_replace('/pano\.readConfigUrlAsync\(\s*["\']pano\.xml[^)]*\)/', 'pano.readConfigUrlAsync("pano.xml?ts=' . $optTs . '")', $html) ?? $html;
+    } elseif (preg_match($callRe = '/pano\.readConfigUrlAsync\(\s*["\']pano\.xml(?:\?ts=["\']\s*\+\s*Date\.now\(\)|[^"\']*["\'])\s*(?:\)+(?=\s*;)|\))/', $html)) {
+        // Telan seluruh argumen termasuk `+ Date.now()` (kurung Date.now() dulu membuat `[^)]*\)` berhenti terlalu cepat
+        // dan menyisakan `"));` = SyntaxError, tur macet di "Loading..."), sekaligus rapikan kurung tutup berlebih sisa run lama.
+        $html = preg_replace($callRe, 'pano.readConfigUrlAsync("pano.xml?ts=' . $optTs . '")', $html) ?? $html;
         $notes[] = 'cache-bust -opt2 pano.xml';
     } elseif (false && preg_match('/pano\.readConfigUrlAsync\(\s*["\']pano\.xml\?ts=["\']\s*\+\s*Date\.now\(\)\s*\)/', $html)) {
         $html = preg_replace('/pano\.readConfigUrlAsync\(\s*["\']pano\.xml\?ts=["\']\s*\+\s*Date\.now\(\)\s*\)/', 'pano.readConfigUrlAsync("pano.xml?ts=' . $ts . '")', $html) ?? $html;

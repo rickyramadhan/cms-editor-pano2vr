@@ -240,7 +240,12 @@ function skinSetupCacheBust(string $tourDirectory): string
     if ($html === false) throw new RuntimeException('index.html lokasi tidak dapat dibaca.');
     // ts dihitung di browser (Date.now()) tiap tur dibuka: index.html sendiri bisa ikut ter-cache browser,
     // sehingga ts angka-mati di dalamnya tidak ikut baru dan pano.xml lama terus dipakai.
-    $updated = preg_replace('/(readConfigUrlAsync\s*\(\s*)(["\'])pano\.xml(?:\?[^"\']*)?\2(?:\s*\+\s*Date\.now\(\))?/', '${1}"pano.xml?ts=" + Date.now()', $html, 1, $count);
+    // Kurung tutup berlebih tepat sebelum `;` (sisa optimizer lama: `"));` = SyntaxError, tur macet di "Loading...") ikut dirapikan jadi satu.
+    $updated = preg_replace_callback(
+        '/(readConfigUrlAsync\s*\(\s*)(["\'])pano\.xml(?:\?[^"\']*)?\2(?:\s*\+\s*Date\.now\(\))?(\s*\)+(?=\s*;))?/',
+        static fn(array $m): string => $m[1] . '"pano.xml?ts=" + Date.now()' . (($m[3] ?? '') !== '' ? ')' : ''),
+        $html, 1, $count
+    );
     if ($updated === null || $count !== 1) throw new RuntimeException('Pemanggilan readConfigUrlAsync("pano.xml") tidak ditemukan di index.html.');
     if (file_put_contents($index, $updated, LOCK_EX) === false) throw new RuntimeException('index.html gagal diperbarui.');
     return 'pano.xml kini selalu dimuat ulang tanpa cache';
