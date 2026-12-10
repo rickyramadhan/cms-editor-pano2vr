@@ -242,7 +242,7 @@ function locRename(array $ctx, string $old, string $new): array
         require_once __DIR__ . '/lokasi-url.php';
         $lokFile = lokasiDbFile($assetsRoot);
         if (is_file($lokFile)) {
-            $db = lokasiDbRead($lokFile);
+            $db = lokasiStoreRead($projectRoot, $assetsRoot);   // Daftar URL + hotspot tiap tur dari pano.xml (folder tur sudah berganti nama)
             $locations = []; $links = []; $changed = false;
             foreach ($db['locations'] as $k => $row) {
                 if ((string) $k === $old && !isset($db['locations'][$new])) {
@@ -259,7 +259,7 @@ function locRename(array $ctx, string $old, string $new): array
                 $links[$key] = $list;
             }
             if ($changed) {
-                lokasiDbWrite($lokFile, ($db['base'] !== '' ? ['version' => 1, 'base' => $db['base']] : ['version' => 1]) + ['locations' => $locations, 'links' => $links]);
+                lokasiStoreWrite($projectRoot, $assetsRoot, lokasiDbNormalize(['base' => $db['base'], 'locations' => $locations, 'links' => $links]));
                 $out['done'][] = 'URL Lokasi / lokasi terdekat';
             }
         }

@@ -62,7 +62,8 @@ function auditTour(string $root, array $tour): array
             $title = trim((string) ($hotspot['title'] ?? ''));
             $url = trim((string) ($hotspot['url'] ?? ''));
             $skinId = trim((string) ($hotspot['skinid'] ?? ''));
-            $result['hotspots'][] = ['nodeId' => $nodeId, 'id' => $hotspotId, 'title' => $title, 'url' => $url, 'target' => trim((string) ($hotspot['target'] ?? '')), 'skinId' => $skinId];
+            $result['hotspots'][] = ['nodeId' => $nodeId, 'id' => $hotspotId, 'title' => $title, 'url' => $url, 'target' => trim((string) ($hotspot['target'] ?? '')), 'skinId' => $skinId,
+                'origin' => function_exists('hlHotspotOrigin') ? hlHotspotOrigin($hotspot) : ''];   // asal penitikan: 'ai' / 'p2vr' (includes/hotspot-load.php)
             if ($title !== '') $translatedTexts[$title] = true;
             // Hotspot video 360 sengaja tidak punya URL tujuan (membuka player 360 di tempat) → bukan error.
             if ($url === '' && !str_contains(strtolower($skinId), '360_video_experience')) {

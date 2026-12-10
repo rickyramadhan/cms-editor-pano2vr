@@ -9,6 +9,7 @@
   let hub = null, saved = '';            // salinan kerja _hub.json
   let tab = (location.hash.match(/sh=([a-z]+)/) || [])[1] || 'lokasi';
   let selAction = null, selFeed = null, previewKit = null, previewLoc = '', scenesCache = {};
+  let qcOpen = false, qcBusy = false, qcAutoAt = 0;   // bilah Spreadsheet QC di tab Lokasi (panel atur terbuka, sedang mengirim, kirim otomatis terakhir)
   let job = null;                        // proses panjang tombol Lokasi (Update Skin + Smart Kit, Aktifkan, Bangun, Terapkan, Lepas; tetap hidup walau pindah tab; panel progres digambar ulang saat tab Lokasi dibuka lagi)
   const main = document.getElementById('shMain');
 
@@ -92,7 +93,8 @@
     const chosen = new Set();
     const unbuilt = S.locations.filter((l) => !l.pack.exists).length;
     const pinningNew = S.locations.filter((l) => l.pack.exists && l.pinning?.changed).length;
-    const sorted = [...S.locations].sort((a, b) => (a.pack.exists - b.pack.exists) || ((b.pack.exists && b.pinning?.changed ? 1 : 0) - (a.pack.exists && a.pinning?.changed ? 1 : 0)) || a.name.localeCompare(b.name, 'id', { numeric: true }));   // belum dibentuk paling atas, lalu penitikan baru
+    const p2vrStale = S.locations.filter((l) => l.p2vr?.stale).length;   // export Pano2VR lebih baru dari Update Skin + Smart Kit terakhir
+    const sorted = [...S.locations].sort((a, b) => (a.pack.exists - b.pack.exists) || ((b.p2vr?.stale ? 1 : 0) - (a.p2vr?.stale ? 1 : 0)) || ((b.pack.exists && b.pinning?.changed ? 1 : 0) - (a.pack.exists && a.pinning?.changed ? 1 : 0)) || a.name.localeCompare(b.name, 'id', { numeric: true }));   // belum dibentuk paling atas, lalu penitikan baru
     const updateChosenText = () => { const c = document.getElementById('shChosen'); if (c) c.textContent = chosen.size ? chosen.size + ' lokasi dipilih' : 'Centang lokasi di tabel'; };
     const ignorePinningIds = async (ids) => {
       if (!ids.length) return toast('Pilih lokasi yang memiliki penitikan baru.', true);
@@ -103,14 +105,27 @@
         toast(j.message);
       } catch (e) { toast(e.message, true); }
     };
+    /* Kolom Generate Pano2VR: export terakhir (gginfo.json) vs Update Skin + Smart Kit terakhir (smart-hub-guard.php › shgExportState) */
+    const fmtWhen = (iso) => { const d = new Date(iso); return isNaN(d) ? '' : d.toLocaleString('id-ID', { day: 'numeric', month: 'short', year: 'numeric', hour: '2-digit', minute: '2-digit' }); };
+    const p2vrCell = (l) => {
+      const p = l.p2vr; if (!p) return h('span', { class: 'sh-mini is-muted' }, '—');
+      if (!p.export) return h('span', { class: 'sh-mini is-muted', title: 'gginfo.json (ditulis Pano2VR setiap export) tidak ada di folder tur' }, 'Tanggal tidak diketahui');
+      const upd = p.updated ? 'Update Skin + Smart Kit terakhir: ' + fmtWhen(p.updated) : 'Belum pernah Update Skin + Smart Kit';
+      return h('div', { class: 'sh-p2vr' },
+        h('b', { title: 'Export terakhir dari Pano2VR (gginfo.json)' }, fmtWhen(p.export)),
+        p.stale ? h('span', { class: 'sh-badge is-warn', title: 'Export Pano2VR ini lebih baru dari Update Skin + Smart Kit. Export ulang menimpa skin.js, index.html dan pano.xml; jalankan Update Skin + Smart Kit agar skin, video intro, VO, Objek Info dan URL Lokasi kembali.\n' + upd }, 'Wajib Update Smart Hub')
+          : p.warn?.length ? h('span', { class: 'sh-badge is-warn', title: 'Hasil Jaga konten terakhir:\n- ' + p.warn.join('\n- ') }, 'Perlu validasi')
+          : h('small', { title: upd }, 'Smart Hub: ' + fmtWhen(p.updated)));
+    };
     const rows = sorted.map((l) => {
       const hasPinNew = !!(l.pack.exists && l.pinning?.changed);
-      const cb = h('input', { type: 'checkbox', 'data-loc-id': l.id, 'data-pin-new': hasPinNew ? '1' : '0', 'aria-label': 'Pilih ' + l.name, onchange: (e) => { e.target.checked ? chosen.add(l.id) : chosen.delete(l.id); updateChosenText(); } });
+      const cb = h('input', { type: 'checkbox', 'data-loc-id': l.id, 'data-pin-new': hasPinNew ? '1' : '0', 'data-p2vr-stale': l.p2vr?.stale ? '1' : '0', 'aria-label': 'Pilih ' + l.name, onchange: (e) => { e.target.checked ? chosen.add(l.id) : chosen.delete(l.id); updateChosenText(); } });
       const c = l.pack.counts;
       const pinDetail = hasPinNew ? ((l.pinning.summary || 'Penitikan berubah') + ' · Hanya penitikan hotspot panorama (Video 360, Objek Info & URL konten tetap aman).') : '';
-      return h('tr', { class: !l.pack.exists ? 'is-unbuilt' : (hasPinNew ? 'is-pinning-new' : '') },
+      return h('tr', { class: !l.pack.exists ? 'is-unbuilt' : (l.p2vr?.stale ? 'is-p2vr-stale' : (hasPinNew ? 'is-pinning-new' : '')) },
         h('td', null, cb),
         h('td', null, h('b', null, l.name), h('small', null, l.id + ' · ' + l.path)),
+        h('td', null, p2vrCell(l)),
         h('td', null, h('div', { class: 'sh-packcell' },
           l.pack.exists ? h('span', { class: 'sh-badge is-ok' }, l.pack.scenes + ' scene' + (hasPinNew && l.pinning.xmlScenes && l.pinning.xmlScenes !== l.pack.scenes ? ' → ' + l.pinning.xmlScenes : '')) : h('span', { class: 'sh-badge' }, 'belum dibangun'),
           hasPinNew ? h('span', { class: 'sh-pinning-row' },
@@ -132,15 +147,77 @@
     const selectPinningNew = () => {
       main.querySelectorAll('tbody input[type=checkbox]').forEach((x) => { x.checked = x.dataset.pinNew === '1'; x.dispatchEvent(new Event('change')); });
     };
+    const selectP2vrStale = () => {
+      main.querySelectorAll('tbody input[type=checkbox]').forEach((x) => { x.checked = x.dataset.p2vrStale === '1'; x.dispatchEvent(new Event('change')); });
+    };
+    /* Spreadsheet QC: tanggal Generate Pano2VR -> kolom UPDATE spreadsheet produksi (includes/qc-sheet.php, tools/qc-sheet-webapp.gs).
+       Bila tersambung, tanggal yang berubah dikirim otomatis saat tab ini dibuka (paling sering sekali per menit). */
+    const paintQc = () => { const el = main.querySelector('#shQc'); if (el) { el.replaceWith(qcBar()); queueMicrotask(() => window.lucide?.createIcons({ attrs: { 'stroke-width': 2 } })); } };
+    const qcSync = async (all) => {
+      if (qcBusy) return;
+      qcBusy = true; paintQc();
+      try { const j = await post('qc_sheet_sync', { all: !!all }); S.qcSheet = j.qcSheet || S.qcSheet; if (all || !j.ok) toast(j.message, !j.ok); }
+      catch (e) { toast(e.message, true); }
+      finally { qcBusy = false; paintQc(); }
+    };
+    const qcBar = () => {
+      const q = S.qcSheet || {}, last = q.last || null, admin = !!S.isAdmin, failed = !!(last && last.ok === false);
+      const status = !q.configured ? 'Belum tersambung. Tanggal Generate Pano2VR bisa dikirim otomatis ke kolom UPDATE spreadsheet produksi.'
+        : qcBusy ? 'Mengirim tanggal ke spreadsheet…'
+        : failed ? 'Pengiriman terakhir gagal (' + fmtWhen(last.at) + '): ' + last.error
+        : (last ? 'Terkirim ' + fmtWhen(last.at) : 'Tersambung') + (q.pending ? ' · ' + q.pending + ' tanggal menunggu dikirim' : ' · semua tanggal sudah ada di spreadsheet')
+          + (last?.missing?.length ? ' · belum ada barisnya di spreadsheet: ' + last.missing.join(', ') : '');
+      let panel = null;
+      if (qcOpen && admin) {
+        const sheetIn = h('input', { type: 'url', value: q.sheetUrl || '', placeholder: 'https://docs.google.com/spreadsheets/d/…/edit#gid=…' });
+        const urlIn = h('input', { type: 'url', value: q.url || '', placeholder: 'https://script.google.com/macros/s/…/exec' });
+        const codeBox = h('div', { class: 'sh-qc__codebox' });
+        const showCode = async () => {
+          try {
+            const j = await post('qc_sheet_script');
+            const ta = h('textarea', { class: 'sh-qc__code', readonly: true, 'aria-label': 'Kode Apps Script' }); ta.value = j.code;
+            codeBox.replaceChildren(ta); ta.focus(); ta.select();
+            navigator.clipboard?.writeText(j.code).then(() => toast('Kode Apps Script disalin. Tempel di Ekstensi › Apps Script spreadsheet.')).catch(() => toast('Kode sudah dipilih, tekan Ctrl+C untuk menyalin.'));
+          } catch (e) { toast(e.message, true); }
+        };
+        const save = async (e) => {
+          const b = e.currentTarget; b.disabled = true;
+          try { const j = await post('qc_sheet_save', { qc: { url: urlIn.value.trim(), sheetUrl: sheetIn.value.trim() } }); S.qcSheet = j.qcSheet || S.qcSheet; toast(j.message, !j.ok); if (j.ok) qcOpen = false; paintQc(); }
+          catch (err) { toast(err.message, true); b.disabled = false; }
+        };
+        panel = h('div', { class: 'sh-qc__panel' },
+          h('ol', { class: 'sh-qc__steps' },
+            h('li', null, 'Tekan ', h('b', null, 'Salin kode Apps Script'), ' (kunci rahasia dan tab sudah terisi; simpan link tab dulu bila tab-nya bukan "Lokasi Update QC").'),
+            h('li', null, 'Buka spreadsheet › ', h('b', null, 'Ekstensi › Apps Script'), ', hapus isi bawaan, tempel, lalu Simpan.'),
+            h('li', null, h('b', null, 'Terapkan › Deployment baru'), ' › Jenis: Aplikasi web. Jalankan sebagai: Saya. Yang memiliki akses: Siapa saja. Izinkan aksesnya.'),
+            h('li', null, 'Salin ', h('b', null, 'URL aplikasi web'), ' (berakhiran /exec) ke kolom di bawah, lalu ', h('b', null, 'Simpan & kirim'), '. Yang ditulis hanya kolom UPDATE pada baris yang NAMA LOKASI-nya sama dengan ID lokasi.')),
+          h('div', { class: 'sh-qc__form' },
+            field('Link tab spreadsheet', sheetIn, 'Tab berisi kolom NAMA LOKASI dan UPDATE di baris 1.'),
+            field('URL aplikasi web Apps Script', urlIn, 'Terapkan › Kelola deployment di Apps Script.')),
+          codeBox,
+          h('div', { class: 'sh-qc__btns' },
+            h('button', { type: 'button', class: 'translate', onclick: showCode }, ico('clipboard-copy'), 'Salin kode Apps Script'),
+            h('button', { type: 'button', class: 'save', onclick: save }, ico('send'), 'Simpan & kirim')));
+      }
+      return h('div', { id: 'shQc', class: 'sh-qc' + (failed ? ' is-bad' : '') },
+        h('div', { class: 'sh-qc__row' },
+          h('div', { class: 'sh-qc__txt' }, h('b', null, 'Spreadsheet QC'), h('span', null, status)),
+          h('div', { class: 'sh-qc__btns' },
+            q.sheetUrl ? h('a', { class: 'translate', href: q.sheetUrl, target: '_blank', rel: 'noopener' }, ico('external-link'), 'Buka spreadsheet') : null,
+            q.configured ? h('button', { type: 'button', class: 'translate', disabled: qcBusy || null, title: 'Kirim ulang tanggal Generate Pano2VR semua lokasi', onclick: () => qcSync(true) }, ico('send'), 'Kirim semua') : null,
+            admin ? h('button', { type: 'button', class: 'translate', 'aria-expanded': String(qcOpen), onclick: () => { qcOpen = !qcOpen; paintQc(); } }, ico('settings'), q.configured ? 'Atur sambungan' : 'Sambungkan') : null)),
+        panel);
+    };
     main.append(h('div', { class: 'card sh-card' },
-      h('div', { class: 'sh-card__h' }, h('div', null, h('h3', null, 'Lokasi di project ini'), h('p', null, `${S.locations.length} tur terdeteksi di ${S.project.path}. Paket konten dibuat dari pano.xml (tur tidak diubah); "Terapkan" memasang HUD Smart Kit ke index.html.`), h('div', { class: 'sh-sumchips' }, h('span', { class: 'sh-badge ' + (unbuilt ? 'is-warn' : 'is-ok') }, unbuilt ? unbuilt + ' belum dibentuk (di atas)' : 'Semua paket sudah dibentuk'), h('span', { class: 'sh-badge is-muted' }, (S.locations.length - unbuilt) + ' sudah dibentuk'), pinningNew ? h('span', { class: 'sh-badge is-warn', title: 'Terdeteksi perubahan penitikan hotspot/scene di pano.xml dibandingkan paket Smart Kit. Video 360, Objek Info & URL konten tetap aman.' }, pinningNew + ' penitikan baru') : null, pinningNew ? h('button', { type: 'button', class: 'sh-pinning-select', onclick: selectPinningNew }, 'Pilih penitikan baru (' + pinningNew + ')') : null)),
+      h('div', { class: 'sh-card__h' }, h('div', null, h('h3', null, 'Lokasi di project ini'), h('p', null, `${S.locations.length} tur terdeteksi di ${S.project.path}. Paket konten dibuat dari pano.xml (tur tidak diubah); "Terapkan" memasang HUD Smart Kit ke index.html.`), h('div', { class: 'sh-sumchips' }, h('span', { class: 'sh-badge ' + (unbuilt ? 'is-warn' : 'is-ok') }, unbuilt ? unbuilt + ' belum dibentuk (di atas)' : 'Semua paket sudah dibentuk'), h('span', { class: 'sh-badge is-muted' }, (S.locations.length - unbuilt) + ' sudah dibentuk'), pinningNew ? h('span', { class: 'sh-badge is-warn', title: 'Terdeteksi perubahan penitikan hotspot/scene di pano.xml dibandingkan paket Smart Kit. Video 360, Objek Info & URL konten tetap aman.' }, pinningNew + ' penitikan baru') : null, pinningNew ? h('button', { type: 'button', class: 'sh-pinning-select', onclick: selectPinningNew }, 'Pilih penitikan baru (' + pinningNew + ')') : null, p2vrStale ? h('span', { class: 'sh-badge is-warn', title: 'Tur di-export ulang dari Pano2VR setelah Update Skin + Smart Kit terakhir. Jalankan Update Skin + Smart Kit untuk lokasi ini.' }, p2vrStale + ' wajib Update Smart Hub') : null, p2vrStale ? h('button', { type: 'button', class: 'sh-pinning-select', onclick: selectP2vrStale }, 'Pilih wajib update (' + p2vrStale + ')') : null)),
         h('label', { class: 'sh-selall' }, h('input', { type: 'checkbox', onchange: (e) => { main.querySelectorAll('tbody input[type=checkbox]').forEach((x) => { x.checked = e.target.checked; x.dispatchEvent(new Event('change')); }); } }), 'Pilih semua')),
+      qcBar(),
       job ? jobPanel() : null,
       h('div', { class: 'sh-bar' },
         h('div', { class: 'sh-bargroup sh-barinfo' }, h('small', null, 'Terpilih'), h('b', { id: 'shChosen' }, 'Centang lokasi di tabel')),
         h('div', { class: 'sh-bargroup' }, h('small', null, 'Sekali klik'),
           h('div', null,
-            h('button', { type: 'button', class: 'save', title: 'Terapkan template skin project (skin.js), bangun paket Smart Kit, terapkan, dan salin hasilnya ke smart-kit di folder proyek, sekaligus', onclick: () => run('update_skin_kit', 'Update Skin + Smart Kit (template skin, bangun paket, terapkan)') }, ico('refresh-cw'), 'Update Skin + Smart Kit'),
+            h('button', { type: 'button', class: 'save', title: 'Terapkan template skin project (skin.js), jaga konten (video intro, VO, Objek Info, URL Lokasi), bangun paket Smart Kit, terapkan, dan salin hasilnya ke smart-kit di folder proyek, sekaligus', onclick: () => run('update_skin_kit', 'Update Skin + Smart Kit (template skin, bangun paket, terapkan)') }, ico('refresh-cw'), 'Update Skin + Smart Kit'),
             h('button', { type: 'button', class: 'save', title: 'Bangun paket lalu terapkan HUD Smart Kit', onclick: () => run('activate', 'Aktifkan Smart Kit (bangun paket + terapkan)') }, ico('zap'), 'Aktifkan Smart Kit'))),
         h('div', { class: 'sh-bargroup' }, h('small', null, 'Langkah terpisah'),
           h('div', null,
@@ -148,7 +225,7 @@
             h('button', { type: 'button', class: 'translate', onclick: () => run('apply', 'Terapkan Smart Kit') }, ico('check'), 'Terapkan'),
             pinningNew ? h('button', { type: 'button', class: 'translate', title: 'Abaikan notifikasi penitikan baru untuk lokasi terpilih tanpa mengubah Video, Objek Info, atau URL konten', onclick: () => { const ids = [...chosen].filter((id) => S.locations.find((l) => l.id === id)?.pinning?.changed); ignorePinningIds(ids); } }, ico('eye-off'), 'Abaikan penitikan') : null,
             h('button', { type: 'button', class: 'translate sh-danger-soft', onclick: () => run('unapply', 'Lepas Smart Kit') }, ico('undo-2'), 'Lepas')))),
-      S.locations.length ? h('div', { class: 'sh-tablewrap' }, h('table', { class: 'sh-table' }, h('thead', null, h('tr', null, h('th', null, ''), h('th', null, 'Lokasi'), h('th', null, 'Paket'), h('th', null, 'Konten'), h('th', null, 'Kesiapan'), h('th', null, 'Inspector'), h('th', null, 'Tampilan'), h('th', null, ''))), h('tbody', null, rows)))
+      S.locations.length ? h('div', { class: 'sh-tablewrap' }, h('table', { class: 'sh-table' }, h('thead', null, h('tr', null, h('th', null, ''), h('th', null, 'Lokasi'), h('th', null, 'Generate Pano2VR'), h('th', null, 'Paket'), h('th', null, 'Konten'), h('th', null, 'Kesiapan'), h('th', null, 'Inspector'), h('th', null, 'Tampilan'), h('th', null, ''))), h('tbody', null, rows)))
         : h('div', { class: 'sh-empty' }, 'Belum ada folder tur (berisi pano.xml) di project ini.'),
       h('div', { class: 'sh-note' }, h('b', null, 'Alur per lokasi: '), '① Bangun paket (scenes, thumbnail, content.json, serta memasang custom.css + main-loader.js dengan preload teaser; skin.js tidak ditimpa) → ② isi konten di tab 2–3 → ③ atur aksi, menu & data di tab 4–6 → ④ Terapkan Smart Kit. Sebelum index.html diubah, backup otomatis dibuat di ', h('code', null, '.skin-backups'), '. Konten lokasi tetap di ', h('code', null, `smart-kit/packs/${S.settings.wilayah}/<lokasi>/content.json`), '.')));
     const res = h('div', { id: 'shResults' }); main.append(res);
@@ -156,6 +233,7 @@
     paintJob();
     if (job && !job.running && job.summary) showResults(job.summary, true);
     syncCard().then((c) => { if (tab === 'lokasi') main.append(c); });
+    if (S.qcSheet?.configured && S.qcSheet.pending > 0 && !job?.running && Date.now() - qcAutoAt > 60000) { qcAutoAt = Date.now(); qcSync(false); }   // tanggal export baru -> spreadsheet
   }
 
   /* ---------- progres proses (Update Skin + Smart Kit, Aktifkan, Bangun, Terapkan, Lepas) ----------
@@ -166,8 +244,9 @@
   const JOBS = {
     update_skin_kit: { title: 'Update Skin + Smart Kit', done: 'diperbarui (skin + Smart Kit)', steps: [
       { k: 'skin', label: '① Template skin', what: 'Menerapkan skin.js dan merapikan index.html', ms: 1500 },
-      { k: 'kit', label: '② Paket Smart Kit', what: 'Membangun paket (scene, thumbnail, konten) dan menerapkan HUD. Langkah terlama', ms: 9000 },
-      { k: 'copy', label: '③ Salinan tur', what: 'Menyalin hasil ke smart-kit di folder proyek', ms: 1500, dep: 'kit' }] },
+      { k: 'guard', label: '② Jaga konten', what: 'Memeriksa dan memulihkan video intro, VO, pin Objek Info (tervalidasi) dan URL Lokasi yang hilang karena export ulang Pano2VR', ms: 1500 },
+      { k: 'kit', label: '③ Paket Smart Kit', what: 'Membangun paket (scene, thumbnail, konten) dan menerapkan HUD. Langkah terlama', ms: 9000 },
+      { k: 'copy', label: '④ Salinan tur', what: 'Menyalin hasil ke smart-kit di folder proyek', ms: 1500, dep: 'kit' }] },
     activate: { title: 'Aktifkan Smart Kit', done: 'diaktifkan', steps: [
       { k: 'build', label: '① Bangun paket', what: 'Membangun paket (scene, thumbnail, konten). Langkah terlama', ms: 8000 },
       { k: 'apply', label: '② Terapkan HUD', what: 'Memasang HUD Smart Kit ke index.html (dicadangkan ke .skin-backups)', ms: 1000, dep: 'build' }] },
@@ -224,7 +303,7 @@
         job.cur = { i, key: x.k, t0: Date.now() }; paintJob();
         let r; try { r = await post(op, { locations: [ids[i]], step: x.k }); } catch (e) { r = { ok: false, state: 'fail', message: 'Langkah ' + x.label + ' GAGAL: ' + e.message }; }
         job.dur[x.k].push(Date.now() - job.cur.t0);
-        job.stat[i][x.k] = r.ok ? (r.state === 'skip' ? 'skip' : 'ok') : 'fail';
+        job.stat[i][x.k] = r.ok ? (r.state === 'skip' ? 'skip' : r.state === 'warn' ? 'warn' : 'ok') : 'fail';   // warn = berhasil, tetapi ada yang perlu divalidasi
         if (r.message) lines.push(r.message);
         if (!r.ok) good = false;
         paintJob();

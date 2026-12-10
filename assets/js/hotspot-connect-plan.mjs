@@ -95,7 +95,7 @@ export function panoramaLabel(n) {
 
 export const DRONE_NAME = /^(drone|udara)(?:[-_\s]|\d|$)/i;
 const DEFAULT_DRONE_HEIGHT = 60;   // m, bila foto drone tidak menyimpan RelativeAltitude
-const AIR_CARD_SIZE = 60;          // % kartu drone ke darat (kartu darat dilihat dari atas tampil lebih kecil)
+const AIR_CARD_SIZE = 100;         // % kartu drone ke darat (ukuran tampilan udara sudah diatur seragam di badung-theme.css .in-air + shell.html)
 const MAX_PER_DRONE = 8;           // usulan drone ke darat per panorama drone
 const MIN_GAP = 8;                 // derajat: usulan baru tidak menumpuk dengan hotspot lain di panorama drone itu
 const NEARBY = 3;                  // panorama tanpa hotspot: tampilkan 3 panorama darat terdekat

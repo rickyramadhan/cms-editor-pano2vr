@@ -29,7 +29,7 @@ try {
     $project = activeProject();
     $projectRoot = (string) $project['path'];
     $assetsRoot = projectRuntimeDirectory($project);
-    $current = lokasiDbRead(lokasiDbFile($assetsRoot));
+    $current = lokasiStoreRead($projectRoot, $assetsRoot);   // Daftar URL + hotspot dari pano.xml tiap tur
     $action = (string) ($payload['action'] ?? 'scan');
     if ($action === 'scan') respond(200, ['success' => true, 'scan' => lokasiRestoreScan($projectRoot, $assetsRoot, $id, $current)]);
     if ($action !== 'apply') respond(422, ['success' => false, 'message' => 'Aksi tidak dikenal.']);

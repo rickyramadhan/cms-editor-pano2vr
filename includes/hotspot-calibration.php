@@ -9,7 +9,7 @@ declare(strict_types=1);
  *   hotspot    -> <hotspot pan tilt> di pano.xml tur (hotspot darat, drone, drone ke darat); dicatat juga ke memori pano.xml (pano-memory.php)
  *                 supaya bisa dipulihkan bila tur di-export ulang dari Pano2VR
  *   webelement -> <webelement pan tilt> di pano.xml (Objek Info); memori "Load Objek Info" (oi-restore.php) ikut diperbarui
- *   lokasi     -> links[<lokasi sumber>][i] di assets/main-loader/lokasi-database.js (hotspot lokasi terdekat), ditulis lewat lokasiDbWrite
+ *   lokasi     -> links[<lokasi sumber>][i] (hotspot lokasi terdekat): sejak 9 Des 2026 di pano.xml tur (<gvnearby>), ditulis lewat lokasiStoreWrite
  *                 (cadangan + memori "Load Titik URL")
  * pano.xml dicadangkan dulu (data/backups, jenis "media"). Nilai lama tiap perpindahan dicatat di jurnal
  * data/hotspot-calibration/<tur>/last.json, sehingga "Urungkan" mengembalikan persis angka sebelumnya tanpa menimpa perubahan lain.
@@ -226,10 +226,10 @@ function hcApply(string $projectRoot, string $assetsRoot, string $locationId, ar
         }
     }
 
-    // ---- siapkan perubahan lokasi-database.js (divalidasi penuh sebelum apa pun ditulis)
-    $lokasiFile = lokasiDbFile($assetsRoot); $newDb = null;
+    // ---- siapkan perubahan hotspot lokasi terdekat (divalidasi penuh sebelum apa pun ditulis)
+    $newDb = null;
     if ($lokasiMoves !== []) {
-        $db = lokasiDbRead($lokasiFile);
+        $db = lokasiStoreRead($projectRoot, $assetsRoot);
         foreach ($lokasiMoves as $m) {
             $found = false;
             foreach ((array) ($db['links'][$m['sourceSlug']] ?? []) as $k => $link) {
@@ -253,7 +253,7 @@ function hcApply(string $projectRoot, string $assetsRoot, string $locationId, ar
     if ($missing !== []) throw new RuntimeException('Hotspot tidak ditemukan di data tur (mungkin tur sudah di-export ulang): ' . implode(', ', array_slice($missing, 0, 6)) . (count($missing) > 6 ? ' dan ' . (count($missing) - 6) . ' lainnya' : '') . '. Tidak ada yang diubah; jalankan kalibrasi lagi.');
     if ($journal === []) return ['applied' => 0, 'missing' => [], 'journal' => []];
 
-    // ---- tulis: pano.xml (dengan cadangan), lalu lokasi-database.js (cadangan + memori ditangani lokasiDbWrite)
+    // ---- tulis: pano.xml (dengan cadangan), lalu hotspot lokasi terdekat (lokasiStoreWrite memuat ulang pano.xml dari disk: cadangan + memori sendiri)
     if ($dom instanceof DOMDocument && array_filter($journal, static fn(array $j): bool => $j['source'] !== 'lokasi') !== []) {
         $backupDirectory = cmsBackupEnsure($tourDir, 'media');
         if (!is_dir($backupDirectory) && !mkdir($backupDirectory, 0775, true) && !is_dir($backupDirectory)) throw new RuntimeException('Folder cadangan pano.xml gagal dibuat.');
@@ -262,7 +262,7 @@ function hcApply(string $projectRoot, string $assetsRoot, string $locationId, ar
         if ($xml === false || file_put_contents($panoFile, $xml, LOCK_EX) === false) throw new RuntimeException('pano.xml gagal disimpan.');
         try { hcRemember($tourDir, $xmlBefore, $xml, $journal); } catch (Throwable) { /* memori hanya cadangan pemulihan; gagal mencatat tidak membatalkan simpan */ }
     }
-    if ($newDb !== null && array_filter($journal, static fn(array $j): bool => $j['source'] === 'lokasi') !== []) lokasiDbWrite($lokasiFile, $newDb);
+    if ($newDb !== null && array_filter($journal, static fn(array $j): bool => $j['source'] === 'lokasi') !== []) lokasiStoreWrite($projectRoot, $assetsRoot, $newDb);
 
     if ($recordJournal) hcJournalWrite($tourDir, ['version' => 1, 'time' => date('c'), 'location' => $locationId, 'moves' => $journal], $journalName);
     else { $file = hcJournalFile($tourDir, $journalName); if (is_file($file)) @unlink($file); }
