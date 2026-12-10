@@ -24,18 +24,19 @@
   var introDone = false;
   var activeCtrl = null;
 
-  // Ambil query ?ts=... yang dipakai Pano2VR agar 100% cocok dengan HTTP cache browser (nol download ganda!)
+  // Ambil query ?ts=... yang dipakai tile Pano2VR (buang akhiran -optN agar cocok 100% dengan setQueryParameter tile!)
   var tsQuery = '';
+  var xmlQuery = '';
   var preloadXml = document.querySelector('link[rel="preload"][href^="pano.xml"]');
   if (preloadXml) {
     var mTs = (preloadXml.getAttribute('href') || '').match(/(\?ts=[^&]+)/);
-    if (mTs) tsQuery = mTs[1];
+    if (mTs) { xmlQuery = mTs[1]; tsQuery = mTs[1].replace(/-opt\d+$/, ''); }
   }
   if (!tsQuery) {
     var pScript = document.querySelector('script[src*="pano2vr_player.js?ts="]');
     if (pScript) {
       var mTs2 = (pScript.getAttribute('src') || '').match(/(\?ts=[^&]+)/);
-      if (mTs2) tsQuery = mTs2[1];
+      if (mTs2) tsQuery = mTs2[1].replace(/-opt\d+$/, '');
     }
   }
 
@@ -98,7 +99,7 @@
 
   function parsePanoXml() {
     if (graphReady) return Promise.resolve();
-    var xmlUrl = 'pano.xml' + tsQuery;
+    var xmlUrl = 'pano.xml' + (xmlQuery || tsQuery);
     return fetch(xmlUrl, { credentials: 'same-origin' })
       .then(function (r) { return r.ok ? r.text() : ''; })
       .then(function (text) {

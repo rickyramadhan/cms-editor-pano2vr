@@ -272,22 +272,29 @@ function fastApplyTour(string $dir, string $root): array
     $origHtml = $html;
 
     $ts = '20261210';
-    if (preg_match('/pano2vr_player\.js\?ts=([0-9a-zA-Z_-]+)/', $html, $m) || preg_match('/setQueryParameter\(["\']ts=([0-9a-zA-Z_-]+)["\']\)/', $html, $m)) {
+    if (preg_match('/setQueryParameter\(["\']ts=([0-9a-zA-Z_]+)["\']\)/', $html, $m) || preg_match('/pano2vr_player\.js\?ts=([0-9a-zA-Z_]+)/', $html, $m)) {
         $ts = $m[1];
     }
+    $optTs = $ts . '-opt2';
+    $html = preg_replace('/pano2vr_player\.js(\?ts=[^"\']*)?/', 'pano2vr_player.js?ts=' . $optTs, $html, 1) ?? $html;
     if (!preg_match('/rel="preload"[^>]*href="pano\.xml/i', $html)) {
-        $tag = "\t\t<link rel=\"preload\" as=\"fetch\" href=\"pano.xml?ts={$ts}\" crossorigin=\"anonymous\">";
+        $tag = "\t\t<link rel=\"preload\" as=\"fetch\" href=\"pano.xml?ts={$optTs}\" crossorigin=\"anonymous\">";
         $html = preg_replace('/<\/head>/i', $tag . "\n\t</head>", $html, 1) ?? $html;
         $notes[] = 'preload pano.xml';
+    } else {
+        $html = preg_replace('/(rel="preload"[^>]*href="pano\.xml\?ts=)[^"]+(")/i', '${1}' . $optTs . '${2}', $html, 1) ?? $html;
     }
-    $html = preg_replace('/template-skin-loader\.js(\?v=[^"\']*)?/', 'template-skin-loader.js?v=10', $html) ?? $html;
-    $html = preg_replace('/main-loader\/main-loader\.js(\?v=[^"\']*)?/', 'main-loader/main-loader.js?v=20261210', $html) ?? $html;
+    $html = preg_replace('/template-skin-loader\.js(\?v=[^"\']*)?/', 'template-skin-loader.js?v=11', $html) ?? $html;
+    $html = preg_replace('/main-loader\/main-loader\.js(\?v=[^"\']*)?/', 'main-loader/main-loader.js?v=20261210-2', $html) ?? $html;
 
     $loadRe = '/window\.addEventListener\(\s*["\']load["\']\s*,\s*function\s*\(\s*\)\s*\{\s*pano\.readConfigUrlAsync\(\s*["\']pano\.xml(?:\?ts=["\']\s*\+\s*Date\.now\(\)|[^"\']*["\'])\s*\)\s*;?\s*\}\s*\)\s*;?/s';
     if (preg_match($loadRe, $html)) {
-        $html = preg_replace($loadRe, 'pano.readConfigUrlAsync("pano.xml?ts=' . $ts . '");', $html) ?? $html;
+        $html = preg_replace($loadRe, 'pano.readConfigUrlAsync("pano.xml?ts=' . $optTs . '");', $html) ?? $html;
         $notes[] = 'instant pano.xml (tanpa window.load)';
-    } elseif (preg_match('/pano\.readConfigUrlAsync\(\s*["\']pano\.xml\?ts=["\']\s*\+\s*Date\.now\(\)\s*\)/', $html)) {
+    } elseif (preg_match('/pano\.readConfigUrlAsync\(\s*["\']pano\.xml[^)]*\)/', $html)) {
+        $html = preg_replace('/pano\.readConfigUrlAsync\(\s*["\']pano\.xml[^)]*\)/', 'pano.readConfigUrlAsync("pano.xml?ts=' . $optTs . '")', $html) ?? $html;
+        $notes[] = 'cache-bust -opt2 pano.xml';
+    } elseif (false && preg_match('/pano\.readConfigUrlAsync\(\s*["\']pano\.xml\?ts=["\']\s*\+\s*Date\.now\(\)\s*\)/', $html)) {
         $html = preg_replace('/pano\.readConfigUrlAsync\(\s*["\']pano\.xml\?ts=["\']\s*\+\s*Date\.now\(\)\s*\)/', 'pano.readConfigUrlAsync("pano.xml?ts=' . $ts . '")', $html) ?? $html;
         $notes[] = 'cacheable pano.xml';
     }

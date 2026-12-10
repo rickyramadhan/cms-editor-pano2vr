@@ -91,12 +91,12 @@ self.addEventListener('fetch', (event) => {
     return;
   }
 
-  // 3. JS/CSS/XML/HTML runtime: Network-First (selalu versi terbaru tanpa perlu Ctrl+Shift+R; fallback cache bila offline)
+  // 3. JS/CSS/XML/HTML runtime: Network-First dengan cache:'no-cache' agar melewati HTTP disk-cache lama browser tanpa Ctrl+Shift+R
   if (isCodeOrXml(url)) {
     event.respondWith(
       caches.open(ASSET_CACHE).then(async (cache) => {
         try {
-          const res = await fetch(req);
+          const res = await fetch(req, { cache: 'no-cache' });
           if (res && res.ok && res.status === 200) cache.put(req, res.clone());
           return res;
         } catch {
