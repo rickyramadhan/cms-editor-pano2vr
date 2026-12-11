@@ -1,0 +1,15 @@
+{
+    "name": "Karawang",
+    "description": "Skin Karawang (snapshot skin.js dari kawasan_kiic, hasil ekspor Pano2VR). Hotspot darat/pintu/drone: hotspot_darat_project, door_icon_project, drone_icon_project.",
+    "preview": "/karawang/kawasan_kiic/",
+    "loader": [
+        "../assets/template-skin/template-skin-loader.js?v=6",
+        "../assets/main-loader/main-loader.js"
+    ],
+    "remove": [
+        "../assets/main-loader.js"
+    ],
+    "replace": {
+        "../assets/custom.css": "../assets/main-loader/custom.css"
+    }
+}
