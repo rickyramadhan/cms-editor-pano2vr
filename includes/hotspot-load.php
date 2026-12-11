@@ -222,10 +222,10 @@ function hlCompareSnapshots(array $old, array $now): array
 function hlFormatChangeSummary(array $d): string
 {
     $parts = [];
-    if (($d['addedNodes'] ?? 0) > 0) $parts[] = '+' . $d['addedNodes'] . ' panorama';
-    if (($d['removedNodes'] ?? 0) > 0) $parts[] = '-' . $d['removedNodes'] . ' panorama';
-    if (($d['addedHotspots'] ?? 0) > 0) $parts[] = '+' . $d['addedHotspots'] . ' hotspot baru';
-    if (($d['removedHotspots'] ?? 0) > 0) $parts[] = '-' . $d['removedHotspots'] . ' hotspot dihapus';
+    if (($d['addedNodes'] ?? 0) > 0) $parts[] = $d['addedNodes'] . ' panorama baru';
+    if (($d['removedNodes'] ?? 0) > 0) $parts[] = $d['removedNodes'] . ' panorama dihapus';
+    if (($d['addedHotspots'] ?? 0) > 0) $parts[] = $d['addedHotspots'] . ' hotspot baru';
+    if (($d['removedHotspots'] ?? 0) > 0) $parts[] = $d['removedHotspots'] . ' hotspot dihapus';
     if (($d['relinkedHotspots'] ?? 0) > 0) $parts[] = $d['relinkedHotspots'] . ' tujuan berubah';
     $moved = max((int) ($d['movedHotspots'] ?? 0), (int) ($d['differ'] ?? 0));
     if ($moved > 0) $parts[] = $moved . ' posisi berubah';

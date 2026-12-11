@@ -22,7 +22,11 @@ try {
     $project = activeProject();
     $projectRoot = (string) $project['path'];
     $assetsRoot = projectRuntimeDirectory($project);
-    $data = lokasiDbNormalize((array) ($payload['data'] ?? []));
+    $raw = (array) ($payload['data'] ?? []);
+    // Panorama Editor › URL Lokasi (daftar saja): hotspot lokasi terdekat dikelola Editor Panorama (lokasi-link-save.php), jadi yang tersimpan sekarang dipakai,
+    // bukan salinan halaman yang mungkin sudah usang. Tautan ke/dari lokasi yang dihapus disaring lokasiDbNormalize.
+    if (!empty($payload['linksFromStore'])) $raw['links'] = (array) (lokasiStoreRead($projectRoot, $assetsRoot)['links'] ?? []);
+    $data = lokasiDbNormalize($raw);
     if ($data['locations'] === []) respond(422, ['success' => false, 'message' => 'Daftar URL Lokasi kosong; tidak disimpan.']);
     $written = lokasiStoreWrite($projectRoot, $assetsRoot, $data);   // hotspot -> pano.xml tur masing-masing (<gvnearby>), Daftar URL -> lokasi-database.js
     $loaderFixed = false;

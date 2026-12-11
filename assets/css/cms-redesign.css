@@ -282,3 +282,19 @@ input:focus,select:focus,textarea:focus { border-color:#83c9be!important;box-sha
   .sh-hero { align-items:flex-start; }
   .sh-tabs { align-items:start; }
 }
+
+/* Sidebar: kotak pengguna rapi (4 tautan tidak lagi bertumpuk) + menu bisa digulir agar kartu Project aktif tidak terpotong */
+.cms-userbox { grid-template-columns:minmax(0,1fr) auto!important;flex:0 0 auto; }
+.cms-userbox>a { grid-row:auto!important;grid-column:1 / -1!important;display:inline-block;padding:0!important;text-align:left; }
+.cms-userbox>a:first-of-type,.cms-userbox>a:last-of-type { grid-row:auto!important;grid-column:1 / -1!important; }
+@supports (display:grid) {
+  .cms-userbox { display:flex!important;flex-wrap:wrap;align-items:center;gap:4px 12px; }
+  .cms-userbox>span { flex:1 1 100%; }
+  .cms-userbox>small { flex:1 1 100%;margin:-2px 0 4px 28px; }
+  .cms-userbox>a { flex:0 0 auto;text-align:left; }
+  .cms-userbox>a:last-of-type { margin-left:auto; }
+}
+.cms-navigation-footer { flex:0 0 auto; }
+.cms-navigation .main-tabs { flex:1 1 auto;min-height:0;overflow-y:auto;overscroll-behavior:contain;scrollbar-width:thin; }
+.cms-navigation { overflow:hidden; }
+.cms-navigation .cms-brand { flex:0 0 auto; }

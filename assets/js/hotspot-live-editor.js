@@ -27,7 +27,16 @@
      (kotak 100 px FOV 12), bukan distance3D export Pano2VR. Dasar dari distance3D (FOV export 16/20/22) membuat pratinjau penggeser
      tidak sama dengan tur: 135% tampil seperti 226%, lalu mengecil setelah disimpan (laporan 10 Des 2026). Tur lain: jarak export. */
   const hs3dBase = (w) => { try { return Number(w && w.BDG_HS3D && w.BDG_HS3D.dist) || 0; } catch (e) { return 0; } };
-  const KIND = { land: 'Hotspot darat', dg: 'Drone ke darat', air: 'Drone', loc: 'Lokasi lain' };
+  const KIND = { land: 'Hotspot darat', dg: 'Drone ke darat', air: 'Drone', loc: 'Lokasi lain', oi: 'Objek Info', near: 'Lokasi terdekat', v360: 'Video 360' };
+  /* Editor Panorama (tab ?tab=panorama): editor yang sama, tetapi menyatu di halaman (#hlInline) alih-alih pop-up, dan ikut menyunting lapisan
+     Objek Info + lokasi terdekat (posisi) serta menjalankan Cek tabrakan (mesin Kalibrasi) di panorama yang sedang dibuka. */
+  const HOST = document.getElementById('hlInline');
+  const INLINE = !!HOST;
+  const LAYER_FILTERS = [['all', 'Semua'], ['hs', 'Hotspot'], ['oi', 'Objek Info'], ['v360', 'Video 360'], ['near', 'Lokasi terdekat']];
+  let layerFilter = 'all';
+  /* editor terlihat: pop-up terbuka, atau (halaman) sub-tab Editor Panorama sedang aktif. Tombol pintas hanya berlaku saat terlihat. */
+  const shown = () => !!modal && modal.classList.contains('open') && (!INLINE || HOST.offsetParent !== null);
+  const filterOf = (it) => (it.layer ? it.kind : 'hs');
   const skinLabel = (skin) => (/drone/i.test(skin) ? 'Drone' : /door/i.test(skin) ? 'Pintu' : /darat/i.test(skin) ? 'Hotspot darat' : /360_?video/i.test(skin) ? 'Video 360' : /^box_ui_location/i.test(skin) ? 'Lokasi lain' : skin);
   const panoOf = (url) => S.panoramas.find((p) => url === '{' + p.value + '}' || url === '{' + p.nodeId + '}') || null;
 
@@ -72,28 +81,35 @@
       + '<button type="button" class="hl-pano-btn" id="hlPanoBtn" aria-haspopup="listbox" aria-expanded="false" aria-controls="hlPanoPop"><span class="hl-pano-img" id="hlPanoImg"></span><span class="hl-pano-text"><strong id="hlPanoName"></strong><small id="hlPanoSub"></small></span><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m6 9 6 6 6-6"/></svg></button>'
       + '<button type="button" class="hl-pano-step" id="hlPanoNext"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m9 18 6-6-6-6"/></svg></button>'
       + '<div class="hl-pano-pop" id="hlPanoPop" hidden><input type="search" id="hlPanoFind" placeholder="Cari nama panorama atau node…" aria-label="Cari panorama" aria-controls="hlPanoList" autocomplete="off" spellcheck="false"><div class="hl-pano-list" id="hlPanoList" role="listbox" aria-label="Panorama di tur ini"></div></div></div>'
-      + '<div class="hl-actions"><span class="hl-dirty" id="hlDirty" hidden></span><button type="button" class="hl-btn" id="hlReset" disabled>Batalkan perubahan</button><button type="button" class="hl-btn is-primary" id="hlSave" disabled>Simpan</button><button type="button" class="hl-close" id="hlClose" aria-label="Tutup">×</button></div></header>'
-      + '<div class="hl-body"><div class="hl-stage-col"><div class="hl-stage"><div class="hl-frame-wrap" id="hlWrap"><iframe id="hlFrame" title="Tur untuk edit hotspot" allow="autoplay; fullscreen" src="about:blank"></iframe></div><div class="hl-loading" id="hlLoading" hidden></div>'
+      + '<div class="hl-actions"><span class="hl-dirty" id="hlDirty" hidden></span><span class="hl-hist"><button type="button" class="hl-btn hl-icon" id="hlUndo" disabled title="Urungkan (Ctrl+Z)" aria-label="Urungkan"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 14 4 9l5-5"/><path d="M4 9h10.5a5.5 5.5 0 0 1 0 11H11"/></svg></button><button type="button" class="hl-btn hl-icon" id="hlRedo" disabled title="Ulangi (Ctrl+Y)" aria-label="Ulangi"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m15 14 5-5-5-5"/><path d="M20 9H9.5a5.5 5.5 0 0 0 0 11H13"/></svg></button></span><button type="button" class="hl-btn" id="hlCheck" title="Periksa hotspot, Objek Info, dan lokasi terdekat yang saling menimpa di panorama ini, lalu geser ke posisi terdekat yang bebas tabrak. Hasilnya belum tersimpan sampai Simpan ditekan.">Cek tabrakan</button><button type="button" class="hl-btn" id="hlReset" disabled>Batalkan perubahan</button><button type="button" class="hl-btn is-primary" id="hlSave" disabled title="Simpan (Ctrl+S)">Simpan</button><button type="button" class="hl-close" id="hlClose" aria-label="Tutup">×</button></div></header>'
+      + '<div class="hl-body"><nav class="hl-rail" id="hlRail" aria-label="Daftar panorama"><div class="hl-rail-head"><strong>Panorama</strong><small id="hlRailCount"></small></div><input type="search" id="hlRailFind" placeholder="Cari panorama…" aria-label="Cari panorama" autocomplete="off" spellcheck="false"><div class="hl-rail-list" id="hlRailList"></div></nav><div class="hl-stage-col"><div class="hl-stage"><div class="hl-frame-wrap" id="hlWrap"><iframe id="hlFrame" title="Tur untuk edit hotspot" allow="autoplay; fullscreen" src="about:blank"></iframe></div><div class="hl-loading" id="hlLoading" hidden></div>'
       + '<div class="hl-aim" id="hlAim" role="region" aria-label="Atur arah tiba" hidden><div class="hl-aim-text"><strong id="hlAimTitle"></strong><small id="hlAimSub"></small></div>'
       + '<span class="hl-aim-val" id="hlAimVal" aria-live="off"></span><button type="button" class="hl-btn" data-aim="cancel">Batal</button><button type="button" class="hl-btn is-primary" data-aim="use">Pakai arah ini</button></div></div>'
-      + '<p class="hl-hint">Hotspot yang tampil memakai HUD asli Smart Kit; header, dock, dan panel lain disembunyikan agar tidak menutupi. <b>Klik</b> hotspot untuk memilih, <b>tarik</b> untuk memindahkan, <b>Alt+klik</b> untuk pindah ke panorama tujuannya, tombol <kbd>Delete</kbd> untuk menghapus yang terpilih; geser atau zoom panorama seperti biasa. Perubahan baru tersimpan setelah menekan Simpan.</p></div>'
+      + '<p class="hl-hint"><b>Klik</b> memilih · <b>tarik</b> menggeser · <b>Alt+klik</b> pindah ke panorama tujuan · <kbd>Delete</kbd> menghapus · <kbd>Ctrl</kbd>+<kbd>C</kbd>/<kbd>V</kbd> salin-tempel · <kbd>Ctrl</kbd>+<kbd>S</kbd> simpan. Header dan panel tur disembunyikan selama mengedit.</p></div>'
       // Tambah hotspot di ATAS daftar (permintaan 2 Des 2026): urutan kerja = pilih jenis -> tujuan -> judul -> Tambah, lalu sunting di daftar di bawahnya
-      + '<aside class="hl-side"><form class="hl-add" id="hlAdd" autocomplete="off"><h4>Tambah hotspot <small>dipasang di tengah pandangan, lalu tarik ke posisinya</small></h4>'
+      + '<aside class="hl-side"><div class="hl-addtabs" id="hlAddTabs" role="tablist" aria-label="Tambah ke panorama" hidden><button type="button" role="tab" data-add="hs" class="is-on">Hotspot</button><button type="button" role="tab" data-add="v360">Video 360</button><button type="button" role="tab" data-add="near">Lokasi terdekat</button></div><form class="hl-add" id="hlAdd" autocomplete="off"><h4>Tambah hotspot <small>dipasang di tengah pandangan, lalu tarik ke posisinya</small></h4>'
       + '<div class="hl-clip" id="hlClip" hidden></div>'
       + '<div class="hl-kinds" id="hlAddKinds" role="radiogroup" aria-label="Jenis hotspot" hidden></div>'
       + '<div class="hl-add-grid"><label class="hl-add-skin"><span>Jenis</span><select id="hlAddSkin"></select></label><label class="hl-add-target"><span>Panorama tujuan</span><select id="hlAddTarget" data-pano-thumbs></select></label>'
       + '<label class="hl-add-loc" style="display:none"><span>Lokasi tujuan</span><select id="hlAddLocId"></select></label><label class="hl-add-loc" style="display:none"><span>Panorama di lokasi itu</span><select id="hlAddLocNode"></select></label>'
       + '<label><span>Judul hotspot</span><input type="text" id="hlAddTitle" maxlength="120" placeholder="mis. Menuju area parkir"></label><button type="submit" class="hl-btn is-primary" id="hlAddBtn">Tambah</button></div></form>'
+      + '<form class="hl-add hl-xadd" id="hlAddV3" autocomplete="off" hidden><h4>Tambah Video 360 <small>ikon video dipasang di tengah pandangan, lalu tarik ke posisinya</small></h4><div class="hl-add-grid"><label><span>Video 360</span><select id="hlV3Video"></select></label><button type="submit" class="hl-btn is-primary">Tambah</button></div></form>'
+      + '<form class="hl-add hl-xadd" id="hlAddNear" autocomplete="off" hidden><h4>Tambah lokasi terdekat <small>kartu menuju tur lokasi lain, hanya di panorama drone</small></h4><p class="hl-xnote" id="hlNearNote" hidden></p><div class="hl-add-grid hl-near-grid"><label class="hl-near-to"><span>Lokasi tujuan</span><select id="hlNearTo"></select></label><label><span>Menit</span><input type="number" id="hlNearMin" min="0" max="999" placeholder="15"></label><label><span>Jarak</span><input type="text" id="hlNearKm" maxlength="12" placeholder="2.5 km"></label><button type="submit" class="hl-btn is-primary" id="hlNearBtn">Tambah</button></div></form>'
+      + '<div class="hl-filter" id="hlFilter" role="group" aria-label="Saring lapisan" hidden></div>'
       + '<div class="hl-list" id="hlList" aria-label="Hotspot di panorama ini"></div></aside></div>'
       + '<div class="hl-ask" id="hlAsk" role="alertdialog" aria-modal="true" aria-labelledby="hlAskTitle" aria-describedby="hlAskText" hidden><div class="hl-ask-box"><strong id="hlAskTitle"></strong><p id="hlAskText"></p>'
       + '<div class="hl-ask-btns"><button type="button" class="hl-btn" data-ask="cancel">Batal</button><button type="button" class="hl-btn" data-ask="drop">Buang perubahan</button><button type="button" class="hl-btn is-primary" data-ask="save">Simpan lalu pindah</button></div></div></div></div>';
-    document.body.append(modal);
-    for (const id of ['hlPano', 'hlPanoPrev', 'hlPanoBtn', 'hlPanoNext', 'hlPanoImg', 'hlPanoName', 'hlPanoSub', 'hlPanoPop', 'hlPanoFind', 'hlPanoList', 'hlAsk', 'hlAskTitle', 'hlAskText', 'hlAim', 'hlAimTitle', 'hlAimSub', 'hlAimVal', 'hlTitle', 'hlSub', 'hlDirty', 'hlReset', 'hlSave', 'hlClose', 'hlWrap', 'hlFrame', 'hlLoading', 'hlList', 'hlAdd', 'hlClip', 'hlAddKinds', 'hlAddSkin', 'hlAddTarget', 'hlAddLocId', 'hlAddLocNode', 'hlAddTitle', 'hlAddBtn']) els[id] = modal.querySelector('#' + id);
+    if (INLINE) { modal.classList.add('is-inline'); modal.removeAttribute('aria-modal'); modal.setAttribute('role', 'region'); modal.setAttribute('aria-label', 'Editor Panorama'); HOST.append(modal); }
+    else document.body.append(modal);
+    for (const id of ['hlFilter', 'hlCheck', 'hlPano', 'hlPanoPrev', 'hlPanoBtn', 'hlPanoNext', 'hlPanoImg', 'hlPanoName', 'hlPanoSub', 'hlPanoPop', 'hlPanoFind', 'hlPanoList', 'hlAsk', 'hlAskTitle', 'hlAskText', 'hlAim', 'hlAimTitle', 'hlAimSub', 'hlAimVal', 'hlTitle', 'hlSub', 'hlDirty', 'hlReset', 'hlSave', 'hlClose', 'hlWrap', 'hlFrame', 'hlLoading', 'hlList', 'hlAdd', 'hlClip', 'hlAddKinds', 'hlAddSkin', 'hlAddTarget', 'hlAddLocId', 'hlAddLocNode', 'hlAddTitle', 'hlAddBtn']) els[id] = modal.querySelector('#' + id);
     els.hlClip.addEventListener('click', (e) => { const b = e.target.closest('button[data-clip]'); if (!b) return; e.preventDefault(); if (b.dataset.clip === 'paste') pasteClip(); else { clip = null; clipSave(); renderClip(); } });
     window.addEventListener('storage', (e) => { if (e.key === CLIP_KEY) { clipLoad(); renderClip(); } });   // disalin di tab CMS lain
     clipLoad();
     els.hlClose.addEventListener('click', close);
+    if (INLINE) els.hlClose.hidden = true;
     els.hlSave.addEventListener('click', () => save());
+    els.hlCheck.addEventListener('click', () => checkCollisions());
+    els.hlFilter.addEventListener('click', (e) => { const b = e.target.closest('button[data-filter]'); if (!b) return; layerFilter = b.dataset.filter; renderList(); });
     els.hlAim.addEventListener('click', (e) => { const b = e.target.closest('button[data-aim]'); if (b && !b.disabled) endAim(b.dataset.aim === 'use'); });
     bindPanoPicker();
     els.hlReset.addEventListener('click', revertAll);
@@ -106,17 +122,17 @@
       const n = bs[(i + (e.key === 'ArrowLeft' || e.key === 'ArrowUp' ? -1 : 1) + bs.length) % bs.length]; if (n) { setAddKind(n.dataset.kind); n.focus(); }
     });
     document.addEventListener('keydown', (e) => {
-      if (e.key === 'Escape' && modal.classList.contains('open')) {   // Esc menutup lapisan teratas dulu: pertanyaan, lalu daftar panorama, baru modal
+      if (e.key === 'Escape' && shown()) {   // Esc menutup lapisan teratas dulu: pertanyaan, lalu daftar panorama, baru modal
         e.preventDefault();
-        if (!els.hlAsk.hidden) answer('cancel'); else if (aim) { if (aim.ready) endAim(false); } else if (popOpen) closePop(true); else close();
+        if (!els.hlAsk.hidden) answer('cancel'); else if (aim) { if (aim.ready) endAim(false); } else if (popOpen) closePop(true); else if (!INLINE) close();
         return;
       }
-      if (e.key === 'Alt' && modal.classList.contains('open')) { e.preventDefault(); try { win && win.__HSLIVE && win.__HSLIVE.altHint(true); } catch (err) { /* abaikan */ } return; }
+      if (e.key === 'Alt' && shown()) { e.preventDefault(); try { win && win.__HSLIVE && win.__HSLIVE.altHint(true); } catch (err) { /* abaikan */ } return; }
       if (aim) return;
       if (!els.hlAsk.hidden) return;
       onEditorKeys(e);
     });
-    document.addEventListener('keyup', (e) => { if (e.key !== 'Alt' || !modal.classList.contains('open')) return; e.preventDefault(); try { win && win.__HSLIVE && win.__HSLIVE.altHint(false); } catch (err) { /* abaikan */ } });
+    document.addEventListener('keyup', (e) => { if (e.key !== 'Alt' || !shown()) return; e.preventDefault(); try { win && win.__HSLIVE && win.__HSLIVE.altHint(false); } catch (err) { /* abaikan */ } });
     window.addEventListener('blur', () => { try { win && win.__HSLIVE && win.__HSLIVE.altHint(false); } catch (err) { /* abaikan */ } });
     const fit = () => els.hlWrap.style.setProperty('--s', String((els.hlWrap.clientWidth || 700) / VIEW.w));
     if ('ResizeObserver' in window) new ResizeObserver(fit).observe(els.hlWrap); window.addEventListener('resize', fit); fit();
@@ -133,6 +149,11 @@
       syncLocMode();
     }
     if (!SK.length && !LOCMODE) els.hlAdd.hidden = true;
+    bindXAdd();
+    for (const id of ['hlUndo', 'hlRedo', 'hlRail', 'hlRailFind', 'hlRailList', 'hlRailCount']) els[id] = document.getElementById(id);
+    els.hlUndo.addEventListener('click', undo); els.hlRedo.addEventListener('click', redo);
+    els.hlRailFind.addEventListener('input', renderRail);
+    els.hlRailList.addEventListener('click', (e) => { const r = e.target.closest('[data-node]'); if (r && r.dataset.node !== node) goto(r.dataset.node); });
     return modal;
   }
 
@@ -326,11 +347,35 @@
     img.src = p.thumb; box.append(img);
   }
   function renderPanoBtn() {
+    renderRail();
     const p = panoById(node), i = PANOS.findIndex((x) => x.nodeId === node), prev = PANOS[i - 1], next = PANOS[i + 1];
+    if (INLINE && p) { els.hlTitle.textContent = panoName(p); els.hlSub.textContent = 'Panorama ' + (i + 1) + ' dari ' + PANOS.length + ' · ' + panoSub(p); }   // halaman: judul = panorama yang sedang disunting (daftar panorama di kiri)
     thumbInto(els.hlPanoImg, p); els.hlPanoName.textContent = panoName(p); els.hlPanoSub.textContent = panoSub(p);
     els.hlPanoBtn.title = 'Ganti panorama (' + (i + 1) + ' dari ' + PANOS.length + ')';
     els.hlPanoPrev.disabled = !prev; els.hlPanoPrev.setAttribute('aria-label', prev ? 'Panorama sebelumnya: ' + panoName(prev) : 'Sudah panorama pertama'); els.hlPanoPrev.title = els.hlPanoPrev.getAttribute('aria-label');
     els.hlPanoNext.disabled = !next; els.hlPanoNext.setAttribute('aria-label', next ? 'Panorama berikutnya: ' + panoName(next) : 'Sudah panorama terakhir'); els.hlPanoNext.title = els.hlPanoNext.getAttribute('aria-label');
+  }
+  /* daftar panorama yang selalu tampil (kolom kiri; di layar sempit jadi baris geser di atas pratinjau) */
+  function renderRail() {
+    if (!els.hlRailList) return;
+    const q = (els.hlRailFind.value || '').trim().toLowerCase();
+    els.hlRailList.replaceChildren(); els.hlRailCount.textContent = String(PANOS.length);
+    const groups = HAS_AIR ? [['Darat', PANOS.filter((p) => !p.air)], ['Drone', PANOS.filter((p) => p.air)]] : [['', PANOS]];
+    let any = false, cur = null;
+    for (const [title, list] of groups) {
+      const hit = list.filter((p) => !q || (panoName(p) + ' ' + p.nodeId + (p.air ? ' drone udara' : ' darat')).toLowerCase().includes(q));
+      if (!hit.length) continue; any = true;
+      if (title) els.hlRailList.append(el('div', 'hl-rail-group', title + ' · ' + hit.length));
+      for (const p of hit) {
+        const b = el('button', 'hl-rail-item' + (p.nodeId === node ? ' is-on' : '') + (counts.get(p.nodeId) === 0 ? ' is-zero' : '')); b.type = 'button'; b.dataset.node = p.nodeId; b.title = panoName(p) + ' (' + p.nodeId + ')';
+        if (p.nodeId === node) { b.setAttribute('aria-current', 'true'); cur = b; }
+        const img = el('span', 'hl-rail-img'); thumbInto(img, p);
+        const tx = el('span', 'hl-rail-text'); tx.append(el('strong', '', panoName(p)), el('small', '', p.nodeId + (counts.get(p.nodeId) != null ? ' · ' + counts.get(p.nodeId) + ' item' : '')));
+        b.append(img, tx); els.hlRailList.append(b);
+      }
+    }
+    if (!any) els.hlRailList.append(el('p', 'hl-rail-none', 'Tidak ada yang cocok.'));
+    if (cur && !q) { const L = els.hlRailList, top = cur.offsetTop - L.offsetTop; if (top < L.scrollTop || top + cur.offsetHeight > L.scrollTop + L.clientHeight) L.scrollTop = Math.max(0, top - 40); if (L.scrollWidth > L.clientWidth + 1) L.scrollLeft = Math.max(0, cur.offsetLeft - L.offsetLeft - 40); }
   }
   function renderPanoList() {
     const q = els.hlPanoFind.value.trim().toLowerCase();
@@ -403,6 +448,7 @@
   function setNode(nodeId) {
     node = nodeId; closePop();
     renderPanoBtn();
+    if (INLINE) { try { const u = new URL(location.href); u.searchParams.set('node', nodeId); history.replaceState(null, '', u); } catch (e) { /* alamat opsional */ } }   // muat ulang halaman = panorama yang sama
     addKind = ''; renderKinds();   // jenis yang tersedia bergantung pada panorama ini (darat: Hotspot darat + Drone, drone: Drone ke darat + Drone); bawaan = jenis pertama
   }
   /* Pindah panorama di dalam modal. Tanpa perubahan: tur yang sedang terbuka dipakai lagi (agen membuka panorama lain, ±1-3 dtk).
@@ -423,9 +469,9 @@
 
   async function open(nodeId) {
     ensureModal();
-    els.hlTitle.textContent = 'Edit hotspot'; els.hlSub.textContent = S.location + ' · ' + S.panoramas.length + ' panorama';
+    if (!INLINE) { els.hlTitle.textContent = 'Edit hotspot'; els.hlSub.textContent = (S.locationName || S.location) + ' · ' + S.panoramas.length + ' panorama'; }   // halaman: judul = nama panorama (renderPanoBtn)
     setNode(nodeId);
-    modal.classList.add('open'); modal.setAttribute('aria-hidden', 'false'); document.body.classList.add('hl-open'); frameFit();
+    modal.classList.add('open'); modal.setAttribute('aria-hidden', 'false'); if (!INLINE) document.body.classList.add('hl-open'); frameFit();
     await reload();
   }
 
@@ -477,9 +523,10 @@
     const sizes = info.sizes || {}, origins = info.origin || {};
     for (const h of list) {
       const size = sizes[h.id] || 100;   // base = jarak 3D pada 100%; 0 = bukan hotspot 3D (ukurannya diatur skin, tidak bisa diubah di sini)
-      items.set(h.id, { id: h.id, kind: h.kind, skin: h.skin, origin: origins[h.id] || '', isNew: false, deleted: false, base: h.d3 > 0 ? (hs3dBase(w) || h.d3 * size / 100) : 0, orig: { title: h.title, url: h.url, pan: h.pan, tilt: h.tilt, size, target: h.target || '' }, cur: { title: h.title, url: h.url, pan: h.pan, tilt: h.tilt, size, target: h.target || '' } });
+      items.set(h.id, { id: h.id, kind: h.kind, skin: h.skin, layer: !!h.layer, rawId: h.rawId || '', slug: h.slug || '', origin: h.layer ? '' : (origins[h.id] || ''), isNew: false, deleted: false, base: h.d3 > 0 ? (hs3dBase(w) || h.d3 * size / 100) : 0, orig: { title: h.title, url: h.url, pan: h.pan, tilt: h.tilt, size, target: h.target || '' }, cur: { title: h.title, url: h.url, pan: h.pan, tilt: h.tilt, size, target: h.target || '' } });
       order.push(h.id);
     }
+    layersLoad();   // Video 360 + data lokasi terdekat (menit/jarak) panorama ini
     for (const it of items.values()) {
       if (!(it.base > 0)) continue;
       const want = distFor(it, it.cur.size), d = w.__HSLIVE.distOf(it.id);
@@ -493,6 +540,7 @@
     // dipakai ulang, klik hotspot memindahkan panorama seperti tur biasa (laporan 10 Des 2026).
     const reuse = opts.reuse && win && win === liveWin && win.__HSLIVE ? win : null;
     if (aim) { cancelAnimationFrame(aimRaf); aim = null; modal.classList.remove('is-aiming'); els.hlAim.hidden = true; }   // tur dimuat ulang: mode atur arah selesai
+    histReset();
     const mine = ++seq; items = new Map(); order = []; selected = null; win = null; refreshDirty(); els.hlAddTitle.value = ''; addTitleTouched = false; onAddTargetChange();
     const alive = () => { if (mine !== seq) throw ABORT; if (win && !win.__HSLIVE) throw REPLACED; };   // dokumen tur diganti (tur memuat ulang sendiri) = agen hilang
     const warn = [];
@@ -502,7 +550,7 @@
         try { items = new Map(); order = []; await pipeline(alive, warn, attempt === 0 ? reuse : null); break; }
         catch (e) { if (e === REPLACED && attempt < 2) { warn.length = 0; progress('Tur memuat ulang sendiri, memuat lagi'); continue; } throw e; }
       }
-      progressEnd(); setLoading(''); renderList(); refreshDirty();
+      progressEnd(); setLoading(''); renderList(); refreshDirty(); syncXAdd();
       counts.set(node, order.length); renderPanoBtn();
       if (warn.length) toast('Tur siap, tetapi ada tahap yang lambat: ' + warn.join('; '), 'info');
     } catch (e) {
@@ -516,11 +564,45 @@
   }
 
   /* ---------- daftar hotspot ---------- */
-  const changed = (it) => it.isNew || it.deleted || it.cur.title !== it.orig.title || it.cur.url !== it.orig.url || Math.abs(it.cur.pan - it.orig.pan) > 0.0005 || Math.abs(it.cur.tilt - it.orig.tilt) > 0.0005 || it.cur.size !== it.orig.size || (it.cur.target || '') !== (it.orig.target || '');
+  const changed = (it) => it.isNew || it.deleted || it.cur.title !== it.orig.title || it.cur.url !== it.orig.url || Math.abs(it.cur.pan - it.orig.pan) > 0.0005 || Math.abs(it.cur.tilt - it.orig.tilt) > 0.0005 || it.cur.size !== it.orig.size || (it.cur.target || '') !== (it.orig.target || '') || String(it.cur.video || '') !== String(it.orig.video || '') || String(it.cur.min ?? '') !== String(it.orig.min ?? '') || String(it.cur.km ?? '') !== String(it.orig.km ?? '');
   const statusOf = (it) => (it.deleted ? ['Dihapus', 'is-del'] : it.isNew ? ['Baru', 'is-new'] : changed(it) ? ['Diubah', 'is-mod'] : ['', '']);
   function posText(it) { return 'pan ' + num(it.cur.pan) + '° · tilt ' + num(it.cur.tilt) + '°'; }
 
+  /* kartu lapisan (Objek Info / lokasi terdekat): di sini hanya posisinya; isi + tambah/hapus tetap di tab asalnya */
+  function makeLayerCard(it) {
+    const a = el('article', 'hl-item is-layer' + (it.deleted ? ' is-deleted' : '') + (selected === it.id ? ' is-selected' : '')); a.dataset.id = it.id;
+    const head = el('header'); head.append(el('span', 'hl-kind k-' + it.kind, KIND[it.kind]));
+    const [flagText, flagCls] = statusOf(it); const flag = el('span', 'hl-flag ' + flagCls, flagText); flag.hidden = !flagText; head.append(flag);
+    const focusBtn = el('button', 'hl-link', 'Fokus'); focusBtn.type = 'button'; focusBtn.dataset.act = 'focus'; focusBtn.disabled = it.deleted;
+    head.append(focusBtn);
+    if (!it.isNew) { const back = el('button', 'hl-link', 'Posisi awal'); back.type = 'button'; back.dataset.act = 'layer0'; back.title = 'Kembalikan ke posisi tersimpan'; back.disabled = it.deleted; head.append(back); }
+    if (it.kind !== 'oi') { const del = el('button', 'hl-link hl-del', it.deleted ? 'Batal hapus' : 'Hapus'); del.type = 'button'; del.dataset.act = 'delete'; head.append(del); }
+    a.append(head);
+    if (it.kind === 'v360') {
+      const row = el('div', 'hl-v3row'); const im = el('img'); im.alt = ''; im.loading = 'lazy'; im.src = v3Thumb(it.cur.video); im.addEventListener('error', () => im.classList.add('no-img'));
+      const lab = el('label', 'hl-lfield'); lab.append(el('span', '', 'Video'));
+      const se = el('select'); se.dataset.lfield = 'video'; se.disabled = it.deleted;
+      for (const v of (V3 ? V3.videos : [])) { const o = el('option', '', v.title + (v.ready ? '' : ' (belum siap)')); o.value = v.id; se.append(o); }
+      se.value = it.cur.video; lab.append(se); row.append(im, lab); a.append(row);
+    } else a.append(el('strong', 'hl-layer-title', it.cur.title || it.rawId));
+    if (it.kind === 'near') {
+      const row = el('div', 'hl-near-row');
+      for (const [f, label, type, ph] of [['min', 'Menit', 'number', '15'], ['km', 'Jarak', 'text', '2.5 km']]) {
+        const lab = el('label', 'hl-lfield'); lab.append(el('span', '', label)); const inp = el('input'); inp.type = type; inp.dataset.lfield = f; inp.placeholder = ph; inp.disabled = it.deleted;
+        if (type === 'number') { inp.min = '0'; inp.max = '999'; } else inp.maxLength = 12;
+        inp.value = it.cur[f] == null ? '' : String(it.cur[f]); lab.append(inp); row.append(lab);
+      }
+      a.append(row);
+    }
+    const meta = el('div', 'hl-meta'); meta.append(el('small', 'hl-pos', posText(it)));
+    const go = it.kind === 'oi' ? ['?tab=object', 'Isi di Object Informasi ↗'] : it.kind === 'v360' ? ['?tab=video360', 'Kelola video di Video 360 ↗'] : ['?tab=panorama&view=url', 'Judul & URL di sub-tab URL Lokasi'];
+    const link = el('a', 'hl-layer-link', go[1]);
+    link.href = go[0] + '&lokasi=' + encodeURIComponent(S.location); if (it.kind !== 'near') { link.target = '_blank'; link.rel = 'noopener'; }
+    meta.append(link); a.append(meta);
+    return a;
+  }
   function makeCard(it) {
+    if (it.layer) return makeLayerCard(it);
     const a = el('article', 'hl-item' + (it.deleted ? ' is-deleted' : '') + (selected === it.id ? ' is-selected' : '')); a.dataset.id = it.id;
     const head = el('header'); head.append(el('span', 'hl-kind k-' + it.kind, KIND[it.kind] || skinLabel(it.skin)));
     const [flagText, flagCls] = statusOf(it); const flag = el('span', 'hl-flag ' + flagCls, flagText); flag.hidden = !flagText; head.append(flag);
@@ -589,10 +671,25 @@
     }
     patchCard(it); refreshDirty();
   }
+  function renderFilter() {
+    const box = els.hlFilter; if (!box) return;
+    const n = { all: order.length, hs: 0, oi: 0, near: 0, v360: 0 };
+    for (const id of order) n[filterOf(items.get(id))]++;
+    box.replaceChildren();
+    box.hidden = !(n.oi || n.near || n.v360);   // hanya hotspot: saringan tidak perlu
+    if (box.hidden) { layerFilter = 'all'; return; }
+    if (layerFilter !== 'all' && !n[layerFilter]) layerFilter = 'all';
+    for (const [k, label] of LAYER_FILTERS) {
+      if (k !== 'all' && !n[k]) continue;
+      const b = el('button', 'hl-filter-btn' + (k === layerFilter ? ' is-on' : '')); b.type = 'button'; b.dataset.filter = k; b.setAttribute('aria-pressed', String(k === layerFilter));
+      b.append(label + ' ', el('b', '', String(n[k]))); box.append(b);
+    }
+  }
   function renderList() {
     els.hlList.replaceChildren();
-    if (!order.length) { els.hlList.append(el('p', 'hl-empty', els.hlLoading && !els.hlLoading.hidden ? '' : 'Panorama ini belum punya hotspot. Tambahkan lewat formulir di atas.')); return; }
-    for (const id of order) { const card = makeCard(items.get(id)); els.hlList.append(card); const se = card.querySelector('select[data-field="url"]'); if (se && window.enhancePanoThumbSelect) window.enhancePanoThumbSelect(se); }
+    renderFilter();
+    if (!order.length) { els.hlList.append(el('p', 'hl-empty', els.hlLoading && !els.hlLoading.hidden ? '' : 'Panorama ini belum punya hotspot, Video 360, atau lokasi terdekat. Tambahkan lewat formulir di atas.')); return; }
+    for (const id of order) { if (layerFilter !== 'all' && filterOf(items.get(id)) !== layerFilter) continue; const card = makeCard(items.get(id)); els.hlList.append(card); const se = card.querySelector('select[data-field="url"]'); if (se && window.enhancePanoThumbSelect) window.enhancePanoThumbSelect(se); }
   }
   const cardOf = (id) => els.hlList && els.hlList.querySelector('.hl-item[data-id="' + CSS.escape(id) + '"]');
   function patchCard(it) {   // perbarui penanda status + teks posisi tanpa membangun ulang (supaya kolom isian tidak kehilangan fokus)
@@ -603,30 +700,39 @@
   function highlight(id) {
     selected = id;
     els.hlList.querySelectorAll('.hl-item').forEach((c) => c.classList.toggle('is-selected', c.dataset.id === id));
-    const c = id && cardOf(id); if (c) c.scrollIntoView({ block: 'nearest', behavior: 'smooth' });
+    const c = id && cardOf(id);
+    if (c) {   // gulir di dalam daftar saja (bukan halaman): di Panorama Editor daftar bisa berada di bawah pratinjau
+      const L = els.hlList, top = c.getBoundingClientRect().top - L.getBoundingClientRect().top + L.scrollTop, bot = top + c.offsetHeight;
+      if (L.scrollHeight > L.clientHeight + 1 && (top < L.scrollTop || bot > L.scrollTop + L.clientHeight)) L.scrollTo({ top: Math.max(0, top - 8), behavior: 'smooth' });
+    }
   }
 
   const dirtyCount = () => { let n = 0; for (const it of items.values()) { if (it.isNew && it.deleted) continue; if (changed(it)) n++; } return n; };
   function refreshDirty() {
     const n = dirtyCount();
     els.hlDirty.hidden = n === 0; els.hlDirty.textContent = n + ' perubahan belum disimpan';
-    els.hlSave.disabled = busy || !!aim || n === 0; els.hlReset.disabled = busy || !!aim || n === 0;
+    els.hlSave.disabled = busy || !!aim || n === 0; els.hlReset.disabled = busy || !!aim || n === 0; els.hlDirty.title = n ? 'Ctrl+S untuk menyimpan, Ctrl+Z untuk mengurungkan' : '';
+    renderHist();
   }
-  function setBusy(on) { busy = on; els.hlAddBtn.disabled = on; refreshDirty(); renderClip(); }
+  function setBusy(on) { busy = on; els.hlAddBtn.disabled = on; refreshDirty(); renderClip(); if (els.hlAddTabs) syncXAdd(); renderHist(); }
 
   /* ---------- panggilan balik dari agen (di dalam tur) ---------- */
   const onAgentSelect = (id) => highlight(id);
-  const onAgentMove = (id, pan, tilt) => { const it = items.get(id); if (!it) return; it.cur.pan = pan; it.cur.tilt = tilt; const c = cardOf(id); if (c) c.querySelector('.hl-pos').textContent = posText(it); };
-  const onAgentDrop = (id) => { const it = items.get(id); if (it) { patchCard(it); refreshDirty(); } };
+  let dragUndo = '';
+  const onAgentMove = (id, pan, tilt) => { const it = items.get(id); if (!it) return; if (dragUndo !== id) { pushUndo(); dragUndo = id; } it.cur.pan = pan; it.cur.tilt = tilt; const c = cardOf(id); if (c) c.querySelector('.hl-pos').textContent = posText(it); };
+  const onAgentDrop = (id) => { dragUndo = ''; const it = items.get(id); if (it) { patchCard(it); refreshDirty(); } };
   function thumbFor(url) { const p = panoOf(url); if (!p) return ''; try { const s = win.SmartKit.scenes.list().find((x) => x.id === p.nodeId); return (s && s.thumb) || p.thumb || ''; } catch (e) { return p.thumb || ''; } }
   function reapply() {   // agen mengembalikan tur ke panorama ini (hotspot kembali ke posisi pano.xml): pasang ulang keadaan yang sedang disunting
     try {
       for (const it of items.values()) {
+        if (it.kind === 'v360') continue;   // dipasang ulang v3Push di bawah
+        if (it.layer) { if (!it.deleted) win.__HSLIVE.setPos(it.id, it.cur.pan, it.cur.tilt); continue; }
         if (it.isNew) { if (!it.deleted) win.__HSLIVE.addPreview(it.id, it.cur.pan, it.cur.tilt, it.cur.title, it.skin, thumbFor(it.cur.url), { kind: it.kind, inAir: isAirNode(node), dist: distFor(it, it.cur.size) }); continue; }
         win.__HSLIVE.setPos(it.id, it.cur.pan, it.cur.tilt); win.__HSLIVE.setTitle(it.id, it.cur.title); win.__HSLIVE.setHidden(it.id, it.deleted);
         if (it.base > 0) win.__HSLIVE.setDist(it.id, distFor(it, it.cur.size));
         if (it.cur.url !== it.orig.url) win.__HSLIVE.setThumb(it.id, thumbFor(it.cur.url));
       }
+      v3Push();
     } catch (e) { /* tur sedang berpindah */ }
   }
   const onSceneLost = () => { if (aim) return; reapply(); toast('Tur sempat berpindah panorama; dikembalikan ke panorama yang sedang disunting.', 'info'); };
@@ -666,7 +772,7 @@
     const a = aim; a.ready = false; cancelAnimationFrame(aimRaf);
     els.hlAim.querySelectorAll('button').forEach((b) => { b.disabled = true; });
     const it = items.get(a.id);
-    if (use && it) { try { it.cur.target = fmtTarget(win.__HSLIVE.view()); } catch (e) { /* tur hilang: arah tidak berubah */ } refreshViewRow(it); patchCard(it); }
+    if (use && it) { pushUndo(); try { it.cur.target = fmtTarget(win.__HSLIVE.view()); } catch (e) { /* tur hilang: arah tidak berubah */ } refreshViewRow(it); patchCard(it); }
     els.hlAimVal.textContent = 'Kembali ke ' + panoName(panoById(node)) + '…';
     let ok = true;
     try { await guard(win.__HSLIVE.aimEnd(), 15000, 'Kembali ke panorama'); reapply(); } catch (e) { ok = false; }
@@ -681,8 +787,11 @@
   els_delegate();
   function els_delegate() {
     document.addEventListener('input', (e) => {
+      const lf = e.target.closest && e.target.closest('.hl-modal .hl-item [data-lfield]');
+      if (lf) { const it = items.get(lf.closest('.hl-item').dataset.id); if (it) { pushUndo('f:' + it.id + ':' + lf.dataset.lfield); layerField(it, lf.dataset.lfield, lf.value); } return; }
       const f = e.target.closest && e.target.closest('.hl-modal .hl-item [data-field]'); if (!f) return;
       const it = items.get(f.closest('.hl-item').dataset.id); if (!it) return;
+      pushUndo('f:' + it.id + ':' + f.dataset.field);
       if (f.dataset.field === 'size') {   // kotak angka: nilai di luar batas saat masih diketik (mis. "1" menuju "120") belum diterapkan; dirapikan saat change
         const v = Number(f.value); if (f.type === 'number' && !(v >= SIZE_MIN && v <= SIZE_MAX)) return;
         setSize(it, v, f); return;
@@ -696,6 +805,7 @@
       if (z) { const it = items.get(z.closest('.hl-item').dataset.id); if (it) setSize(it, z.value.trim() === '' || !isFinite(Number(z.value)) ? it.cur.size : z.value); return; }   // rapikan angka di luar batas; kosong = kembali ke nilai terakhir
       const f = e.target.closest && e.target.closest('.hl-modal .hl-item select[data-field="url"]'); if (!f) return;
       const it = items.get(f.closest('.hl-item').dataset.id); if (!it) return;
+      pushUndo('f:' + it.id + ':url');
       setUrl(it, f.value); try { win.__HSLIVE.setThumb(it.id, thumbFor(f.value)); } catch (err) { /* abaikan */ }
       patchCard(it); refreshDirty();
     });
@@ -703,6 +813,11 @@
       const trigger = e.target.closest && e.target.closest('[data-hotspot-live]');
       if (trigger) {
         e.preventDefault(); e.stopPropagation();
+        if (INLINE && window.cmsPanoLive) {   // satu halaman: pindah ke sub-tab Editor Panorama (konfirmasi daftar belum tersimpan ada di klik tab itu)
+          const lt = document.querySelector('[data-pano-editor-tab="live"]'); if (lt) lt.click();
+          if (HOST.offsetParent === null) return;   // dibatalkan
+          window.cmsPanoLive.show(trigger.dataset.hotspotLive); HOST.scrollIntoView({ block: 'start', behavior: 'smooth' }); return;
+        }
         const auditSave = document.getElementById('savePanoEditor');   // editor Audit punya perubahan belum tersimpan → halaman dimuat ulang setelah simpan di sini, perubahan itu hilang
         if (auditSave && !auditSave.disabled && !window.confirm('Editor pano.xml di halaman ini punya perubahan yang belum disimpan, dan akan hilang bila editor langsung menyimpan (halaman dimuat ulang). Tetap buka editor langsung?')) return;
         open(trigger.dataset.hotspotLive); return;
@@ -714,6 +829,10 @@
   }
   function act(kind, id) {
     const it = items.get(id); if (!it || !win) return;
+    if (it.layer && !['focus', 'layer0', 'delete'].includes(kind)) return;   // lapisan: posisi (+ hapus untuk Video 360 / lokasi terdekat)
+    if (['delete', 'layer0', 'aim0', 'size100'].includes(kind)) pushUndo();
+    if (it.layer && kind === 'delete') { if (it.kind !== 'oi') layerDelete(it); return; }
+    if (kind === 'layer0') { it.cur.pan = it.orig.pan; it.cur.tilt = it.orig.tilt; win.__HSLIVE.setPos(id, it.orig.pan, it.orig.tilt); patchCard(it); refreshDirty(); return; }
     if (kind === 'copy') { copyItem(id); return; }
     if (kind === 'size100') { setSize(it, 100); return; }
     if (kind === 'aim') { startAim(id); return; }
@@ -729,6 +848,7 @@
 
   /* hotspot baru di tengah pandangan (Tambah maupun Tempel): pratinjau HUD asli + kartu "Baru" */
   function placeNew({ kind, skin, url, title, tpl, keepTarget, size = 100 }) {
+    pushUndo();
     const c = win.__HSLIVE.viewCenter(), id = '__n' + (nextNew++);
     for (let k = 0; k < 12 && [...items.values()].some((x) => !x.deleted && Math.abs(x.cur.pan - c.pan) < 7 && Math.abs(x.cur.tilt - c.tilt) < 6); k++) c.pan += 9;   // jangan menumpuk di atas hotspot lain (mis. hotspot yang baru ditambahkan di titik yang sama)
     // jarak 3D dasar (100%) = contoh yang dipakai server bila ada di panorama ini, lalu hotspot sejenis di sini; selain itu jarak pratinjau agen dianggap 100%
@@ -779,27 +899,27 @@
   }
   /* Ctrl+C / Ctrl+V di modal maupun di dalam tur (iframe), selama fokus tidak di kolom isian */
   function onClipKeys(e) {
-    if (!modal || !modal.classList.contains('open') || !(e.ctrlKey || e.metaKey) || e.altKey || e.shiftKey) return;
+    if (!modal || !shown() || !(e.ctrlKey || e.metaKey) || e.altKey || e.shiftKey) return;
     const k = String(e.key || '').toLowerCase(); if (k !== 'c' && k !== 'v') return;
     const t = e.target; if (t && (t.isContentEditable || /^(INPUT|TEXTAREA|SELECT)$/.test(t.tagName || ''))) return;
     try { const sel = (t && t.ownerDocument || document).getSelection(); if (k === 'c' && sel && String(sel).trim()) return; } catch (err) { /* abaikan */ }   // teks yang sedang diblok: salin teks biasa
-    if (k === 'c') { if (!selected || !items.get(selected) || items.get(selected).deleted) return; e.preventDefault(); copyItem(selected); }
+    if (k === 'c') { if (!selected || !items.get(selected) || items.get(selected).deleted || items.get(selected).layer) return; e.preventDefault(); copyItem(selected); }
     else if (clip) { e.preventDefault(); pasteClip(); }
   }
 
   /* Delete / Backspace = tombol Hapus untuk hotspot yang sedang dipilih (klik di tur atau di kartunya), selama fokus tidak di kolom isian.
      Seperti tombol Hapus: hotspot lama hanya ditandai dan baru hilang dari pano.xml setelah Simpan ("Batal hapus" mengembalikannya); hotspot baru dibuang. */
   function onDeleteKey(e) {
-    if (!modal || !modal.classList.contains('open') || busy || !win || e.ctrlKey || e.metaKey || e.altKey || e.repeat) return;
+    if (!modal || !shown() || busy || !win || e.ctrlKey || e.metaKey || e.altKey || e.repeat) return;
     if (e.key !== 'Delete' && e.key !== 'Backspace') return;
     const t = e.target; if (t && (t.isContentEditable || /^(INPUT|TEXTAREA|SELECT)$/.test(t.tagName || ''))) return;
-    const it = selected && items.get(selected); if (!it || it.deleted) return;
+    const it = selected && items.get(selected); if (!it || it.deleted || (it.layer && it.kind === 'oi')) return;
     e.preventDefault();
     const title = it.cur.title || it.id, isNew = it.isNew;
     act('delete', it.id);
     toast(isNew ? 'Hotspot baru "' + title + '" dibuang.' : 'Hotspot "' + title + '" ditandai hapus. Terhapus dari pano.xml setelah Simpan; klik "Batal hapus" di kartunya untuk mengembalikan.', 'info');
   }
-  function onEditorKeys(e) { onClipKeys(e); if (!e.defaultPrevented) onDeleteKey(e); }
+  function onEditorKeys(e) { if (onHistoryKeys(e)) return; onClipKeys(e); if (!e.defaultPrevented) onDeleteKey(e); }
 
   function addHotspot() {
     if (!win || busy) return;
@@ -820,21 +940,245 @@
 
   function revertAll() {
     if (!win || busy) return;
+    pushUndo();
+    const NL = nearLinks();
     for (const it of [...items.values()]) {
+      if (it.layer) {   // Objek Info / Video 360 / lokasi terdekat
+        if (it.isNew) { if (it.kind === 'near' && NL) { const lk = NL.find((l) => l.to === it.rawId); if (lk) NL.splice(NL.indexOf(lk), 1); } items.delete(it.id); order = order.filter((x) => x !== it.id); continue; }
+        it.cur = { ...it.orig }; it.deleted = false;
+        if (it.kind === 'near') nearSync(it);
+        if (it.kind !== 'v360') try { win.__HSLIVE.setPos(it.id, it.orig.pan, it.orig.tilt); } catch (e) { /* abaikan */ }
+        continue;
+      }
       if (it.isNew) { try { win.__HSLIVE.removePreview(it.id); } catch (e) { /* abaikan */ } items.delete(it.id); order = order.filter((x) => x !== it.id); continue; }
       it.cur = { ...it.orig }; it.deleted = false;
       win.__HSLIVE.setPos(it.id, it.orig.pan, it.orig.tilt); win.__HSLIVE.setTitle(it.id, it.orig.title); win.__HSLIVE.setHidden(it.id, false); win.__HSLIVE.setThumb(it.id, thumbFor(it.orig.url));
       if (it.base > 0) win.__HSLIVE.setDist(it.id, distFor(it, it.orig.size));
     }
+    nearRebuild(); v3Push();
     selected = null; try { win.__HSLIVE.select(null); } catch (e) { /* abaikan */ }
-    renderList(); refreshDirty(); toast('Perubahan dibatalkan.', 'info');
+    renderList(); refreshDirty(); syncXAdd(); toast('Perubahan dibatalkan.', 'info');
+  }
+
+  /* ---------- urungkan / ulangi (Ctrl+Z, Ctrl+Y / Ctrl+Shift+Z) ----------
+     Sebelum tiap perubahan, keadaan semua item panorama ini disalin (posisi, judul, tujuan, ukuran, arah, hapus, item baru). Urungkan = pasang
+     kembali salinan itu di daftar dan di tur. Ketikan beruntun di kolom yang sama digabung jadi satu langkah. Riwayat dikosongkan saat panorama
+     dimuat ulang (pindah panorama / setelah Simpan). */
+  let undoStack = [], redoStack = [], histTag = '', histT = 0;
+  const cloneIt = (it) => ({ ...it, cur: { ...it.cur } });
+  const snapshot = () => ({ order: [...order], items: [...items.values()].map(cloneIt), sel: selected });
+  function histReset() { undoStack = []; redoStack = []; histTag = ''; renderHist(); }
+  function renderHist() { if (!els.hlUndo) return; els.hlUndo.disabled = busy || !!aim || !undoStack.length; els.hlRedo.disabled = busy || !!aim || !redoStack.length; }
+  function pushUndo(tag) {
+    const now = Date.now();
+    if (tag && tag === histTag && now - histT < 1500) { histT = now; return; }   // ketikan / geser beruntun = satu langkah
+    histTag = tag || ''; histT = now;
+    undoStack.push(snapshot()); if (undoStack.length > 80) undoStack.shift();
+    redoStack = []; renderHist();
+  }
+  function restore(snap) {
+    const keep = new Map(snap.items.map((x) => [x.id, x])), NL = nearLinks();
+    for (const it of items.values()) {   // item yang belum ada di salinan (ditambahkan sesudahnya): buang dari tur
+      if (keep.has(it.id)) continue;
+      if (it.isNew && !it.layer) { try { win.__HSLIVE.removePreview(it.id); } catch (e) { /* abaikan */ } }
+      if (it.kind === 'near' && it.isNew && NL) { const lk = NL.find((l) => l.to === it.rawId); if (lk) NL.splice(NL.indexOf(lk), 1); }
+    }
+    for (const x of snap.items) {   // item di salinan yang sudah dibuang (hotspot / lokasi terdekat baru): pasang lagi
+      if (items.has(x.id)) continue;
+      if (x.isNew && !x.layer) { try { win.__HSLIVE.addPreview(x.id, x.cur.pan, x.cur.tilt, x.cur.title, x.skin, thumbFor(x.cur.url), { kind: x.kind, inAir: isAirNode(node), dist: distFor(x, x.cur.size) }); } catch (e) { /* abaikan */ } }
+      if (x.kind === 'near' && x.isNew && NL && !NL.some((l) => l.to === x.rawId)) { const loc = (NEAR && NEAR.locations.find((l) => l.id === x.rawId)) || {}; NL.push({ to: x.rawId, name: nearName(x.rawId), url: loc.url || '', min: x.cur.min, km: x.cur.km, pan: x.cur.pan, tilt: x.cur.tilt }); }
+    }
+    items = new Map(snap.items.map((x) => [x.id, cloneIt(x)])); order = [...snap.order];
+    for (const it of items.values()) {
+      try {
+        if (it.kind === 'v360') continue;
+        if (it.layer) { if (it.kind === 'near') nearSync(it); win.__HSLIVE.setPos(it.id, it.cur.pan, it.cur.tilt); continue; }
+        win.__HSLIVE.setPos(it.id, it.cur.pan, it.cur.tilt); win.__HSLIVE.setTitle(it.id, it.cur.title); win.__HSLIVE.setHidden(it.id, it.deleted);
+        if (it.base > 0) win.__HSLIVE.setDist(it.id, distFor(it, it.cur.size));
+        win.__HSLIVE.setThumb(it.id, thumbFor(it.cur.url));
+      } catch (e) { /* tur sedang berpindah */ }
+    }
+    nearRebuild(); v3Push();
+    selected = snap.sel && items.has(snap.sel) ? snap.sel : null; try { win.__HSLIVE.select(selected); } catch (e) { /* abaikan */ }
+    renderList(); refreshDirty(); syncXAdd(); if (selected) highlight(selected);
+  }
+  function undo() { if (busy || aim || !win || !undoStack.length) return; redoStack.push(snapshot()); restore(undoStack.pop()); histTag = ''; renderHist(); }
+  function redo() { if (busy || aim || !win || !redoStack.length) return; undoStack.push(snapshot()); restore(redoStack.pop()); histTag = ''; renderHist(); }
+  /* Ctrl+S simpan, Ctrl+Z urungkan, Ctrl+Y / Ctrl+Shift+Z ulangi: dari halaman CMS maupun saat fokus di dalam tur (agen meneruskan tombolnya) */
+  function onHistoryKeys(e) {
+    if (!modal || !shown() || !(e.ctrlKey || e.metaKey) || e.altKey) return false;
+    const k = String(e.key || '').toLowerCase();
+    if (k === 's') { e.preventDefault(); e.stopPropagation(); if (!els.hlSave.disabled) save(); return true; }
+    const t = e.target; if (t && (t.isContentEditable || /^(INPUT|TEXTAREA)$/.test(t.tagName || ''))) return false;   // kolom teks: urungkan ketikan bawaan browser
+    if (k === 'z' && !e.shiftKey) { e.preventDefault(); undo(); return true; }
+    if (k === 'y' || (k === 'z' && e.shiftKey)) { e.preventDefault(); redo(); return true; }
+    return false;
+  }
+
+  /* ---------- Video 360 & lokasi terdekat (Panorama Editor) ----------
+     Video 360: ikon dari assets/360/hotspots.json (S.v360), digambar agen sebagai hotspot 3D milik editor (v360Set), disimpan utuh ke
+     video360-hotspots-save.php. Lokasi terdekat: daftar hidup runtime nearby-locs (__bdgLocs.links(), dari pano.xml <gvnearby>) di panorama drone;
+     tambah/hapus/menit/jarak diterapkan ke daftar itu sebagai pratinjau, disimpan lewat lokasi-link-save.php (hanya links lokasi ini). */
+  const V3 = S.v360 && Array.isArray(S.v360.videos) && S.v360.videos.length ? S.v360 : null;
+  const NEAR = S.near || null;
+  let nextV3 = 1, addTab = 'hs';
+  const v3Meta = (vid) => (V3 && V3.videos.find((v) => v.id === vid)) || null;
+  const v3Title = (vid) => (v3Meta(vid) || {}).title || vid || 'Video 360';
+  const v3Thumb = (vid) => { const t = (v3Meta(vid) || {}).thumb || ''; try { return t ? new URL(t, document.baseURI).href : ''; } catch (e) { return t; } };   // alamat relatif CMS; tanpa ini tur (iframe) membacanya relatif ke foldernya sendiri
+  const v3Spots = () => { const sp = V3 && V3.data && V3.data.spots; const l = sp && !Array.isArray(sp) ? sp[V3.slug] : null; return Array.isArray(l) ? l : []; };
+  const nearLinks = () => { try { return win && win.__bdgLocs && win.__bdgLocs.links ? win.__bdgLocs.links() : null; } catch (e) { return null; } };
+  const nearName = (to) => ((NEAR && NEAR.locations.find((l) => l.id === to)) || {}).name || to;
+  const isNearNode = () => !!NEAR && NEAR.drone !== '' && String(NEAR.drone) === String(node);
+  function nearRebuild() { try { if (win && win.__bdgLocs) win.__bdgLocs.rebuild(); win.__HSLIVE.refreshLayers(); } catch (e) { /* tur sedang berpindah */ } }
+  function nearSync(it) {   // keadaan kartu -> daftar runtime (pratinjau): menit, jarak, terhapus
+    const lk = (nearLinks() || []).find((l) => l.to === it.rawId); if (!lk) return;
+    lk.min = Math.max(0, Math.min(999, parseInt(it.cur.min, 10) || 0)); lk.km = String(it.cur.km || '');
+    if (it.deleted) { if (lk.__url == null) lk.__url = lk.url; lk.url = ''; } else if (lk.__url != null) { lk.url = lk.__url; delete lk.__url; }
+  }
+  function v3Push() {   // pasang ikon Video 360 panorama ini sesuai keadaan editor
+    if (!V3 || !win || !win.__HSLIVE || !win.__HSLIVE.v360Set) return;
+    const list = [...items.values()].filter((it) => it.kind === 'v360').map((it) => ({ key: it.rawId, video: it.cur.video, title: v3Title(it.cur.video), thumb: v3Thumb(it.cur.video), duration: (v3Meta(it.cur.video) || {}).duration || '', pan: it.cur.pan, tilt: it.cur.tilt, hidden: it.deleted }));
+    try { win.__HSLIVE.v360Set(list); } catch (e) { /* tur sedang berpindah */ }
+  }
+  function layersLoad() {   // dipanggil pipeline setelah daftar hotspot dibaca
+    if (NEAR) for (const it of items.values()) {
+      if (it.kind !== 'near') continue;
+      const lk = (NEAR.links || []).find((l) => l.to === it.rawId) || {};
+      it.orig.min = lk.min ?? 0; it.orig.km = lk.km ?? ''; it.cur.min = it.orig.min; it.cur.km = it.orig.km;
+    }
+    if (!V3) return;
+    v3Spots().forEach((sp, i) => {
+      if (!sp || String(sp.node) !== String(node)) return;
+      const key = 's' + i, id = 'v360:' + key, o = { title: v3Title(String(sp.video)), url: '', pan: Number(sp.pan) || 0, tilt: Number(sp.tilt) || 0, size: 100, target: '', video: String(sp.video) };
+      items.set(id, { id, kind: 'v360', skin: '', layer: true, rawId: key, slug: V3.slug, origin: '', isNew: false, deleted: false, base: 0, orig: o, cur: { ...o } });
+      order.push(id);
+    });
+    v3Push();
+  }
+  function layerField(it, field, value) {
+    if (field === 'video') { it.cur.video = value; it.cur.title = v3Title(value); v3Push(); const c = cardOf(it.id); if (c) c.replaceWith(makeCard(it)); }
+    else { it.cur[field] = field === 'min' ? (value === '' ? '' : Math.max(0, Math.min(999, parseInt(value, 10) || 0))) : value.trim(); nearSync(it); nearRebuild(); }
+    patchCard(it); refreshDirty();
+  }
+  function layerDelete(it) {
+    if (it.isNew) {
+      if (it.kind === 'near') { const NL = nearLinks() || [], lk = NL.find((l) => l.to === it.rawId); if (lk) NL.splice(NL.indexOf(lk), 1); nearRebuild(); }
+      items.delete(it.id); order = order.filter((x) => x !== it.id);
+      if (it.kind === 'v360') v3Push();
+      if (selected === it.id) { selected = null; try { win.__HSLIVE.select(null); } catch (e) { /* abaikan */ } }
+      renderList(); refreshDirty(); syncXAdd(); return;
+    }
+    it.deleted = !it.deleted;
+    if (it.kind === 'v360') v3Push(); else { nearSync(it); nearRebuild(); }
+    if (it.deleted && selected === it.id) { selected = null; try { win.__HSLIVE.select(null); } catch (e) { /* abaikan */ } }
+    const c = cardOf(it.id); if (c) c.replaceWith(makeCard(it));
+    refreshDirty(); syncXAdd();
+  }
+  function centerFree() {   // tengah pandangan, digeser bila sudah ada sesuatu di situ
+    const c = win.__HSLIVE.viewCenter();
+    for (let k = 0; k < 12 && [...items.values()].some((x) => !x.deleted && Math.abs(x.cur.pan - c.pan) < 7 && Math.abs(x.cur.tilt - c.tilt) < 6); k++) c.pan += 9;
+    return { pan: Math.round(normPan(c.pan) * 100) / 100, tilt: Math.round(Math.max(-90, Math.min(90, c.tilt)) * 100) / 100 };
+  }
+  function addV3() {
+    if (!win || busy || !V3) return;
+    const vid = els.hlV3Video.value; if (!vid) { toast('Pilih video 360 dulu.', 'warn'); return; }
+    if (v3Spots().length + [...items.values()].filter((x) => x.kind === 'v360' && x.isNew).length >= 60) { toast('Satu tur paling banyak 60 hotspot Video 360.', 'warn'); return; }
+    pushUndo();
+    const c = centerFree(), key = 'n' + (nextV3++), id = 'v360:' + key;
+    const o = { title: v3Title(vid), url: '', pan: c.pan, tilt: c.tilt, size: 100, target: '', video: vid };
+    items.set(id, { id, kind: 'v360', skin: '', layer: true, rawId: key, slug: V3.slug, origin: '', isNew: true, deleted: false, base: 0, orig: { ...o, video: '' }, cur: o });
+    order.push(id); v3Push();
+    if (layerFilter !== 'all' && layerFilter !== 'v360') layerFilter = 'all';
+    renderList(); highlight(id); try { win.__HSLIVE.select(id); } catch (e) { /* abaikan */ } refreshDirty();
+    toast('Ikon Video 360 "' + o.title + '" dipasang di tengah pandangan. Tarik ke posisinya, lalu Simpan.', 'info');
+  }
+  function addNear() {
+    if (!win || busy || !NEAR) return;
+    const NL = nearLinks(); if (!NL || !isNearNode()) { toast('Lokasi terdekat hanya bisa ditambahkan di panorama drone tur ini.', 'warn'); return; }
+    const to = els.hlNearTo.value; if (!to) { toast('Pilih lokasi tujuan dulu.', 'warn'); return; }
+    if (items.has('near:' + to) || NL.some((l) => l.to === to)) { toast('Lokasi itu sudah ada di panorama ini.', 'warn'); return; }
+    const loc = NEAR.locations.find((l) => l.id === to) || {};
+    if (!String(loc.url || '').trim()) { toast('Lokasi "' + nearName(to) + '" belum punya URL. Isi dulu di sub-tab URL Lokasi.', 'warn'); return; }
+    const km = els.hlNearKm.value.trim();
+    if (km !== '' && !/^[\d.,]+\s*(km|m)?$/i.test(km)) { toast('Jarak tidak valid (contoh: 2.5 km atau 900 m).', 'warn'); els.hlNearKm.focus(); return; }
+    pushUndo();
+    const c = centerFree(), min = Math.max(0, Math.min(999, parseInt(els.hlNearMin.value, 10) || 0));
+    NL.push({ to, name: nearName(to), url: loc.url, min, km, pan: c.pan, tilt: c.tilt });
+    nearRebuild();
+    const id = 'near:' + to, o = { title: nearName(to), url: '', pan: c.pan, tilt: c.tilt, size: 100, target: '', min, km };
+    items.set(id, { id, kind: 'near', skin: '', layer: true, rawId: to, slug: NEAR.slug, origin: '', isNew: true, deleted: false, base: 0, orig: { ...o }, cur: { ...o } });
+    order.push(id);
+    if (layerFilter !== 'all' && layerFilter !== 'near') layerFilter = 'all';
+    els.hlNearMin.value = ''; els.hlNearKm.value = '';
+    renderList(); highlight(id); try { win.__HSLIVE.select(id); } catch (e) { /* abaikan */ } refreshDirty(); syncXAdd();
+    toast('Lokasi terdekat "' + o.title + '" dipasang di tengah pandangan. Tarik ke posisinya, lalu Simpan.', 'info');
+  }
+  function nearPayload() {   // null = tidak ada perubahan lokasi terdekat
+    if (!NEAR || ![...items.values()].some((it) => it.kind === 'near' && changed(it) && !(it.isNew && it.deleted))) return null;
+    const out = [];
+    for (const l of NEAR.links || []) {
+      const it = items.get('near:' + l.to);
+      if (!it) { out.push(l); continue; }
+      if (it.deleted) continue;
+      out.push({ ...l, pan: Math.round(normPan(it.cur.pan) * 100) / 100, tilt: Math.round(it.cur.tilt * 100) / 100, min: parseInt(it.cur.min, 10) || 0, km: String(it.cur.km || '') });
+    }
+    for (const it of items.values()) if (it.kind === 'near' && it.isNew && !it.deleted) out.push({ to: it.rawId, pan: Math.round(normPan(it.cur.pan) * 100) / 100, tilt: Math.round(it.cur.tilt * 100) / 100, min: parseInt(it.cur.min, 10) || 0, km: String(it.cur.km || '') });
+    return out;
+  }
+  function v3Payload() {   // null = tidak ada perubahan Video 360
+    if (!V3 || ![...items.values()].some((it) => it.kind === 'v360' && changed(it) && !(it.isNew && it.deleted))) return null;
+    const list = [];
+    v3Spots().forEach((sp, i) => {
+      const it = sp && String(sp.node) === String(node) ? items.get('v360:s' + i) : null;
+      if (!it) { list.push(sp); return; }
+      if (!it.deleted) list.push({ ...sp, video: it.cur.video, pan: Math.round(normPan(it.cur.pan) * 100) / 100, tilt: Math.round(it.cur.tilt * 100) / 100 });
+    });
+    for (const it of items.values()) if (it.kind === 'v360' && it.isNew && !it.deleted) list.push({ node, video: it.cur.video, pan: Math.round(normPan(it.cur.pan) * 100) / 100, tilt: Math.round(it.cur.tilt * 100) / 100 });
+    const spots = V3.data && V3.data.spots && !Array.isArray(V3.data.spots) ? { ...V3.data.spots } : {};
+    spots[V3.slug] = list;
+    return { videos: (V3.data && V3.data.videos) || {}, spots };
+  }
+  function setAddTab(name) {
+    addTab = name;
+    els.hlAddTabs.querySelectorAll('[data-add]').forEach((b) => { const on = b.dataset.add === name; b.classList.toggle('is-on', on); b.setAttribute('aria-selected', String(on)); });
+    els.hlAdd.hidden = name !== 'hs' || (!SK.length && !LOCMODE); els.hlAddV3.hidden = name !== 'v360'; els.hlAddNear.hidden = name !== 'near';
+  }
+  function syncXAdd() {   // tab Tambah: Video 360 bila ada video; lokasi terdekat bila tur menggambarnya (di panorama drone)
+    if (!els.hlAddTabs) return;
+    const hasNear = !!NEAR && !!nearLinks();
+    els.hlAddTabs.querySelector('[data-add="v360"]').hidden = !V3;
+    els.hlAddTabs.querySelector('[data-add="near"]').hidden = !hasNear;
+    els.hlAddTabs.hidden = !V3 && !hasNear;
+    if ((addTab === 'v360' && !V3) || (addTab === 'near' && !hasNear)) setAddTab('hs');
+    if (hasNear) {
+      const here = isNearNode(), taken = new Set([...(nearLinks() || []).map((l) => l.to)]);
+      els.hlNearNote.hidden = here;
+      if (!here) { const p = S.panoramas.find((x) => x.nodeId === NEAR.drone); els.hlNearNote.textContent = 'Lokasi terdekat tampil di panorama drone' + (p ? ' "' + panoName(p) + '"' : '') + '. Buka panorama itu untuk menambah atau menggeser.'; }
+      els.hlNearBtn.disabled = !here || busy;
+      for (const o of els.hlNearTo.options) if (o.value) { o.disabled = taken.has(o.value); }
+      if (els.hlNearTo.selectedOptions[0] && els.hlNearTo.selectedOptions[0].disabled) els.hlNearTo.value = '';
+    }
+  }
+  function bindXAdd() {
+    for (const id of ['hlAddTabs', 'hlAddV3', 'hlV3Video', 'hlAddNear', 'hlNearNote', 'hlNearTo', 'hlNearMin', 'hlNearKm', 'hlNearBtn']) els[id] = document.getElementById(id);
+    els.hlAddTabs.addEventListener('click', (e) => { const b = e.target.closest('[data-add]'); if (b) setAddTab(b.dataset.add); });
+    els.hlAddV3.addEventListener('submit', (e) => { e.preventDefault(); addV3(); });
+    els.hlAddNear.addEventListener('submit', (e) => { e.preventDefault(); addNear(); });
+    if (V3) for (const v of V3.videos) { const o = el('option', '', v.title + (v.ready ? '' : ' (belum siap)')); o.value = v.id; els.hlV3Video.append(o); }
+    if (NEAR) { const o0 = el('option', '', '— pilih lokasi —'); o0.value = ''; els.hlNearTo.append(o0); for (const l of NEAR.locations) { const o = el('option', '', l.name + (l.url ? '' : ' (belum ada URL)')); o.value = l.id; els.hlNearTo.append(o); } }
   }
 
   /* ---------- simpan ---------- */
   async function save(next) {   // next = node tujuan (Simpan lalu pindah); hasil true bila tersimpan
     if (busy) return false;
-    const update = [], del = [], add = [];
+    const update = [], del = [], add = [], moves = [];
     for (const it of items.values()) {
+      if (it.layer) {   // Objek Info: posisi lewat penyimpan Kalibrasi (pano.xml <webelement>, jurnal urungkan sendiri). Video 360 / lokasi terdekat: di bawah
+        if (it.kind === 'oi' && (Math.abs(it.cur.pan - it.orig.pan) > 0.0005 || Math.abs(it.cur.tilt - it.orig.tilt) > 0.0005)) {
+          moves.push({ source: 'webelement', scene: node, id: it.rawId, pan: it.cur.pan, tilt: it.cur.tilt, label: it.cur.title, kind: 'oi' });
+        }
+        continue;
+      }
       if (it.isNew) {
         if (it.deleted) continue;
         if (!it.cur.title.trim()) { toast('Hotspot baru belum diberi judul.', 'warn'); highlight(it.id); return false; }
@@ -850,17 +1194,67 @@
         if (Object.keys(f).length) update.push({ id: it.id, ...f });
       }
     }
-    if (!update.length && !del.length && !add.length) return false;
+    const hsCount = update.length + del.length + add.length;
+    const nearOut = nearPayload(), v3Out = v3Payload();
+    if (!hsCount && !moves.length && !nearOut && !v3Out) return false;
     setBusy(true); setLoading('Menyimpan…'); saving = true;
-    try {
-      const r = await fetch('hotspot-editor-save.php', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ csrf: S.csrf, id_lokasi: S.location, nodeId: node, update, delete: del, add }) });
+    const post = async (url, body) => {
+      const r = await fetch(url, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
       let d; try { d = await r.json(); } catch (e) { throw new Error('Respons server tidak valid.'); }
       if (!d.success) throw new Error(d.message || 'Gagal menyimpan.');
-      savedOnce = true; toast(d.message); saving = false;
+      return d;
+    };
+    try {
+      const msgs = [];
+      if (moves.length) {
+        try { const d = await post('hotspot-calibration-apply.php', { csrf: S.csrf, id_lokasi: S.location, action: 'apply', journal: 'editor', moves }); msgs.push(d.message.replace(/ hotspot /, ' posisi Objek Info ')); savedOnce = true; }
+        catch (e) { throw new Error('Objek Info: ' + e.message); }
+      }
+      if (nearOut) {   // daftar lokasi terdekat lokasi ini saja (lokasi-link-save.php membaca ulang Daftar URL, jadi tidak menimpa sub-tab URL Lokasi)
+        try { const d = await post('lokasi-link-save.php', { csrf: S.csrf, slug: NEAR.slug, links: nearOut }); NEAR.links = d.links || nearOut; msgs.push(d.message); savedOnce = true; }
+        catch (e) { throw new Error((savedOnce ? 'Sebagian sudah tersimpan, tetapi ' : '') + 'lokasi terdekat: ' + e.message); }
+      }
+      if (v3Out) {   // hotspots.json utuh (semua tur), hanya bagian tur ini yang berubah
+        try { const d = await post('video360-hotspots-save.php', { csrf: S.csrf, action: 'save', data: v3Out }); if (d.data) V3.data = d.data; msgs.push(String(d.message || '').replace(/ Muat ulang tur.*$/, '')); savedOnce = true; }
+        catch (e) { throw new Error((savedOnce ? 'Sebagian sudah tersimpan, tetapi ' : '') + 'Video 360: ' + e.message); }
+      }
+      if (hsCount) {
+        try { const d = await post('hotspot-editor-save.php', { csrf: S.csrf, id_lokasi: S.location, nodeId: node, update, delete: del, add }); msgs.push(d.message); savedOnce = true; }
+        catch (e) { throw new Error((savedOnce ? 'Sebagian sudah tersimpan, tetapi hotspot gagal: ' : '') + e.message); }
+      }
+      toast(msgs.join(' ')); saving = false;
       if (next) setNode(next);
       await reload();   // muat ulang tur dengan pano.xml baru: hotspot tampil dengan HUD asli sebagai verifikasi (atau panorama tujuan)
       return true;
-    } catch (e) { saving = false; setLoading(''); toast('Gagal menyimpan: ' + e.message, 'error'); setBusy(false); return false; }
+    } catch (e) {
+      saving = false; setLoading(''); toast('Gagal menyimpan: ' + e.message, 'error'); setBusy(false);
+      if (savedOnce && /sudah tersimpan/i.test(e.message)) await reload();   // sebagian sudah tertulis: tampilkan keadaan pano.xml sekarang
+      return false;
+    }
+  }
+
+  /* ---------- Cek tabrakan (mesin Kalibrasi) di panorama yang sedang disunting ----------
+     Mesin mengukur semua lapisan (hotspot, Objek Info, lokasi terdekat) di tur ini dan menggeser yang saling menimpa. Hasilnya dimasukkan sebagai
+     perubahan biasa yang belum tersimpan: bisa ditinjau, digeser lagi, atau dibatalkan, lalu Simpan. */
+  async function checkCollisions() {
+    if (!win || busy || aim || !win.__HSCAL) return;
+    setBusy(true); progress('Memeriksa tabrakan');
+    let r = null;
+    try { r = await guard(win.__HSCAL.run({ scenes: [node], onProgress: () => {} }), 180000, 'Cek tabrakan'); }
+    catch (e) { progressEnd(); setLoading(''); setBusy(false); toast('Cek tabrakan gagal: ' + (e && e.message || e), 'error'); return; }
+    progressEnd(); setLoading('');
+    let moved = 0;
+    if ((r.moves || []).length) pushUndo();
+    for (const m of r.moves || []) {
+      const id = m.source === 'webelement' ? 'oi:' + m.id : m.source === 'lokasi' ? 'near:' + m.id : m.id;
+      const it = items.get(id); if (!it || it.deleted) continue;
+      it.cur.pan = Number(m.to.pan); it.cur.tilt = Number(m.to.tilt);
+      try { win.__HSLIVE.setPos(id, it.cur.pan, it.cur.tilt); } catch (e) { /* tur sedang berpindah */ }
+      moved++;
+    }
+    renderList(); setBusy(false);
+    const left = (r.failed || []).length;
+    toast(moved ? moved + ' posisi digeser agar tidak saling menimpa' + (left ? '; ' + left + ' pasangan belum terpecahkan' : '') + '. Tinjau di pratinjau, lalu Simpan.' : (left ? left + ' pasangan bertabrakan belum bisa dipecahkan otomatis; geser manual.' : 'Tidak ada yang saling menimpa di panorama ini.'), moved || !left ? 'info' : 'warn');
   }
 
   function close() {
@@ -871,5 +1265,41 @@
     els.hlFrame.src = 'about:blank'; win = null; liveWin = null;
     modal.classList.remove('open'); modal.setAttribute('aria-hidden', 'true'); document.body.classList.remove('hl-open');
     if (savedOnce) { savedOnce = false; window.location.reload(); }   // kartu Audit dirender server: muat ulang agar memuat hotspot terbaru
+  }
+
+  /* Editor Panorama (Audit › sub-tab "Editor Panorama", satu halaman dengan daftar pano.xml):
+     tur baru dimuat saat sub-tab dibuka (?view=live / ?tab=panorama langsung terbuka), di panorama ?node= atau panorama pertama.
+     "Edit di panorama" di daftar membuka sub-tab ini di panorama itu. Setelah menyimpan di sini, daftar pano.xml dimuat ulang saat dibuka lagi
+     (isinya dirender server). Ctrl+S saat sub-tab ini terlihat = Simpan editor ini (bukan daftar). */
+  if (INLINE && S.panoramas && S.panoramas.length) {
+    let started = false;
+    const liveTab = document.querySelector('[data-pano-editor-tab="live"]');
+    const want = new URLSearchParams(location.search).get('node') || '';
+    const firstNode = () => (S.panoramas.find((p) => p.nodeId === want || p.value === want) || PANOS[0]).nodeId;
+    const setView = (live) => { try { const u = new URL(location.href); if (live) u.searchParams.set('view', 'live'); else { u.searchParams.delete('view'); u.searchParams.delete('node'); } u.searchParams.set('tab', 'panorama'); history.replaceState(null, '', u); } catch (e) { /* alamat opsional */ } };
+    const listDirtyOk = () => window.cmsPanoEditorDirty !== true || window.confirm('Daftar pano.xml punya perubahan yang belum disimpan. Editor Panorama menyimpan langsung ke pano.xml, jadi simpan daftar dulu agar tidak saling menimpa. Tetap buka Editor Panorama?');
+    function showLive(nodeId) {
+      if (!started) { started = true; setView(true); open(nodeId || firstNode()); return; }
+      setView(true); if (nodeId && nodeId !== node) goto(nodeId);
+    }
+    window.cmsPanoLive = { show: showLive, isDirty: () => dirtyCount() > 0 };
+    if (HOST.offsetParent !== null) showLive();   // sub-tab sudah aktif dari server
+    document.addEventListener('click', (e) => {
+      const t = e.target.closest && e.target.closest('[data-pano-editor-tab]'); if (!t) return;
+      if (t.dataset.panoEditorTab === 'live') { if (HOST.offsetParent === null && !listDirtyOk()) { e.stopImmediatePropagation(); e.preventDefault(); return; } setTimeout(() => showLive(), 0); return; }
+      if (HOST.offsetParent === null) return;   // pindah antar-tab daftar
+      if (dirtyCount() > 0 && !window.confirm(dirtyCount() + ' perubahan di Editor Panorama belum disimpan. Tetap pindah? Perubahannya tetap ada saat kembali ke sub-tab ini, tetapi belum tersimpan.')) { e.stopImmediatePropagation(); e.preventDefault(); return; }
+      if (savedOnce && dirtyCount() === 0) {   // daftar pano.xml dirender sebelum simpan: muat ulang di sub-tab tujuan
+        e.stopImmediatePropagation(); e.preventDefault();
+        try { const u = new URL(location.href); u.searchParams.delete('node'); u.searchParams.set('tab', 'panorama'); u.searchParams.set('view', t.dataset.panoEditorTab === 'main' ? 'list' : t.dataset.panoEditorTab); location.href = u.toString(); } catch (err) { location.reload(); }
+        return;
+      }
+      setView(false);
+    }, true);
+    window.addEventListener('keydown', (e) => {   // fase tangkap: mendahului Ctrl+S daftar pano.xml
+      if (!shown() || !(e.ctrlKey || e.metaKey) || e.altKey || String(e.key || '').toLowerCase() !== 's') return;
+      e.preventDefault(); e.stopImmediatePropagation(); if (!els.hlSave.disabled) save();
+    }, true);
+    window.addEventListener('beforeunload', (e) => { if (started && dirtyCount() > 0) { e.preventDefault(); e.returnValue = ''; } });
   }
 })();

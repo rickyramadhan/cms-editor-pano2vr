@@ -29,7 +29,7 @@ try {
     $assetsRoot = projectRuntimeDirectory($project);
 
     $journalName = (string) ($payload['journal'] ?? 'last');
-    if (!in_array($journalName, ['last', 'layout'], true)) $journalName = 'last';
+    if (!in_array($journalName, ['last', 'layout', 'editor'], true)) $journalName = 'last';   // editor = posisi Objek Info / lokasi terdekat dari Editor Panorama
 
     $result = $action === 'undo'
         ? hcUndo($projectRoot, $assetsRoot, $locationId, $journalName)

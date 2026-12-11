@@ -285,7 +285,7 @@ dialog.addEventListener('cancel', e => { if (phase === 'saving') e.preventDefaul
 dialog.addEventListener('close', () => { ++scanId; if (phase === 'saved') location.reload(); });
 close.onclick = () => dialog.close();
 scanButton.onclick = scan; apply.onclick = save;
-get('autoHotspotConnect').onclick = () => {
+if (get('autoHotspotConnect')) get('autoHotspotConnect').onclick = () => {   // tab Terjemahan tidak punya tombol ini
     if (window.cmsPanoEditorDirty) { window.cmsToast?.('Simpan perubahan editor pano.xml sebelum memeriksa koneksi.', 'info'); return; }
     dialog.showModal(); scan();
 };

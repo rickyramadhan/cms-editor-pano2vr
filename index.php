@@ -1,17 +1,28 @@
 <?php
 declare(strict_types=1);
+$GLOBALS['__pmT'] = [[0, microtime(true)]]; function __pm(int $l): void { $GLOBALS['__pmT'][] = [$l, microtime(true)]; }
+register_shutdown_function(static function (): void { $t = $GLOBALS['__pmT']; $t[] = [99999, microtime(true)]; $d = []; for ($i = 1; $i < count($t); $i++) $d[] = [$t[$i - 1][0], round(($t[$i][1] - $t[$i - 1][1]) * 1000, 1)]; usort($d, fn($a, $b) => $b[1] <=> $a[1]); @file_put_contents(__DIR__ . '/data/_prof.log', ($_SERVER['REQUEST_URI'] ?? '') . ' total=' . round(($t[count($t)-1][1] - $t[0][1]) * 1000) . "ms\n" . implode("\n", array_map(fn($x) => 'after line ' . $x[0] . ': ' . $x[1] . 'ms', array_slice($d, 0, 8))) . "\n\n", FILE_APPEND); });
 
 require_once __DIR__ . '/includes/bootstrap.php';
+__pm(5);
 require_once __DIR__ . '/includes/backup-store.php';   // cadangan di folder pusat CMS (data/backups), bukan di folder tur/wilayah
 
+__pm(7);
 require_once __DIR__ . '/language-manager.php';
+__pm(8);
 require_once __DIR__ . '/includes/pano-memory.php';   // memori perubahan pano.xml (penamaan + terjemahan)
+__pm(9);
 require_once __DIR__ . '/includes/oi-konten.php';   // Daftar Konten Object Info + oiCleanInfoId (Info ID = bagian alamat webview/objinfo/<info-id>)
+__pm(10);
 require_once __DIR__ . '/includes/oi-restore.php';   // Load Objek Info: pulihkan pin Object Informasi yang hilang dari pano.xml (memori, cadangan, pin Smart Kit)
+__pm(11);
 require_once __DIR__ . '/includes/hotspot-load.php';   // Load Hotspot: panggil kembali posisi hotspot yang pernah digeser lewat CMS setelah export ulang Pano2VR
+__pm(12);
 require_once __DIR__ . '/project-manager.php';
+__pm(13);
 require_once __DIR__ . '/skin-templates.php';
 
+__pm(15);
 if ($_SERVER['REQUEST_METHOD'] === 'GET' && !isset($_GET['project']) && !isset($_GET['tab'])) {
     header('Location: projects.php');
     exit;
@@ -19,7 +30,9 @@ if ($_SERVER['REQUEST_METHOD'] === 'GET' && !isset($_GET['project']) && !isset($
 
 cmsEnsureCsrfToken();
 
+__pm(22);
 $projectAction = (string) ($_POST['project_action'] ?? '');
+__pm(23);
 if ($_SERVER['REQUEST_METHOD'] === 'POST' && $projectAction !== '') {
     try {
         if (!hash_equals((string) $_SESSION['cms_csrf'], (string) ($_POST['csrf'] ?? ''))) throw new RuntimeException('Sesi formulir tidak valid. Muat ulang halaman.');
@@ -47,13 +60,21 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && $projectAction !== '') {
     }
 }
 
+__pm(50);
 $projects = projectRegistry();
+__pm(51);
 $activeProject = activeProject();
+__pm(52);
 $projectRoot = (string) $activeProject['path'];
+__pm(53);
 $assetsBaseRoot = projectAssetsDirectory($activeProject);
+__pm(54);
 $assetsRoot = projectRuntimeDirectory($activeProject);
+__pm(55);
 $assetsDirectoryName = basename($assetsBaseRoot);
+__pm(56);
 $runtimeDirectoryName = basename($assetsRoot);
+__pm(57);
 $projectCategories = [];
 
 function projectUrl(string $relative = ''): string
@@ -83,16 +104,27 @@ const EST_DESTINATIONS = [
     'museum-sejarah-jakarta-fatahillah', 'museum-wayang', 'museum-tekstil', 'museum-seni-rupa-dan-keramik', 'museum-bahari', 'monumen-nasional', 'kawasan-kota-tua', 'kawasan-candra-naya', 'kawasan-house-of-tugu', 'museum-bank-mandiri', 'museum-bank-indonesia', 'pecinan-glodok', 'gpib-koinoia', 'pasar-batu-akik', 'setu-babakan', 'pulau-pramuka', 'pulau-tidung', 'pulau-macan', 'pulau-sepa', 'pulau-onrust', 'tebet-ecopark', 'taman-langsat', 'taman-ayodia-barito', 'urban-forest-cipete', 'sedayu-golf-island', 'batavia-the-cove', 'garden-by-the-sea', 'petak-enam', 'taman-literasi', 'central-market', 'east-coast', 'pantjoran-pik', 'si-mian-fo', 'lapangan-banteng', 'pantjoran-tea-house', 'taman-benyamin-sueb'
 ];
 
+__pm(86);
 $databaseFile = $assetsRoot . '/global-database.js';
+__pm(87);
 $configFile = $assetsRoot . '/global-config.js';
+__pm(88);
 $oiDatabaseFile = $assetsRoot . '/oi-database.js';
+__pm(89);
 $customCssFile = $assetsRoot . '/custom.css';
+__pm(90);
 $skinTemplateId = (string) ($activeProject['template_tour'] ?? '');
+__pm(91);
 $skinTemplateDirectory = projectTemplateDirectory((string) $activeProject['id']);
+__pm(92);
 $skinTemplates = skinTemplateList();
+__pm(93);
 $activeSkinTemplateId = projectSkinTemplateId($activeProject, $skinTemplates);
+__pm(94);
 $tourSetup = $activeSkinTemplateId !== '' ? skinTemplateSetup($activeSkinTemplateId) : null;   // tombol "Setup" di editor hotspot (skin-templates/<id>/setup.json)
+__pm(95);
 $message = '';
+__pm(96);
 $error = $error ?? '';
 
 function readJsObject(string $file, string $variable): array
@@ -209,7 +241,39 @@ function ensureTourMap(string $panoFile): void
     if ($updated === null || $count !== 1 || file_put_contents($panoFile, $updated, LOCK_EX) === false) throw new RuntimeException('Konfigurasi OpenStreetMap pada pano.xml gagal dipasang.');
 }
 
+/**
+ * Daftar tur (folder berisi pano.xml + skin.js) dengan cache: penelusuran folder non-tur (smart-kit, govirtual-ai, docker, ...) sampai
+ * kedalaman 5 memakan 0,4-1,6 detik tiap halaman. Cache dibuang bila folder project / folder tingkat pertamanya / folder tur yang
+ * dikenal berubah (tur baru, dihapus, diganti nama), atau setelah 10 menit.
+ */
 function scanTourDirectories(string $root): array
+{
+    static $memo = [];
+    if (isset($memo[$root])) return $memo[$root];
+    $sig = [];
+    clearstatcache();
+    $sig[] = (string) @filemtime($root);
+    foreach (new DirectoryIterator($root) as $entry) if (!$entry->isDot() && $entry->isDir()) $sig[] = $entry->getFilename() . ':' . $entry->getMTime();
+    $file = __DIR__ . '/data/cache/tour-dirs-' . md5(strtolower(str_replace('\\', '/', $root))) . '.json';
+    $row = json_decode((string) @file_get_contents($file), true);
+    if (is_array($row) && ($row['sig'] ?? '') === md5(implode('|', $sig)) && (time() - (int) ($row['at'] ?? 0)) < 600 && is_array($row['tours'] ?? null)) {
+        $ok = true;
+        foreach ($row['tours'] as $tour) {
+            $dir = $root . '/' . $tour['path'];
+            if (!is_file($dir . '/pano.xml') || !is_file($dir . '/skin.js') || (string) @filemtime(dirname($dir)) !== (string) ($row['dirs'][$tour['path']] ?? '')) { $ok = false; break; }
+        }
+        if ($ok) return $memo[$root] = $row['tours'];
+    }
+    $detected = scanTourDirectoriesUncached($root);
+    $dirs = [];
+    foreach ($detected as $tour) $dirs[$tour['path']] = (string) @filemtime(dirname($root . '/' . $tour['path']));
+    if (!is_dir(dirname($file))) @mkdir(dirname($file), 0777, true);
+    $tmp = $file . '.' . getmypid() . '.tmp';
+    if (@file_put_contents($tmp, json_encode(['sig' => md5(implode('|', $sig)), 'at' => time(), 'dirs' => $dirs, 'tours' => $detected])) !== false && !@rename($tmp, $file)) @unlink($tmp);
+    return $memo[$root] = $detected;
+}
+
+function scanTourDirectoriesUncached(string $root): array
 {
     $detected = [];
     $queue = [];
@@ -238,6 +302,7 @@ function scanTourDirectories(string $root): array
     return $detected;
 }
 
+__pm(273);
 require_once __DIR__ . '/includes/pano-audit.php';
 
 function readPanoramaNodes(string $root, array $tour): array
@@ -461,7 +526,7 @@ function locationTopicStatus(?array $status, bool $oiSafe = false): array
 /** Status kelengkapan terbaru satu lokasi + chip sidebar, dikirim ke browser agar indikator diperbarui tanpa memuat ulang halaman. */
 function locationFreshStatus(string $projectRoot, string $locationId, array $tour, array $location, array $oiRecords): array
 {
-    $fresh = analyzeTourCompletion($projectRoot, $locationId, $tour, $location, $oiRecords, false);
+    $fresh = cachedTourCompletion($projectRoot, $locationId, $tour, $location, $oiRecords);
     $topics = locationTopicStatus($fresh, oiSafeIs($locationId));
     $short = ['data' => 'Data', 'voice' => 'Voice Over', 'video' => 'Video', 'audit' => 'Audit', 'object' => 'Object Info', 'drone' => 'Drone'];
     $tabsFor = ['data' => 'lokasi', 'voice' => 'voice', 'video' => 'video', 'audit' => 'audit', 'object' => 'object', 'drone' => 'lokasi'];
@@ -648,6 +713,37 @@ function locationDroneStatus(array $location, array $panoramas, int $droneHotspo
     // 0/0 dengan FoV bawaan (70 atau 100) = arah pandang belum pernah diatur lewat "Atur arah pandang"
     if (abs($pan) < 0.005 && abs($tilt) < 0.005 && in_array((int) round($fov), [70, 100], true)) return ['state' => 'partial', 'score' => 50, 'message' => 'Arah pandang drone belum diatur (masih bawaan)'];
     return ['state' => 'ok', 'score' => 100, 'message' => ''];
+}
+
+/**
+ * analyzeTourCompletion tanpa analisis aset, dengan cache berkas (data/cache/tour-status/<project>/<id>.json).
+ * Sidebar menghitung status SEMUA lokasi pada tiap halaman; mengurai ulang pano.xml ±50 tur memakan beberapa detik.
+ * Kunci cache memuat semua masukan analisis: pano.xml (mtime+ukuran), folder images/tiles (mtime: thumbnail), berkas audio & video,
+ * data lokasi + Object Info, daftar bahasa, alamat project & deploy, serta versi kode (mtime index.php & pano-audit.php).
+ * Masukan berubah = kunci berubah = dihitung ulang, jadi hasilnya selalu sama dengan tanpa cache.
+ */
+function cachedTourCompletion(string $root, string $id, array $tour, array $location, array $objects): array
+{
+    global $activeProject, $assetsBaseRoot;
+    $tourDir = $root . '/' . str_replace('/', DIRECTORY_SEPARATOR, (string) $tour['path']);
+    $stat = static function (string $f): string { clearstatcache(false, $f); $st = @stat($f); return $st ? $st['mtime'] . ':' . $st['size'] : '-'; };
+    $parts = [
+        $stat($tourDir . '/pano.xml'), $stat($tourDir . '/images'), $stat($tourDir . '/tiles'), $stat($tourDir . '/video'),
+        $stat($tourDir . '/video/mobile.webm'), $stat($tourDir . '/video/mobile.mp4'), $stat($tourDir . '/video/desktop.webm'), $stat($tourDir . '/video/desktop.mp4'),
+        $stat($assetsBaseRoot . '/audio/' . $id), md5(json_encode([$location, $objects, cmsLanguages(), $tour, projectUrl(), (string) ($activeProject['deploy_url'] ?? '')], JSON_UNESCAPED_UNICODE) ?: ''),
+        (string) @filemtime(__FILE__), (string) @filemtime(__DIR__ . '/includes/pano-audit.php'),
+    ];
+    foreach (['ID', 'EN', 'CN', 'AR'] as $language) $parts[] = is_file($assetsBaseRoot . '/audio/' . $id . '/' . $language . '.mp3') ? '1' : '0';
+    $key = md5(implode('|', $parts));
+    $dir = __DIR__ . '/data/cache/tour-status/' . preg_replace('/[^a-z0-9_-]+/i', '_', (string) ($activeProject['id'] ?? 'default'));
+    $file = $dir . '/' . preg_replace('/[^a-z0-9_-]+/i', '_', $id) . '.json';
+    $hit = @file_get_contents($file);
+    if ($hit !== false) { $row = json_decode($hit, true); if (is_array($row) && ($row['key'] ?? '') === $key && is_array($row['data'] ?? null)) return $row['data']; }
+    $data = analyzeTourCompletion($root, $id, $tour, $location, $objects, false);
+    if (!is_dir($dir)) @mkdir($dir, 0777, true);
+    $tmp = $file . '.' . getmypid() . '.tmp';
+    if (@file_put_contents($tmp, json_encode(['key' => $key, 'data' => $data], JSON_UNESCAPED_UNICODE | JSON_PARTIAL_OUTPUT_ON_ERROR)) !== false) { if (!@rename($tmp, $file)) @unlink($tmp); }
+    return $data;
 }
 
 function analyzeTourCompletion(string $root, string $id, array $tour, array $location, array $objects, bool $includeAssetAnalysis = true): array
@@ -868,10 +964,14 @@ function smartKitDashboardTour(array $status, array $tour, array $settings): arr
 }
 
 // Smart Hub dan Optimasi Loading tidak memerlukan database CMS: project tanpa assets CMS (mis. Semarang) tetap dapat membukanya tanpa galat.
+__pm(934);
 $cmsRuntimeReady = projectAssetsValid($assetsBaseRoot);
 // Project tanpa runtime CMS (assets/global-database.js) hanya dapat memakai tab yang tidak membutuhkannya; sisanya dialihkan ke AI Guide Hub.
+__pm(936);
 if (!$cmsRuntimeReady && !in_array((string) ($_GET['tab'] ?? ''), ['smart', 'loading', 'aihub', 'inspector', 'versions'], true)) $_GET['tab'] = 'aihub';
+__pm(937);
 $lightTab = in_array((string) ($_GET['tab'] ?? ''), ['smart', 'loading', 'aihub', 'inspector', 'versions'], true) && !$cmsRuntimeReady;
+__pm(938);
 try {
     if ($lightTab) {
         $database = []; $languageRegistry = []; $config = ['base_url' => '', 'links' => []]; $oiDatabase = []; $customCss = '';
@@ -1181,43 +1281,77 @@ try {
 // Lingkup lokasi: project yang punya lokasi baru bisa menampilkan semua lokasi atau hanya lokasi baru.
 // Daftarnya dari new-locations.json (ikut di-commit, kunci = skin_template atau nama folder project) digabung dengan "new_locations" di projects.json (lokal).
 // Pilihan disimpan per project di sesi (?scope=baru|semua) dan menyaring daftar Lokasi, Dashboard, dan Inventaris.
+__pm(1247);
 $newLocationsShared = json_decode((string) @file_get_contents(__DIR__ . '/new-locations.json'), true);
+__pm(1248);
 $newLocationsKey = (string) (($activeProject['skin_template'] ?? '') ?: basename(str_replace('\\', '/', (string) ($activeProject['path'] ?? ''))));
+__pm(1249);
 $newLocationIds = array_values(array_unique(array_filter(array_map(static fn($v) => cleanKey((string) $v), array_merge(
     is_array($newLocationsShared[$newLocationsKey] ?? null) ? $newLocationsShared[$newLocationsKey] : [],
     (array) ($activeProject['new_locations'] ?? [])
 )))));
+__pm(1253);
 $locationScope = 'semua';
+__pm(1254);
 if ($newLocationIds !== []) {
     if (isset($_GET['scope']) && in_array($_GET['scope'], ['baru', 'semua'], true)) $_SESSION['cms_loc_scope'][(string) ($activeProject['id'] ?? '')] = $_GET['scope'];
     $locationScope = (string) ($_SESSION['cms_loc_scope'][(string) ($activeProject['id'] ?? '')] ?? 'semua');
     $totalToursAll = count($detectedTours);
     if ($locationScope === 'baru') $detectedTours = array_intersect_key($detectedTours, array_flip($newLocationIds));
 }
+__pm(1260);
 $selectedId = cleanKey((string) ($_GET['lokasi'] ?? array_key_first($detectedTours) ?? array_key_first($database) ?? ''));
+__pm(1261);
 $requestedTab = (string) ($_GET['tab'] ?? 'dashboard');
-$activeTab = in_array($requestedTab, ['dashboard', 'inventaris', 'translations', 'lokasi', 'languages', 'custom', 'skin', 'object', 'urlloc', 'kalibrasi', 'voice', 'video', 'video360', 'audit', 'smart', 'aihub', 'inspector', 'loading', 'dsd', 'versions'], true) ? $requestedTab : 'dashboard';
+__pm(1262);
+$activeTab = in_array($requestedTab, ['dashboard', 'inventaris', 'translations', 'lokasi', 'languages', 'custom', 'skin', 'object', 'urlloc', 'kalibrasi', 'panorama', 'terjemahan', 'voice', 'video', 'video360', 'audit', 'smart', 'aihub', 'inspector', 'loading', 'dsd', 'versions'], true) ? $requestedTab : 'dashboard';
+/* Panorama Editor (dulu Audit) dan Terjemahan = satu render Audit dengan tampilan berbeda; URL Lokasi ikut menjadi sub-tab Panorama Editor.
+   $locTab = tab lokasi yang disorot di navigasi; $auditView = sub-tab yang terbuka:
+     live = Editor Panorama (tur asli), list = Daftar Panorama & Hotspot (pano.xml), url = Daftar URL Lokasi, translation = Terjemahan (tab sendiri).
+   ?tab=panorama -> live, ?tab=audit -> list (tautan lama: daftar/masalah/Load Hotspot), ?tab=urlloc -> url, ?tab=terjemahan -> translation. */
+__pm(1267);
+$locTab = $activeTab;
+__pm(1268);
+$auditView = '';
+__pm(1269);
+if (in_array($activeTab, ['audit', 'panorama', 'urlloc', 'terjemahan'], true)) {
+    $auditWant = (string) ($_GET['view'] ?? '');
+    $auditView = match ($activeTab) {
+        'terjemahan' => 'translation',
+        'urlloc' => 'url',
+        default => in_array($auditWant, ['live', 'list', 'url'], true) ? $auditWant : (isset($_GET['open']) || $activeTab === 'audit' ? 'list' : 'live'),
+    };
+    $locTab = $activeTab === 'terjemahan' ? 'terjemahan' : 'panorama';
+    $activeTab = 'audit';
+}
+__pm(1279);
 $smartHubState = null;
+__pm(1280);
 if ($activeTab === 'smart') {
     // Smart Hub: integrasi Smart Kit untuk wilayah project aktif (lihat smart-hub.php)
     if (!defined('SMART_HUB_INCLUDE_ONLY')) define('SMART_HUB_INCLUDE_ONLY', true);
     require_once __DIR__ . '/smart-hub.php';
     try { $smartHubState = shState($activeProject); } catch (Throwable $smartError) { $error = $smartError->getMessage(); }
 }
+__pm(1286);
 $aiHubState = null;
+__pm(1287);
 if ($activeTab === 'aihub') {
     // AI Guide Hub: penghubung CMS ↔ Hub untuk wilayah project aktif (lihat ai-hub.php)
     if (!defined('AI_HUB_INCLUDE_ONLY')) define('AI_HUB_INCLUDE_ONLY', true);
     require_once __DIR__ . '/ai-hub.php';
     try { $aiHubState = ahState($activeProject); } catch (Throwable $aiHubError) { $error = $aiHubError->getMessage(); }
 }
+__pm(1293);
 $inspectorState = null;
+__pm(1294);
 if ($activeTab === 'inspector') {
     // VT Inspector: skor, temuan, dan scan statis per tur untuk project aktif (lihat inspector-hub.php)
     if (!defined('INSPECTOR_HUB_INCLUDE_ONLY')) define('INSPECTOR_HUB_INCLUDE_ONLY', true);
     require_once __DIR__ . '/inspector-hub.php';
     try { $inspectorState = ivState($activeProject); } catch (Throwable $inspectorError) { $error = $inspectorError->getMessage(); }
 }
+__pm(1300);
 $selected = $database[$selectedId] ?? [
     'id_lokasi' => $selectedId === 'baru' ? '' : $selectedId,
     'drone' => '',
@@ -1230,7 +1364,9 @@ $selected = $database[$selectedId] ?? [
         'id' => ['lokasi' => $selectedId === 'baru' ? '' : humanizeLocationId($selectedId), 'welcomeText' => ''],
     ],
 ];
+__pm(1312);
 $sidebarLocations = [];
+__pm(1313);
 foreach ($detectedTours as $id => $tour) {
     $sidebarLocations[$id] = $database[$id] ?? [
         'id_lokasi' => $id,
@@ -1240,11 +1376,14 @@ foreach ($detectedTours as $id => $tour) {
     ];
 }
 uksort($sidebarLocations, 'strnatcasecmp');
+__pm(1322);
 $selectedPanoramas = isset($detectedTours[$selectedId]) ? readPanoramaNodes($projectRoot, $detectedTours[$selectedId]) : [];
 // Nama panorama untuk pilihan/pratinjau: judul di pano.xml bila bermakna; bila kosong atau placeholder Pano2VR ("default1"), pakai "Nama scene" dari Smart Kit
 // (packs/<wilayah>/<lokasi>/content.json › SCENE_NAMES, diisi di Smart Hub); bila tetap kosong, tampilan jatuh ke node ID. Hasilnya di kunci 'name'.
+__pm(1325);
 $smartSceneNames = [];
-if ($selectedPanoramas !== [] && in_array($activeTab, ['object', 'kalibrasi', 'audit'], true)) {
+__pm(1326);
+if ($selectedPanoramas !== [] && in_array($activeTab, ['object', 'kalibrasi', 'audit', 'panorama'], true)) {
     try {
         if (!defined('SMART_HUB_INCLUDE_ONLY')) define('SMART_HUB_INCLUDE_ONLY', true);
         require_once __DIR__ . '/smart-hub.php';
@@ -1256,24 +1395,34 @@ if ($selectedPanoramas !== [] && in_array($activeTab, ['object', 'kalibrasi', 'a
         }
     } catch (Throwable) { /* Smart Kit belum terhubung: nama jatuh ke node ID */ }
 }
+__pm(1338);
 foreach ($selectedPanoramas as &$namedPanorama) {
     $panoTitle = trim((string) ($namedPanorama['title'] ?? ''));
     $namedPanorama['name'] = ($panoTitle !== '' && !preg_match('/^default\d*$/i', $panoTitle)) ? $panoTitle : (string) ($smartSceneNames[(string) $namedPanorama['nodeId']] ?? '');
 }
 unset($namedPanorama);
+__pm(1343);
 $selectedWebElements = isset($detectedTours[$selectedId]) ? readTourWebElements($projectRoot, $detectedTours[$selectedId]) : [];
+__pm(1344);
 $selectedHotspots = isset($detectedTours[$selectedId]) ? readTourHotspotPositions($projectRoot, $detectedTours[$selectedId]) : [];
+__pm(1345);
 $oiRestoreInitial = null;   // pin Objek Info aktif yang hilang dari pano.xml (mis. setelah export ulang): menyalakan lencana + pemberitahuan di tombol "Load Objek Info"
+__pm(1346);
 if ($activeTab === 'object' && isset($detectedTours[$selectedId]) && !empty($oiDatabase[$selectedId])) {
     try { $oiRestoreInitial = oiRestoreScanTour($projectRoot, $detectedTours[$selectedId], $activeProject, $selectedId, array_values((array) $oiDatabase[$selectedId]), $selectedWebElements); } catch (Throwable) { $oiRestoreInitial = null; }
 }
+__pm(1349);
 if ($activeTab === 'object' && isset($detectedTours[$selectedId]) && $selectedWebElements !== []) {   // ingat pin yang ada sekarang, supaya export ulang pertama pun tidak menghilangkannya
     try { oiRestoreMemorySync($projectRoot . '/' . str_replace('/', DIRECTORY_SEPARATOR, (string) $detectedTours[$selectedId]['path']), $selectedWebElements); } catch (Throwable) { /* mencatat memori tidak boleh mengganggu halaman */ }
 }
+__pm(1352);
 $oiConfigContent = is_file($assetsRoot . '/oi-config.js') ? (string) file_get_contents($assetsRoot . '/oi-config.js') : '';
+__pm(1353);
 $oiPreviewBaseUrl = projectUrl('webview/objinfo/');   // halaman isi Objek Info: <alamat>/<info-id>?lang=id
-$lokasiUrlState = null;   // tab "URL Lokasi": daftar URL lokasi + hotspot lokasi terdekat di panorama drone (includes/lokasi-url.php)
-if ($activeTab === 'urlloc') {
+__pm(1354);
+$lokasiUrlState = null;   // Panorama Editor › URL Lokasi (dulu tab sendiri) + data lokasi terdekat untuk Editor Panorama (includes/lokasi-url.php)
+__pm(1355);
+if ($activeTab === 'audit' && $locTab === 'panorama') {
     require_once __DIR__ . '/includes/lokasi-url.php';
     $lokasiRecord = is_array($database[$selectedId] ?? null) ? $database[$selectedId] : [];
     $lokasiUrlState = [
@@ -1290,7 +1439,9 @@ if ($activeTab === 'urlloc') {
         lokasiMemorySync($assetsRoot, $lokasiUrlState['db']);
     } catch (Throwable) { $lokasiUrlState['restore'] = null; }
 }
+__pm(1372);
 $hcalState = null;   // tab "Kalibrasi Hotspot": mesin ukur berjalan di browser (assets/js/hotspot-calibration*.js); di sini hanya alamat tur, jurnal urungkan, dan csrf (includes/hotspot-calibration.php)
+__pm(1373);
 if ($activeTab === 'kalibrasi' && isset($detectedTours[$selectedId])) {
     require_once __DIR__ . '/includes/hotspot-calibration.php';
     $hcalTourDir = $projectRoot . '/' . str_replace('/', DIRECTORY_SEPARATOR, (string) $detectedTours[$selectedId]['path']);
@@ -1305,14 +1456,18 @@ if ($activeTab === 'kalibrasi' && isset($detectedTours[$selectedId])) {
 }
 // Panorama Kalibrasi punya tiga sub-tab: Hotspot bertabrakan (hcal), Blur privasi (pb), dan Posisi & ukuran hotspot (hlay).
 // Pilihan terakhir diingat di sesi, supaya pindah lokasi di sidebar tetap di sub-tab yang sama.
+__pm(1387);
 $kalSub = 'hotspot';
+__pm(1388);
 if ($activeTab === 'kalibrasi') {
     $kalRequested = (string) ($_GET['kal'] ?? '');
     if (in_array($kalRequested, ['hotspot', 'blur', 'layout'], true)) $_SESSION['cms_kal_sub'] = $kalRequested;
     $kalSaved = (string) ($_SESSION['cms_kal_sub'] ?? 'hotspot');
     $kalSub = in_array($kalSaved, ['hotspot', 'blur', 'layout'], true) ? $kalSaved : 'hotspot';
 }
+__pm(1394);
 $hlayState = null;
+__pm(1395);
 if ($activeTab === 'kalibrasi' && $kalSub === 'layout' && isset($detectedTours[$selectedId])) {
     require_once __DIR__ . '/includes/hotspot-connect.php';
     $hlayPano = $hcalTourDir . DIRECTORY_SEPARATOR . 'pano.xml';
@@ -1384,7 +1539,9 @@ if ($activeTab === 'kalibrasi' && $kalSub === 'layout' && isset($detectedTours[$
         'nodes' => $hlayNodes,
     ];
 }
+__pm(1466);
 $pbState = null;
+__pm(1467);
 if ($activeTab === 'kalibrasi' && $kalSub === 'blur' && isset($detectedTours[$selectedId])) {
     require_once __DIR__ . '/includes/panorama-blur.php';
     [$pbOk, $pbWhy] = pbAvailability();
@@ -1397,13 +1554,19 @@ if ($activeTab === 'kalibrasi' && $kalSub === 'blur' && isset($detectedTours[$se
         'panoramas' => array_map(static fn(array $p): array => ['node' => (string) $p['nodeId'], 'name' => (string) (($p['name'] ?? '') !== '' ? $p['name'] : ''), 'thumb' => (string) ($p['thumbnail'] ?? '')], $selectedPanoramas),
     ];
 }
+__pm(1479);
 $videoOnlineBases = [];   // tab Video: alamat tur online (dari Daftar URL) sebagai cadangan pratinjau bila file video tidak ada di komputer ini (file besar tidak ikut git)
+__pm(1480);
 if ($activeTab === 'video') {
     try { require_once __DIR__ . '/includes/lokasi-url.php'; $videoOnlineBases = lokasiOnlineTourUrls(lokasiDbRead(lokasiDbFile($assetsRoot)), $selectedId); } catch (Throwable) { $videoOnlineBases = []; }
 }
+__pm(1483);
 $auditId = $selectedId;
-$auditResult = $activeTab === 'audit' && isset($detectedTours[$auditId]) ? auditTour($projectRoot, $detectedTours[$auditId]) : null;
+__pm(1484);
+$auditResult = in_array($activeTab, ['audit', 'panorama'], true) && isset($detectedTours[$auditId]) ? auditTour($projectRoot, $detectedTours[$auditId]) : null;   // panorama = Editor Panorama (memakai state editor langsung di bawah)
+__pm(1485);
 $hotspotLiveState = null;   // Audit › Hotspot › "Edit di panorama": editor langsung di tur asli (assets/js/hotspot-live-editor.js); di sini hanya alamat tur, daftar panorama, jenis hotspot yang bisa ditambah, dan csrf
+__pm(1486);
 if ($auditResult !== null && $selectedPanoramas !== []) {
     $hlSkins = [];
     foreach ($auditResult['hotspots'] as $hlHotspot) {   // jenis = skin hotspot yang sudah ada; hotspot baru disalin dari satu contoh per skin
@@ -1427,11 +1590,12 @@ if ($auditResult !== null && $selectedPanoramas !== []) {
     foreach ($auditResult['hotspots'] as $hlHotspot) { $hlKey = (string) ($hlHotspot['nodeId'] ?? ''); $hlCount[$hlKey] = ($hlCount[$hlKey] ?? 0) + 1; }
     $hotspotLiveState = [
         'location' => $auditId,
+        'locationName' => is_array($database[$auditId] ?? null) ? trim((string) ($database[$auditId]['bahasa']['id']['lokasi'] ?? '')) : '',
         'tourBase' => projectUrl(trim((string) $detectedTours[$auditId]['path'], '/') . '/'),
         'csrf' => (string) ($_SESSION['cms_csrf'] ?? ''),
         'engineVer' => (string) @filemtime(__DIR__ . '/assets/js/hotspot-calibration-engine.js'),
         'agentVer' => (string) @filemtime(__DIR__ . '/assets/js/hotspot-live-agent.js'),
-        'panoramas' => array_map(static fn(array $p): array => ['nodeId' => $p['nodeId'], 'value' => $p['value'], 'name' => $p['title'] !== '' ? $p['title'] : 'Panorama ' . $p['nodeId'], 'thumb' => $p['thumbnail'], 'air' => $hlIsAir($p), 'count' => $hlCount[(string) $p['nodeId']] ?? 0], $selectedPanoramas),
+        'panoramas' => array_map(static fn(array $p): array => ['nodeId' => $p['nodeId'], 'value' => $p['value'], 'name' => (trim((string) $p['title']) !== '' && !preg_match('/^default\d*$/i', trim((string) $p['title']))) ? trim((string) $p['title']) : (string) ($smartSceneNames[(string) $p['nodeId']] ?? ('Panorama ' . $p['nodeId'])), /* judul kosong / default1: nama scene Smart Kit */ 'thumb' => $p['thumbnail'], 'air' => $hlIsAir($p), 'count' => $hlCount[(string) $p['nodeId']] ?? 0], $selectedPanoramas),
         'skins' => array_values(array_map(static fn(array $s): array => ['skin' => $s['skin'], 'node' => $s['node'], 'id' => $s['id']], $hlSkins)),
         // jenis "Lokasi lain": hotspot ke tur lain di proyek ini (../id/ atau ../id/#node), bila skin.js tur ini punya skin box_ui_location_kategori
         'locSkin' => str_contains((string) @file_get_contents(rtrim($projectRoot, '/\\') . '/' . trim((string) $detectedTours[$auditId]['path'], '/') . '/skin.js'), 'SkinHotspotClass_box_ui_location_kategori') ? 'box_ui_location_kategori' : '',
@@ -1441,11 +1605,43 @@ if ($auditResult !== null && $selectedPanoramas !== []) {
         }, array_map('strval', array_keys($detectedTours))), static fn(array $l): bool => $l['id'] !== $auditId && !str_contains((string) $detectedTours[$l['id']]['path'], '/'))),
         'nodesUrl' => 'hotspot-editor-save.php?nodes=',
     ];
+    /* Editor Panorama: lapisan lokasi terdekat (tambah/ubah/hapus di panorama drone; disimpan lewat lokasi-link-save.php) */
+    if (is_array($lokasiUrlState['db'] ?? null)) {
+        $hlDb = $lokasiUrlState['db'];
+        $hlRec = is_array($database[$auditId] ?? null) ? $database[$auditId] : [];
+        $hotspotLiveState['near'] = [
+            'slug' => $auditId,
+            'drone' => (string) ($hlRec['drone'] ?? ''),
+            'links' => array_values((array) ($hlDb['links'][$auditId] ?? [])),
+            'locations' => array_values(array_filter(array_map(static fn($id, $loc): array => ['id' => (string) $id, 'name' => trim((string) (is_array($loc) ? ($loc['name'] ?? '') : '')) ?: (string) $id, 'url' => (string) (is_array($loc) ? ($loc['url'] ?? '') : '')], array_keys((array) $hlDb['locations']), (array) $hlDb['locations']), static fn(array $l): bool => $l['id'] !== $auditId)),
+        ];
+        usort($hotspotLiveState['near']['locations'], static fn(array $a, array $b): int => strcasecmp($a['name'], $b['name']));
+    }
+    /* Editor Panorama: lapisan Video 360 (assets/360/hotspots.json; digambar runtime badung-ui js/video360-spots.js; disimpan lewat video360-hotspots-save.php) */
+    try {
+        require_once __DIR__ . '/includes/video360-hotspots.php';
+        $hlV360Raw = v360HsRead(v360HsFile($assetsBaseRoot));
+        $hlV360Videos = [];
+        foreach (v360Videos($assetsBaseRoot) as $hlVid => $hlVInfo) {
+            $hlVMeta = (array) (((array) $hlV360Raw['videos'])[$hlVid] ?? []);
+            $hlVTitle = trim((string) (((array) ($hlVMeta['title'] ?? []))['id'] ?? '')) ?: v360Humanize((string) $hlVid);
+            $hlVThumb = (string) ($hlVMeta['thumb'] ?? '') ?: ((string) $hlVInfo['thumb'] !== '' ? (string) $hlVInfo['thumb'] : 'thumb.webp');
+            $hlV360Videos[] = ['id' => (string) $hlVid, 'title' => $hlVTitle, 'thumb' => projectUrl(basename($assetsBaseRoot) . '/360/videos/') . rawurlencode((string) $hlVid) . '/' . $hlVThumb, 'ready' => (bool) $hlVInfo['ready'], 'duration' => (($hlVDur = (int) round((float) ($hlVMeta['duration'] ?? $hlVInfo['duration'] ?? 0))) > 0 ? intdiv($hlVDur, 60) . ':' . str_pad((string) ($hlVDur % 60), 2, '0', STR_PAD_LEFT) : '')];   // m:dd seperti kartu tur
+        }
+        if ($hlV360Videos !== []) $hotspotLiveState['v360'] = [
+            'slug' => $auditId,
+            'data' => ['videos' => (object) $hlV360Raw['videos'], 'spots' => (object) $hlV360Raw['spots']],
+            'videos' => $hlV360Videos,
+            'runtime' => v360RuntimeReady($projectRoot),
+        ];
+    } catch (Throwable) { /* Video 360 opsional */ }
 }
 /* Audit › Panorama & Hotspot › tab Darat / Drone. Panorama drone dikenali dengan aturan yang sama seperti Auto Hotspot Connect dan skin tur:
    nama file foto asli berawalan drone/udara (project.p2vr; judul drone sering kosong), judul berawalan Drone/Udara, tujuan hotspot ber-skin
    drone_icon_project, atau node drone yang dipilih di tab Data. Kunci = node ID huruf kecil. */
+__pm(1558);
 $auditAirNodes = [];
+__pm(1559);
 if ($auditResult !== null && $selectedPanoramas !== []) {
     $airKeys = [];
     foreach ($auditResult['hotspots'] as $airHotspot) {
@@ -1469,7 +1665,9 @@ if ($auditResult !== null && $selectedPanoramas !== []) {
 }
 /* Penanda panorama yang dipakai sebagai default (sama dengan tab Data): "Panorama awal" = <tour start> di pano.xml (atau panorama pertama),
    "Default drone" = node drone lokasi di global-database (dibuka saat ikon drone ditekan). Kunci = node ID huruf kecil. */
+__pm(1582);
 $auditDefaults = ['start' => '', 'drone' => '', 'droneOn' => false];
+__pm(1583);
 if ($auditResult !== null && $selectedPanoramas !== []) {
     $defaultNodeOf = static function (string $ref) use ($selectedPanoramas): string {
         $ref = strtolower(trim($ref));
@@ -1486,15 +1684,21 @@ if ($auditResult !== null && $selectedPanoramas !== []) {
     $auditDefaults['drone'] = $defaultNodeOf((string) (is_array($database[$auditId] ?? null) ? ($database[$auditId]['drone'] ?? '') : ''));
     $auditDefaults['droneOn'] = is_array($database[$auditId] ?? null) && ($database[$auditId]['has_drone'] ?? false) === true;
 }
+__pm(1599);
 $voiceAudioAvailability = [];
+__pm(1600);
 foreach ($languageRegistry as $code => $language) {
     $fileCode = $language['audio'];
     $voiceAudioAvailability[$code] = is_file($assetsBaseRoot . '/audio/' . $selectedId . '/' . $fileCode . '.mp3');
 }
 // Voice Over: sumber tiap audio (vo-info.json, engine rtx/elevenlabs) + apakah tombol RTX (OmniVoice di GPU server) bisa dipakai
+__pm(1605);
 require_once __DIR__ . '/includes/voice-rtx.php';
+__pm(1606);
 $voiceAudioMeta = [];
+__pm(1607);
 $voiceRtxState = ['available' => false, 'reason' => '', 'canInstall' => false];
+__pm(1608);
 if ($activeTab === 'voice') {
     try {
         $voiceAudioMeta = vrReadMeta($assetsBaseRoot, (string) $selectedId);
@@ -1502,9 +1706,13 @@ if ($activeTab === 'voice') {
         $voiceRtxState = ['available' => $voiceRtxOk, 'reason' => $voiceRtxWhy, 'canInstall' => !$voiceRtxOk && vrCanLaunchSetup()];
     } catch (Throwable $e) { $voiceRtxState['reason'] = $e->getMessage(); }
 }
+__pm(1615);
 $skinStatuses = [];
+__pm(1616);
 $video360Items = [];
+__pm(1617);
 $video360Root = $assetsBaseRoot . '/360/videos';
+__pm(1618);
 if (is_dir($video360Root)) foreach (new DirectoryIterator($video360Root) as $entry) {
     if ($entry->isDot() || !$entry->isDir()) continue;
     $videoId = $entry->getFilename();
@@ -1513,8 +1721,11 @@ if (is_dir($video360Root)) foreach (new DirectoryIterator($video360Root) as $ent
     $video360Items[$videoId] = ['ready' => is_file($manifest), 'bytes' => is_file($manifest) ? filesize($manifest) : 0, 'code' => 'javascript:window.GV360.open("' . $videoId . '");void(0)'];
 }
 uksort($video360Items, 'strnatcasecmp');
+__pm(1626);
 $video360HotspotState = null;   // tab Video 360 › Hotspot di Panorama (semua lokasi) dan tab Video › sub-tab Video 360 (lokasi yang dibuka): ikon video 360 di panorama tur (includes/video360-hotspots.php, assets/js/video360-hotspots.js)
+__pm(1627);
 $v360Mode = $activeTab === 'video' ? 'lokasi' : 'semua';
+__pm(1628);
 if (($activeTab === 'video360' || ($activeTab === 'video' && isset($detectedTours[$selectedId]))) && $detectedTours !== []) {
     require_once __DIR__ . '/includes/video360-hotspots.php';
     try {
@@ -1568,8 +1779,11 @@ if (($activeTab === 'video360' || ($activeTab === 'video' && isset($detectedTour
     }
 }
 // Inventaris Object Informasi & Video 360: dipakai tab Inventaris dan kartu ringkasan dashboard.
+__pm(1681);
 $inventoryObjects = [];
+__pm(1682);
 $inventoryVideos = [];
+__pm(1683);
 if (in_array($activeTab, ['dashboard', 'inventaris'], true)) {
   foreach ($detectedTours as $id => $tour) {
     // posisi WebElement tiap OI (untuk pratinjau di tab Inventaris): dicari lewat customnodeid maupun id panorama asli
@@ -1679,6 +1893,7 @@ if (in_array($activeTab, ['dashboard', 'inventaris'], true)) {
     unset($row);
   }
 }
+__pm(1792);
 if ($activeTab === 'skin') {
     $activeSkinTemplateHash = $activeSkinTemplateId !== '' ? $skinTemplates[$activeSkinTemplateId]['skinHash'] : '';
     $skinHashNames = array_column($skinTemplates, 'name', 'skinHash');
@@ -1693,18 +1908,26 @@ if ($activeTab === 'skin') {
         $skinStatuses[$id] = ['same' => $skinMatches && $loaderReady, 'skinMatches' => $skinMatches, 'loaderReady' => $loaderReady, 'currentTemplate' => $skinHashNames[$skinHash] ?? '', 'size' => is_file($skinFile) ? filesize($skinFile) : 0];
     }
 }
+__pm(1806);
 $dashboardTours = [];
+__pm(1807);
 $sidebarTourStatus = [];
+__pm(1808);
 $sidebarPinningStatus = [];
+__pm(1809);
 $selectedPinningInfo = null;
+__pm(1810);
 $selectedPackDir = null;
+__pm(1811);
 $cmsPackBaseDir = null;
+__pm(1812);
 try {
     if (!defined('SMART_HUB_INCLUDE_ONLY')) define('SMART_HUB_INCLUDE_ONLY', true);
     require_once __DIR__ . '/smart-hub.php';
     $cmsShSettings = shSettings($activeProject);
     $cmsPackBaseDir = rtrim((string) $cmsShSettings['path'], '/\\') . '/packs/' . $cmsShSettings['wilayah'];
 } catch (Throwable) { $cmsPackBaseDir = null; }
+__pm(1818);
 if ($activeTab === 'dashboard') {
     if (!defined('SMART_HUB_INCLUDE_ONLY')) define('SMART_HUB_INCLUDE_ONLY', true);
     require_once __DIR__ . '/smart-hub.php';
@@ -1733,7 +1956,7 @@ if ($activeTab === 'dashboard') {
     usort($dashboardTours, static fn(array $a, array $b): int => $a['score'] <=> $b['score'] ?: strnatcasecmp((string) $a['name'], (string) $b['name']));
 } elseif (!in_array($activeTab, ['config', 'languages', 'translations', 'custom', 'skin', 'smart', 'aihub', 'inspector', 'loading', 'dsd', 'versions', 'video360', 'inventaris'], true)) {   // tab tanpa daftar status per lokasi: jangan mengurai pano.xml semua tur
     foreach ($detectedTours as $id => $tour) {
-        $sidebarTourStatus[$id] = analyzeTourCompletion($projectRoot, $id, $tour, $database[$id] ?? [], $oiDatabase[$id] ?? [], false);
+        $sidebarTourStatus[$id] = cachedTourCompletion($projectRoot, $id, $tour, $database[$id] ?? [], $oiDatabase[$id] ?? []);
         try {
             $pDir = $cmsPackBaseDir !== null ? $cmsPackBaseDir . '/' . $id : null;
             $sidebarPinningStatus[$id] = hlDetectPinningChange($projectRoot . '/' . $tour['path'], null, $pDir);
@@ -1750,4 +1973,4 @@ function e(mixed $value): string
     return cmsEscape($value);
 }
 ?>
-<?php require __DIR__ . '/views/app.php';
+<?php __pm(88888); require __DIR__ . '/views/app.php';

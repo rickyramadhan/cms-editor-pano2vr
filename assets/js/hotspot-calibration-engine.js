@@ -117,7 +117,8 @@
     return out;
   }
   const hotspotRects = (div) => visibleRects(div);
-  const oiWrapper = (id) => { const c = document.getElementById(id); return c ? c.closest('.hotspot-wrapper') : null; };
+  // pembungkus pin Objek Info: di sebagian tur membungkus WebElement (closest), di tur Badung justru ada DI DALAM <div id=ElementNN> (querySelector)
+  const oiWrapper = (id) => { const c = document.getElementById(id); return c ? (c.closest('.hotspot-wrapper') || c.querySelector('.hotspot-wrapper')) : null; };
   function oiRects(id) {
     const w = oiWrapper(id), out = [];
     if (!w) return out;

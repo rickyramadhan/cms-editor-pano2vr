@@ -2,24 +2,27 @@
 /** Tab "URL Lokasi": daftar URL tur tiap lokasi + hotspot "lokasi terdekat" di panorama drone (lihat includes/lokasi-url.php, assets/js/lokasi-url.js). */
 $lku = $lokasiUrlState ?? ['db' => ['locations' => [], 'links' => []], 'tours' => [], 'selected' => $selectedId, 'tourBase' => '', 'drone' => ['node' => '', 'pan' => 0, 'tilt' => 0, 'fov' => 0], 'csrf' => ''];
 $lkuTotal = count((array) ($lku['db']['locations'] ?? []));
+$lkuListOnly = !empty($lkuListOnly);   // Panorama Editor › URL Lokasi: hanya Daftar URL; hotspot lokasi terdekat disunting di Editor Panorama
 ?>
 <?php $lkuNearbyFile = $projectRoot . '/smart-kit/frontends/badung-ui/css/badung-nearby.css'; $lkuMarkerCss = is_file($lkuNearbyFile) ? projectUrl('smart-kit/frontends/badung-ui/css/badung-nearby.css') . '?v=' . (int) @filemtime($lkuNearbyFile) : 'assets/css/lokasi-url-marker.css?v=' . (int) @filemtime(__DIR__ . '/../assets/css/lokasi-url-marker.css'); ?>
 <link rel="stylesheet" href="<?= e($lkuMarkerCss) ?>">
-<section class="card section lku" id="lku">
+<section class="<?= $lkuListOnly ? 'lku is-embedded' : 'card section lku' ?>" id="lku"<?= $lkuListOnly ? ' data-list-only="1"' : '' ?>>
     <div class="section-heading">
-        <div><span class="step">UL</span><div><h2>URL Lokasi</h2><p>Alamat tur tiap lokasi dan hotspot “lokasi terdekat” di panorama drone. Hotspot membuka tur tujuan di tab yang sama, dan bahasa pengunjung tetap terbawa.</p></div></div>
+        <?php if ($lkuListOnly): ?><div><p class="lku-embed-lead">Alamat tur tiap lokasi di project ini. Hotspot <b>lokasi terdekat</b> di panorama drone ditambah, digeser, dan dihapus di sub-tab <b>Editor Panorama</b>.</p></div>
+        <?php else: ?>        <div><span class="step">UL</span><div><h2>URL Lokasi</h2><p>Alamat tur tiap lokasi dan hotspot “lokasi terdekat” di panorama drone. Hotspot membuka tur tujuan di tab yang sama, dan bahasa pengunjung tetap terbawa.</p></div></div>
+        <?php endif; ?>
         <div class="object-head-actions"><button type="button" class="oi-load-btn" id="lkuLoadBtn" title="Pulihkan titik hotspot, URL, pemuat tur, dan judul di Terjemahan bila hilang (mis. setelah tur di-export ulang dari Pano2VR). Sumbernya memori CMS atau cadangan."><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 4v10"/><path d="m7.5 10 4.5 4.5 4.5-4.5"/><path d="M5 19h14"/></svg><span class="oi-load-label">Load Titik URL</span><b class="oi-load-count" hidden></b></button><button type="button" class="save object-save" id="lkuSave" title="Simpan URL Lokasi dan hotspot (Ctrl+S)" disabled><span class="oi-save-label">Simpan</span><kbd>Ctrl+S</kbd></button></div>
     </div>
     <div class="lku-online" id="lkuOnline" data-state="checking" role="status" aria-live="polite">
         <div class="lku-online-text"><b id="lkuOnlineTitle">Versi di server online</b><span id="lkuOnlineMsg">Memeriksa file yang dipakai server…</span></div>
         <button type="button" class="lku-online-btn" id="lkuOnlineBtn" disabled>Cek lagi</button>
     </div>
-    <div class="oi-subtabs" role="tablist" aria-label="Bagian URL Lokasi">
+    <div class="oi-subtabs" role="tablist" aria-label="Bagian URL Lokasi"<?= $lkuListOnly ? ' hidden' : '' ?>>
         <button type="button" role="tab" id="lkuTabHs" class="is-on" aria-selected="true" aria-controls="lkuPaneHs" data-lku-pane="hs">Hotspot Drone</button>
         <button type="button" role="tab" id="lkuTabUrl" aria-selected="false" aria-controls="lkuPaneUrl" data-lku-pane="url">Daftar URL<b><?= $lkuTotal ?></b></button>
     </div>
 
-    <div class="lku-pane" id="lkuPaneHs" role="tabpanel" aria-labelledby="lkuTabHs">
+    <div class="lku-pane" id="lkuPaneHs" role="tabpanel" aria-labelledby="lkuTabHs"<?= $lkuListOnly ? ' hidden' : '' ?>>
         <div class="lku-hs">
             <div class="lku-stage-col">
                 <div class="lku-stage-bar">
@@ -53,12 +56,12 @@ $lkuTotal = count((array) ($lku['db']['locations'] ?? []));
                     </div>
                 </form>
                 <div class="lku-links" id="lkuLinks"></div>
-                <p class="lku-note">Judul tiap hotspot masuk ke <a id="lkuAuditLink" href="?tab=audit&amp;lokasi=<?= e($selectedId) ?>">Audit › Terjemahan</a> untuk diterjemahkan ke bahasa lain.</p>
+                <p class="lku-note">Judul tiap hotspot masuk ke <a id="lkuAuditLink" href="?tab=terjemahan&amp;lokasi=<?= e($selectedId) ?>">Terjemahan</a> untuk diterjemahkan ke bahasa lain.</p>
             </aside>
         </div>
     </div>
 
-    <div class="lku-pane" id="lkuPaneUrl" role="tabpanel" aria-labelledby="lkuTabUrl" hidden>
+    <div class="lku-pane" id="lkuPaneUrl" role="tabpanel" aria-labelledby="lkuTabUrl"<?= $lkuListOnly ? '' : ' hidden' ?>>
         <div class="lku-bar">
             <input type="search" id="lkuSearch" placeholder="Cari judul atau alamat…" aria-label="Cari lokasi">
             <div class="lku-filters" role="group" aria-label="Saring daftar">

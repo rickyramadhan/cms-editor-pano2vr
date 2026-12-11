@@ -11,6 +11,7 @@
  * API: window.__HSLIVE.start({ select(id), move(id, pan, tilt), drop(id, pan, tilt), sceneLost() }), openScene(id), list(), select(id), focus(id), setPos(id, pan, tilt),
  *      setTitle(id, text), setHidden(id, on), addPreview(tempId, pan, tilt, title, skin, thumb, { kind: 'land'|'air'|'dg', inAir, dist }), removePreview(tempId), viewCenter(), stop(),
  *      setDist(id, distance3D) (ukuran: hotspot 3D tampak sebesar 1/distance3D), distOf(id)
+ *      Lapisan Editor Panorama: list() juga memuat Objek Info ("oi:<id>") dan lokasi terdekat ("near:<id>") dengan layer:true; setPos/focus/select/tarik berlaku juga untuk keduanya.
  */
 (function () {
   'use strict';
@@ -22,13 +23,45 @@
   const P = () => window.pano;
   const norm = (p) => ((p + 180) % 360 + 360) % 360 - 180;
   const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
+  const V360_PREFIX = '__v360_';   // hotspot pemutar untuk ikon Video 360 yang digambar editor (lihat blok Video 360)
 
   let cb = {}, scene = '', selected = null, drag = null, selRaf = 0, watch = 0, started = false, aiming = false, aimBack = null;
   const previews = new Set();   // id hotspot pratinjau (belum ada di pano.xml)
 
-  const ids = () => P().getPointHotspotIds().filter((id) => !String(id).startsWith('bdg_loc_'));   // hotspot "lokasi terdekat" (nearby-locs.js) bukan hotspot pano.xml: tak boleh ikut disunting/disimpan
+  const ids = () => P().getPointHotspotIds().filter((id) => !String(id).startsWith('bdg_loc_') && !String(id).startsWith(V360_PREFIX));   // + ikon Video 360 milik editor (lapisan sendiri)   // hotspot "lokasi terdekat" (nearby-locs.js) bukan hotspot pano.xml: tak boleh ikut disunting/disimpan
   const divOf = (id) => { try { return P().getHotspot(id)?.div || null; } catch (e) { return null; } };
-  const idFromPath = (path) => { for (const id of ids()) { const d = divOf(id); if (d && path.includes(d)) return id; } return null; };
+
+  /* ---------- lapisan lain (Editor Panorama gabungan) ----------
+     Objek Info (WebElement pano.xml) dan "lokasi terdekat" (URL Lokasi, panorama drone) bukan point hotspot, jadi tidak dikenal pano.getHotspot.
+     Keduanya diambil dari pengumpul mesin kalibrasi (E._collect), yang sudah tahu cara membaca + menggeser posisinya di tur.
+     Id di editor: "oi:<id WebElement>" dan "near:<id lokasi tujuan>". Hanya posisi yang bisa diubah di sini. */
+  let layers = new Map();
+  const isLayer = (id) => layers.has(id);
+  function collectLayers() {
+    layers = new Map();
+    let all = []; try { all = E._collect(); } catch (e) { all = []; }
+    for (const it of all) {
+      if (it.source === 'webelement') layers.set('oi:' + it.id, it);
+      else if (it.source === 'lokasi') layers.set('near:' + it.id, it);
+    }
+    for (const [id, v] of v360) layers.set(id, v);
+  }
+  function layerEls(id) {   // elemen tampilan lapisan (untuk mengenali klik): pembungkus pin Objek Info / kartu lokasi terdekat
+    const it = layers.get(id); if (!it) return [];
+    if (it.source === 'webelement') {   // bagian pin yang bisa diklik (papan judul, titik, garis, tombol); bukan pembungkusnya yang selebar layar
+      const c = document.getElementById(it.id); if (!c) return [];
+      const root = c.closest('.hotspot-wrapper') || c;   // pembungkus di luar WebElement (tur lama) atau di dalamnya (Badung)
+      return [...root.querySelectorAll('.oi-plate, .tour-svg-dot, .tour-svg-path, .oi-pulse'), ...(document.getElementById('btn-' + it.id) ? [document.getElementById('btn-' + it.id)] : [])];
+    }
+    if (it.source === 'v360') { const d = it.el || divOf(it.hs); return d ? [d] : []; }
+    return [...document.querySelectorAll('#bdg-locs .bdg-loc, .bdg-loc-root .bdg-loc')].filter((a) => (a.querySelector('.bdg-loc__t b')?.textContent || '').trim() === it.label);
+  }
+  const idFromPath = (path) => {
+    for (const id of ids()) { const d = divOf(id); if (d && path.includes(d)) return id; }
+    for (const id of layers.keys()) if (layerEls(id).some((d) => path.includes(d))) return id;
+    return null;
+  };
+  const posOf = (id) => { const it = layers.get(id); if (it) return { pan: Number(it.pan), tilt: Number(it.tilt) }; const h = P().getHotspot(id); return h ? { pan: Number(h.pan), tilt: Number(h.tilt) } : null; };
 
   /* label judul pada HUD: Badung (.bl/.tt di .bdg-hs), Jakarta (.jk-hs__name/.jk-lh__title), dan elemen teks bawaan skin Pano2VR */
   function setLabel(root, text) {
@@ -55,6 +88,8 @@
       const h = P().getHotspot(id); if (!h) continue;
       out.push({ id, title: String(h.title || ''), url: String(h.url || ''), target: String(h.target || ''), skin: String(h.skinid || ''), pan: Number(h.pan), tilt: Number(h.tilt), kind: kindOf(h.div, h.skinid), d3: h.use3D ? Number(h.distance3D) || 0 : 0 });
     }
+    collectLayers();
+    for (const [id, it] of layers) out.push({ id, layer: true, rawId: String(it.id), slug: String(it.sourceSlug || ''), title: String(it.label || it.id), url: '', target: '', skin: '', pan: Number(it.pan), tilt: Number(it.tilt), kind: it.source === 'webelement' ? 'oi' : it.source === 'v360' ? 'v360' : 'near', video: it.video || '', d3: 0 });
     return out;
   }
 
@@ -70,9 +105,10 @@
   }
   function selLoop() {
     const box = layer().firstElementChild;
-    const d = selected ? divOf(selected) : null;
+    const lay = selected ? layers.get(selected) : null;
+    const d = selected && !lay ? divOf(selected) : null;
     let u = null;
-    if (d) { try { const rs = E._visibleRects(d); if (rs.length) u = rs.reduce((a, r) => ({ l: Math.min(a.l, r.l), t: Math.min(a.t, r.t), r: Math.max(a.r, r.r), b: Math.max(a.b, r.b) })); } catch (e) { /* hotspot sedang dibangun ulang */ } }
+    if (lay || d) { try { const rs = lay ? lay.rects() : E._visibleRects(d); if (rs.length) u = rs.reduce((a, r) => ({ l: Math.min(a.l, r.l), t: Math.min(a.t, r.t), r: Math.max(a.r, r.r), b: Math.max(a.b, r.b) })); } catch (e) { /* hotspot sedang dibangun ulang */ } }
     if (!u) box.style.display = 'none';
     else { box.style.display = 'block'; box.style.left = (u.l - 6) + 'px'; box.style.top = (u.t - 6) + 'px'; box.style.width = (u.r - u.l + 12) + 'px'; box.style.height = (u.b - u.t + 12) + 'px'; }
     selRaf = requestAnimationFrame(selLoop);
@@ -93,8 +129,9 @@
     if (e.altKey) { if (e.type === 'pointerdown' && cb.follow) cb.follow(id); return; }   // Alt+klik: editor pindah ke panorama tujuan hotspot ini
     select(id);
     if (e.type !== 'pointerdown') return;   // mousedown/touchstart susulan hanya ditahan agar panorama tidak ikut bergeser
-    const h = P().getHotspot(id), first = angles(e.clientX, e.clientY);
-    drag = { id, x: e.clientX, y: e.clientY, pan: Number(h.pan), tilt: Number(h.tilt), first, tiltOffset: Number(h.tilt) - Number(first.tilt), moved: false, cur: null };
+    const h = posOf(id), first = angles(e.clientX, e.clientY);
+    if (!h) return;
+    drag = { id, x: e.clientX, y: e.clientY, pan: h.pan, tilt: h.tilt, first, tiltOffset: h.tilt - Number(first.tilt), moved: false, cur: null };
     try { P().stopAutorotate && P().stopAutorotate(); P().setLocked(true); } catch (err) { /* lanjut */ }
     document.body.classList.add('__hslive_drag');
   }
@@ -105,7 +142,7 @@
     const a = angles(e.clientX, e.clientY);
     const pan = drag.pan - norm(Number(a.pan) - Number(drag.first.pan)), tilt = clamp(Number(a.tilt) + drag.tiltOffset, -90, 90);
     drag.cur = { pan, tilt };
-    P().updateHotspot(drag.id, pan, tilt); syncLen(drag.id, tilt);
+    setPos(drag.id, pan, tilt);
     if (cb.move) cb.move(drag.id, pan, tilt);
   }
   function onUp() {
@@ -156,7 +193,7 @@
   }
 
   async function openScene(id) {
-    scene = id; selected = null; previews.clear();
+    scene = id; selected = null; previews.clear(); for (const it of [...v360.values()]) v360Remove(it.id);   // ikon Video 360 dipasang ulang editor per panorama
     const here = window.SmartKit.scenes.cur() === id;   // tur memang dibuka di panorama ini (mis. panorama awal): cukup jeda singkat
     if (window.SmartKit.scenes.go(id) === false) throw new Error('Panorama ' + id + ' tidak ada di tur ini.');
     await sleep(here ? 700 : 2600);
@@ -193,10 +230,14 @@
   }
 
   async function focus(id) {
-    const h = P().getHotspot(id); if (!h) return;
-    P().setPan(Number(h.pan)); P().setTilt(Number(h.tilt)); await frames(3);
+    const h = posOf(id); if (!h) return;
+    P().setPan(h.pan); P().setTilt(h.tilt); await frames(3);
   }
-  function setPos(id, pan, tilt) { P().updateHotspot(id, pan, tilt); syncLen(id, tilt); }
+  function setPos(id, pan, tilt) {
+    const lay = layers.get(id);
+    if (lay) { try { lay.move(pan, tilt); } catch (e) { /* lapisan sedang dibangun ulang */ } return; }
+    P().updateHotspot(id, pan, tilt); syncLen(id, tilt);
+  }
   function setTitle(id, text) { setLabel(divOf(id), text); }
   function setHidden(id, on) { const d = divOf(id); if (d) d.dataset.hsliveHidden = on ? '1' : ''; }
 
@@ -265,5 +306,114 @@
   function removePreview(tempId) { previews.delete(tempId); try { P().removeHotspot(tempId); } catch (e) { /* sudah hilang */ } if (selected === tempId) selected = null; }
   function viewCenter() { return { pan: Number(P().getPan()), tilt: Number(P().getTilt()) }; }
 
-  window.__HSLIVE = { version: 1, start, stop, isStarted: () => started, aimStart, aimEnd, isAiming: () => aiming, view, altHint, openScene, list, select: (id) => select(id, true), focus, setPos, setTitle, setHidden, setThumb: (id, thumb) => setThumb(divOf(id), thumb), addPreview, removePreview, viewCenter, setDist: use3d, distOf };
+  /* ---------- Video 360 (Editor Panorama) ----------
+     Runtime tur (badung-ui js/video360-spots.js) menggambar ikon video dari hotspots.json di lapisan #bdg-v360 tanpa cara menggesernya dari luar.
+     Selama mengedit, lapisan itu disembunyikan dan editor menggambar sendiri ikon yang sama (kelas .bdg-v360 asli, jadi gaya CSS tur berlaku)
+     sebagai hotspot 3D pemutar (jarak 640 = D3 runtime), sehingga bisa dipilih + ditarik seperti hotspot lain. Id editor "v360:<kunci>". */
+  const v360 = new Map();
+  const V360_D3 = 640;
+  const V360_ICON = '<svg class="bdg-v360__ic" viewBox="0 0 64 64" aria-hidden="true" focusable="false"><g class="bdg-v360__orb"><path d="M32 4a28 28 0 1 1-24.25 14" fill="none" stroke="#fff" stroke-width="3" stroke-linecap="round"/></g><circle cx="32" cy="32" r="20" fill="#fff"/><path d="M27.5 23.5v17l13.5-8.5z" fill="#1a5cff"/></svg>';
+  function v360Style() {
+    if (document.getElementById('__hslive_v360')) return;
+    const st = document.createElement('style'); st.id = '__hslive_v360';
+    st.textContent = '#bdg-v360, #jk-v360 { display: none !important; } .__hslive-v360 { --k: 1; --kt: 1; position: absolute; left: 0; top: 0; width: 1px; height: 1px; pointer-events: auto; font-family: "Plus Jakarta Sans", system-ui, -apple-system, "Segoe UI", sans-serif; } .__hslive-v360.in-air { --k: .6; --kt: .8; } .__hslive-v360.is-jk { --k: 1; } @media (max-width: 1100px) { .__hslive-v360.is-jk { --k: .82; } }'   // variabel ukuran runtime dipasang di #bdg-v360, jadi disalin ke ikon editor
+      + '.__hslive-v360.no-kit .bdg-v360 { position: absolute; left: -26px; top: -26px; width: 52px; height: 52px; padding: 0; border: 0; border-radius: 50%; background: #1a5cff; box-shadow: 0 4px 14px rgba(0,0,0,.45); }'
+      + '.__hslive-v360.no-kit .bdg-v360__hd, .__hslive-v360.no-kit .bdg-v360__im, .__hslive-v360.no-kit .bdg-v360__q { display: none; }';
+    document.head.append(st);
+  }
+  /* Tur Jakarta (frontends/jakarta/js/video360.js) menggambar kartunya sendiri di #jk-v360 (kartu foto + judul + "Video 360° · durasi" + garis + titik),
+     jarak 3D 700. Editor memakai markup + kelas yang sama supaya yang digeser adalah kartu yang sama persis dengan tur; #jk-v360 disembunyikan. */
+  const isJk = () => document.documentElement.dataset.smtFrontend === 'jakarta' || !!document.getElementById('jk-v360');
+  const JK_PLAY = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M8 5.5v13l11-6.5z" fill="currentColor"/></svg>';
+  const JK_360 = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 12a9 9 0 1 1-3.2-6.9"/><path d="M21 4v4.5h-4.5"/><path d="M10 8.8v6.4l5.2-3.2z" fill="currentColor"/></svg>';
+  function v360NodeJk(title, thumb, dur) {
+    const root = document.createElement('div'); root.className = 'ggskin smt-pin-root jk-v360-root __hslive-v360 is-jk';
+    const ref = document.querySelector('#jk-v360 .jk-v360');   // kartu asli di panorama ini (bila ada): ikon + teks jenis sesuai bahasa tur
+    const pl = ref?.querySelector('.jk-v360__pl')?.innerHTML || JK_PLAY, bd = ref?.querySelector('.jk-v360__bd')?.innerHTML || JK_360 + '<i>360°</i>';
+    root.innerHTML = '<button type="button" class="jk-v360" tabindex="-1"><span class="jk-v360__card"><span class="jk-v360__im"><img alt="" decoding="async" draggable="false"></span><span class="jk-v360__pl">' + pl + '</span><span class="jk-v360__bd">' + bd + '</span>'
+      + '<span class="jk-v360__tx"><b class="jk-v360__t"></b><small><span class="jk-v360__k"></span><span class="jk-v360__d"></span></small></span></span><span class="jk-v360__line"></span><span class="jk-v360__dot"></span></button>';
+    root.querySelector('.jk-v360__t').textContent = title || '';
+    root.querySelector('.jk-v360__k').textContent = (ref?.querySelector('.jk-v360__k')?.textContent || 'Video 360°');
+    const d = root.querySelector('.jk-v360__d'); d.textContent = dur || ''; d.hidden = !dur;
+    const img = root.querySelector('img'); img.addEventListener('error', () => root.querySelector('.jk-v360').classList.add('no-img')); if (thumb) img.src = thumb;
+    return root;
+  }
+  function v360Node(title, thumb, dur) {
+    if (isJk()) return v360NodeJk(title, thumb, dur);
+    const root = document.createElement('div'); root.className = 'ggskin smt-pin-root bdg-v360-root __hslive-v360';
+    const ic = document.querySelector('#bdg-v360 .bdg-v360__ic');   // ikon asli tur bila ada
+    root.innerHTML = '<button type="button" class="bdg-v360" tabindex="-1"><span class="bdg-v360__hd"><b class="bdg-v360__t"></b></span><span class="bdg-v360__c"><span class="bdg-v360__im"><img alt="" decoding="async" draggable="false"></span><span class="bdg-v360__bk"></span>' + (ic ? ic.outerHTML : V360_ICON) + '</span><span class="bdg-v360__q"></span></button>';
+    root.querySelector('.bdg-v360__t').textContent = title || '';
+    const img = root.querySelector('img'); img.addEventListener('error', () => root.querySelector('.bdg-v360').classList.add('no-img')); if (thumb) img.src = thumb;
+    const kit = [...document.styleSheets].some((sh) => { try { return /video360|badung-ui/.test(sh.href || ''); } catch (e) { return false; } });
+    if (!kit) root.classList.add('no-kit');
+    if (document.querySelector('.bdg-hs.in-air')) root.classList.add('in-air');   // panorama drone: diperkecil seperti runtime   // tur tanpa gaya ikon Video 360: titik biru sederhana
+    return root;
+  }
+  /* Jakarta: hotspot 3D pemutar tidak bisa dipakai (pemutar tur Jakarta menyembunyikan yang di depan kamera), jadi kartu digambar di lapisan
+     editor sendiri dengan rumus yang sama persis dengan video360.js Jakarta (place(): perspektif + rotasi kamera + rotasi hotspot + DIST3D 700). */
+  const JK_D3 = 700;
+  const jkDir = (pan, tilt) => { const a = pan * Math.PI / 180, t = tilt * Math.PI / 180; return [-Math.sin(a) * Math.cos(t), Math.sin(t), Math.cos(a) * Math.cos(t)]; };
+  let jkLayer = null, jkRaf = 0, jkKey = '';
+  function jkEnsure() {
+    if (jkLayer && jkLayer.isConnected) return jkLayer;
+    const hs = document.getElementById('smt-pinlayer') || document.getElementById('hotspots') || document.querySelector('#container');
+    if (!hs || !hs.parentNode) return null;
+    jkLayer = document.createElement('div'); jkLayer.id = '__hslive_jkv360';
+    jkLayer.style.cssText = 'position:absolute;left:0;top:0;width:100%;height:100%;overflow:hidden;pointer-events:none;z-index:8;font-family:"Plus Jakarta Sans",system-ui,-apple-system,"Segoe UI",sans-serif';
+    hs.parentNode.insertBefore(jkLayer, hs.nextSibling);
+    if (!jkRaf) jkRaf = requestAnimationFrame(jkPlace);
+    return jkLayer;
+  }
+  function jkPlace() {
+    jkRaf = requestAnimationFrame(jkPlace);
+    const p = window.pano, list = [...v360.values()].filter((it) => it.el); if (!p || !list.length || !jkLayer) return;
+    const box = document.getElementById('container') || document.body, W = box.clientWidth, H = box.clientHeight; if (!W || !H) return;
+    const pan = p.getPan(), tilt = p.getTilt(), vf = p.getVFov();
+    const key = pan + '|' + tilt + '|' + vf + '|' + W + '|' + H + '|' + list.map((it) => it.pan + ',' + it.tilt).join(';');
+    if (key === jkKey) return; jkKey = key;
+    if (jkLayer.style.width !== W + 'px' || jkLayer.style.height !== H + 'px') { jkLayer.style.width = W + 'px'; jkLayer.style.height = H + 'px'; }   // induk (#viewport) tingginya 0: ukuran 100% memotong kartu
+    const f = jkDir(pan, tilt), pr = pan * Math.PI / 180, r = [Math.cos(pr), 0, Math.sin(pr)];
+    const u = [f[1] * r[2] - f[2] * r[1], f[2] * r[0] - f[0] * r[2], f[0] * r[1] - f[1] * r[0]];
+    const ty = Math.tan(vf * Math.PI / 360), tx = ty * W / H;
+    const d = ((H / 2) / Math.tan(vf * Math.PI / 360)).toFixed(3), roll = Number(p.getRoll && p.getRoll()) || 0;
+    for (const it of list) {
+      const v = jkDir(it.pan, it.tilt), z = v[0] * f[0] + v[1] * f[1] + v[2] * f[2];
+      if (z < 0.08) { it.el.style.visibility = 'hidden'; continue; }
+      const x = (v[0] * r[0] + v[1] * r[1] + v[2] * r[2]) / z / tx, y = (v[0] * u[0] + v[1] * u[1] + v[2] * u[2]) / z / ty;
+      if (Math.abs(x) > 1.5 || Math.abs(y) > 1.6) { it.el.style.visibility = 'hidden'; continue; }
+      it.el.style.visibility = it.el.dataset.hsliveHidden === '1' ? 'hidden' : '';
+      it.el.style.left = (W / 2) + 'px'; it.el.style.top = (H / 2) + 'px';
+      it.el.style.transform = `perspective(${d}px) translate3d(0px, 0px, ${d}px) rotateZ(${roll}deg) rotateX(${tilt}deg) rotateY(${-pan}deg) rotateY(${it.pan}deg) rotateX(${-it.tilt}deg) translate3d(0px, 0px, ${-JK_D3}px)`;
+    }
+  }
+  function v360Add(key, video, title, thumb, pan, tilt, dur) {
+    v360Style();
+    const id = 'v360:' + key, hs = V360_PREFIX + key;
+    const it = { source: 'v360', id: key, hs, video, label: title || video, pan: Number(pan), tilt: Number(tilt), el: null };
+    const L = isJk() ? jkEnsure() : null;
+    if (L) {
+      const node = v360Node(title, thumb, dur); node.style.cssText = 'position:absolute;left:0;top:0;width:0;height:0;pointer-events:none;transform-origin:0 0';
+      L.append(node); it.el = node; jkKey = '';
+      it.move = (p, t) => { it.pan = p; it.tilt = t; jkKey = ''; jkPlace(); cancelAnimationFrame(jkRaf); jkRaf = requestAnimationFrame(jkPlace); };
+      it.rects = () => E._visibleRects(it.el);
+    } else {
+      try { P().removeHotspot(hs); } catch (e) { /* belum ada */ }
+      P().addHotspot(hs, pan, tilt, v360Node(title, thumb, dur));
+      use3d(hs, V360_D3);   // jarak 3D runtime Badung (D3 640)
+      it.move = (p, t) => { P().updateHotspot(hs, p, t); it.pan = p; it.tilt = t; };
+      it.rects = () => { const d = divOf(hs); return d ? E._visibleRects(d) : []; };
+    }
+    v360.set(id, it); layers.set(id, it);
+    return id;
+  }
+  function v360Remove(key) { const id = 'v360:' + key, it = v360.get(id); if (!it) return; if (it.el) it.el.remove(); else try { P().removeHotspot(it.hs); } catch (e) { /* sudah hilang */ } v360.delete(id); layers.delete(id); if (selected === id) selected = null; }
+  function v360Set(list) {   // ganti semua ikon Video 360 panorama ini: [{ key, video, title, thumb, pan, tilt, hidden }]
+    v360Style();   // lapisan runtime #bdg-v360 disembunyikan juga bila panorama ini (sekarang) tanpa ikon
+    for (const it of [...v360.values()]) v360Remove(it.id);
+    for (const s of list || []) { v360Add(s.key, s.video, s.title, s.thumb, s.pan, s.tilt, s.duration); if (s.hidden) v360Hidden(s.key, true); }
+  }
+  function v360Hidden(key, on) { const it = v360.get('v360:' + key), d = it && (it.el || divOf(it.hs)); if (d) d.dataset.hsliveHidden = on ? '1' : ''; jkKey = ''; }
+
+  window.__HSLIVE = { version: 3, start, stop, isLayer, isStarted: () => started, aimStart, aimEnd, isAiming: () => aiming, view, altHint, openScene, list, select: (id) => select(id, true), focus, setPos, setTitle, setHidden, setThumb: (id, thumb) => setThumb(divOf(id), thumb), addPreview, removePreview, viewCenter, setDist: use3d, distOf, v360Set, v360Add, v360Remove, v360Hidden, refreshLayers: collectLayers };
 })();

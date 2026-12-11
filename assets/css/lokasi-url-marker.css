@@ -5,16 +5,16 @@
    Desktop (>=1150): .55 (~81px) · Tablet (<=1149): .48 (~71px) · Mobile (<=640): .42 (~62px).
    Skala 3D dikunci dalam rentang aman oleh nearby-locs.js sehingga tidak membesar ekstrem saat zoom/FOV berubah.
    Salinan pratinjau CMS: assets/css/lokasi-url-marker.css + .lku-pano di cms-refine.css. */
-#bdg-locs { --lk: .55; position: absolute; left: 0; top: 0; width: 100%; height: 100%; overflow: hidden; pointer-events: none; z-index: 8; font-family: "Plus Jakarta Sans", system-ui, -apple-system, "Segoe UI", sans-serif; transition: opacity .3s; }
-@media (max-width: 1149px) { #bdg-locs { --lk: .48; } }
-@media (max-width: 640px) { #bdg-locs { --lk: .42; } }
+#bdg-locs { --lk: .605; position: absolute; left: 0; top: 0; width: 100%; height: 100%; overflow: hidden; pointer-events: none; z-index: 8; font-family: "Plus Jakarta Sans", system-ui, -apple-system, "Segoe UI", sans-serif; transition: opacity .3s; }
+@media (max-width: 1149px) { #bdg-locs { --lk: .528; } }
+@media (max-width: 640px) { #bdg-locs { --lk: .462; } }
 /* ikut aturan lapisan pin: UI disembunyikan, mode fokus Objek Info, navigasi "Arahkan saya", pengalaman penuh */
 body.smt-ui-off #bdg-locs, body.smt-xp #bdg-locs, html.oi-fokus #bdg-locs, html.bdg-ui.bdg-nav #bdg-locs { opacity: 0 !important; pointer-events: none !important; }
 #bdg-locs .bdg-loc-root { position: absolute; left: 0; top: 0; width: 0; height: 0; pointer-events: none; will-change: transform; }
 /* hotspot pemutar asli (js/nearby-locs.js memakai pano.addHotspot): wadah-nya = .bdg-loc-root di dalam <div> hotspot pemutar, bukan #bdg-locs; skala --lk, font, dan aturan sembunyi sama */
-.bdg-loc-root { --lk: .55; position: absolute; left: 0; top: 0; width: 0; height: 0; pointer-events: none; font-family: "Plus Jakarta Sans", system-ui, -apple-system, "Segoe UI", sans-serif; transition: opacity .3s; }
-@media (max-width: 1149px) { .bdg-loc-root { --lk: .48; } }
-@media (max-width: 640px) { .bdg-loc-root { --lk: .42; } }
+.bdg-loc-root { --lk: .605; position: absolute; left: 0; top: 0; width: 0; height: 0; pointer-events: none; font-family: "Plus Jakarta Sans", system-ui, -apple-system, "Segoe UI", sans-serif; transition: opacity .3s; }
+@media (max-width: 1149px) { .bdg-loc-root { --lk: .528; } }
+@media (max-width: 640px) { .bdg-loc-root { --lk: .462; } }
 body.smt-ui-off .bdg-loc-root, body.smt-xp .bdg-loc-root, html.oi-fokus .bdg-loc-root, html.bdg-ui.bdg-nav .bdg-loc-root { opacity: 0 !important; pointer-events: none !important; }
 
 .bdg-loc { position: absolute; left: 0; top: 0; width: 0; height: 0; display: block; color: #fff; text-decoration: none; pointer-events: none; outline: none; -webkit-tap-highlight-color: transparent; transition: opacity .22s ease; }

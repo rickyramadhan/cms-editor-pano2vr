@@ -86,7 +86,7 @@
     </aside>
     <div class="cms-navigation-scrim" id="cmsNavigationScrim" hidden></div>
     <main class="shell">
-    <?php $tabLabels = ['dashboard'=>'Dashboard','languages'=>'Manajemen Bahasa','translations'=>'Translation Center','lokasi'=>'Data Lokasi','voice'=>'Voice Over','video'=>'Video','audit'=>'Audit','object'=>'Object Informasi','urlloc'=>'URL Lokasi','video360'=>'Video 360','inventaris'=>'Inventaris OI & Video 360','custom'=>'Custom CSS','skin'=>'Template Skin','smart'=>'Smart Hub','aihub'=>'AI Guide Hub','inspector'=>'Inspector','loading'=>'Optimasi Loading','dsd'=>'Export DSD','versions'=>'Versi & Deploy']; $pageLabel = $tabLabels[$activeTab] ?? 'Data Lokasi'; ?>
+    <?php $tabLabels = ['dashboard'=>'Dashboard','languages'=>'Manajemen Bahasa','translations'=>'Translation Center','lokasi'=>'Data Lokasi','voice'=>'Voice Over','video'=>'Video','audit'=>($locTab === 'terjemahan' ? 'Terjemahan' : 'Panorama Editor'),'object'=>'Object Informasi','urlloc'=>'URL Lokasi','video360'=>'Video 360','inventaris'=>'Inventaris OI & Video 360','custom'=>'Custom CSS','skin'=>'Template Skin','smart'=>'Smart Hub','aihub'=>'AI Guide Hub','inspector'=>'Inspector','loading'=>'Optimasi Loading','dsd'=>'Export DSD','versions'=>'Versi & Deploy']; $pageLabel = $tabLabels[$activeTab] ?? 'Data Lokasi'; ?>
     <header class="topbar">
         <button type="button" class="cms-menu-button" id="openCmsNavigation" aria-controls="cmsNavigation" aria-expanded="false" aria-label="Buka menu"><i data-lucide="menu" aria-hidden="true"></i></button>
         <div class="cms-page-heading"><nav class="cms-breadcrumbs" aria-label="Breadcrumb"><a href="?tab=dashboard">CMS Virtual Tour</a><span>/</span><span aria-current="page"><?= e($pageLabel) ?></span></nav><h1><?= e($pageLabel) ?></h1><small><?= e($activeProject['name']) ?></small></div>
@@ -180,34 +180,35 @@
                 <a<?= $tabTopic('data') ?> class="<?= $activeTab === 'lokasi' ? 'active' : '' ?>" href="?tab=lokasi&amp;lokasi=<?= e($selectedId) ?>" <?= $activeTab === 'lokasi' ? 'aria-current="page"' : '' ?>><i data-lucide="file-text" aria-hidden="true"></i><span><small>Konten</small>Data</span><?= $tabFlag('data') ?></a>
                 <a<?= $tabTopic('voice') ?> class="<?= $activeTab === 'voice' ? 'active' : '' ?> <?= isset($database[$selectedId]) ? '' : 'disabled' ?>" href="?tab=voice&amp;lokasi=<?= e($selectedId) ?>" <?= $activeTab === 'voice' ? 'aria-current="page"' : '' ?>><i data-lucide="audio-lines" aria-hidden="true"></i><span><small>Media</small>Voice Over</span><?= $tabFlag('voice') ?></a>
                 <a<?= $tabTopic('video') ?> class="<?= $activeTab === 'video' ? 'active' : '' ?> <?= isset($detectedTours[$selectedId]) ? '' : 'disabled' ?>" href="?tab=video&amp;lokasi=<?= e($selectedId) ?>" <?= $activeTab === 'video' ? 'aria-current="page"' : '' ?>><i data-lucide="video" aria-hidden="true"></i><span><small>Media</small>Video</span><?= $tabFlag('video') ?></a>
-                <a<?= $tabTopic('audit') ?> class="<?= $activeTab === 'audit' ? 'active' : '' ?> <?= isset($detectedTours[$selectedId]) ? '' : 'disabled' ?>" href="?tab=audit&amp;lokasi=<?= e($selectedId) ?>" <?= $activeTab === 'audit' ? 'aria-current="page"' : '' ?>><i data-lucide="clipboard-check" aria-hidden="true"></i><span><small>Peralatan</small>Audit</span><?= $tabFlag('audit') ?></a>
+                <a<?= $tabTopic('audit') ?> class="<?= $locTab === 'panorama' ? 'active' : '' ?> <?= isset($detectedTours[$selectedId]) ? '' : 'disabled' ?>" href="?tab=panorama&amp;lokasi=<?= e($selectedId) ?>" <?= $locTab === 'panorama' ? 'aria-current="page"' : '' ?> title="Editor Panorama (tur asli), daftar panorama &amp; hotspot pano.xml, dan URL Lokasi"><i data-lucide="rotate-3d" aria-hidden="true"></i><span><small>Panorama</small>Panorama Editor</span><?= $tabFlag('audit') ?></a>
+                <a class="<?= $locTab === 'terjemahan' ? 'active' : '' ?> <?= isset($detectedTours[$selectedId]) ? '' : 'disabled' ?>" href="?tab=terjemahan&amp;lokasi=<?= e($selectedId) ?>" <?= $locTab === 'terjemahan' ? 'aria-current="page"' : '' ?>><i data-lucide="languages" aria-hidden="true"></i><span><small>Konten</small>Terjemahan</span></a>
                 <a<?= $tabTopic('object') ?> class="<?= $activeTab === 'object' ? 'active' : '' ?> <?= isset($database[$selectedId]) ? '' : 'disabled' ?>" href="?tab=object&amp;lokasi=<?= e($selectedId) ?>" <?= $activeTab === 'object' ? 'aria-current="page"' : '' ?>><i data-lucide="scan-search" aria-hidden="true"></i><span><small>Konten</small>Object Informasi</span><?= $tabFlag('object') ?></a>
-                <a class="<?= $activeTab === 'urlloc' ? 'active' : '' ?>" href="?tab=urlloc&amp;lokasi=<?= e($selectedId) ?>" <?= $activeTab === 'urlloc' ? 'aria-current="page"' : '' ?>><i data-lucide="map-pinned" aria-hidden="true"></i><span><small>Konten</small>URL Lokasi</span></a>
                 <a class="<?= $activeTab === 'kalibrasi' ? 'active' : '' ?> <?= isset($detectedTours[$selectedId]) ? '' : 'disabled' ?>" href="?tab=kalibrasi&amp;lokasi=<?= e($selectedId) ?>" <?= $activeTab === 'kalibrasi' ? 'aria-current="page"' : '' ?>><i data-lucide="crosshair" aria-hidden="true"></i><span><small>Panorama</small>Kalibrasi</span></a>
                 <a class="location-tab-project <?= $activeTab === 'skin' ? 'active' : '' ?>" href="?tab=skin&amp;lokasi=<?= e($selectedId) ?>" <?= $activeTab === 'skin' ? 'aria-current="page"' : '' ?>><i data-lucide="panel-top" aria-hidden="true"></i><span><small>Project</small>Template Skin</span></a>
             </nav>
             <?php if ($selectedId !== 'baru' && isset($detectedTours[$selectedId])): ?><a class="location-local-tour" href="<?= e(projectUrl(trim($detectedTours[$selectedId]['path'], '/') . '/')) ?>" target="_blank" rel="noopener"><i data-lucide="external-link" aria-hidden="true"></i><span>Kunjungi tur lokal</span></a><?php endif; ?>
             </div>
             <?php if (is_array($selectedPinningInfo ?? null) && !empty($selectedPinningInfo['hasChange'])): ?>
-            <div class="memory-banner is-pinning" id="hsPinningBanner" role="status">
-                <div class="memory-banner-head">
-                    <span class="memory-icon is-pinning" aria-hidden="true">!</span>
-                    <div>
-                        <strong>Export baru Pano2VR terdeteksi — wajib update Smart Hub &amp; Optimasi Loading</strong>
-                        <small><?= e($selectedPinningInfo['summaryText'] !== '' ? $selectedPinningInfo['summaryText'] . ' · ' : '') ?>Export ulang Pano2VR dapat menimpa skin, Smart Kit, dan patch <code>pano2vr_player.js</code>. Jalankan <b>Update Skin + Smart Kit</b> di Smart Hub lalu <b>Optimasi Loading</b> (Video 360, Object Info, dan URL Konten tetap aman).</small>
+            <div class="memory-banner is-pinning pin-banner" id="hsPinningBanner" role="status">
+                <div class="pin-banner-main">
+                    <span class="pin-banner-icon" aria-hidden="true"><i data-lucide="triangle-alert"></i></span>
+                    <div class="pin-banner-text">
+                        <strong>Ada export baru dari Pano2VR</strong>
+                        <p>Perbarui <b>Smart Hub</b>, lalu jalankan <b>Optimasi Loading</b> agar skin dan pemutar tur kembali sesuai. Video 360, Objek Info, dan URL Lokasi tetap aman.</p>
+                        <?php $pinParts = array_values(array_filter(array_map('trim', explode(' · ', (string) $selectedPinningInfo['summaryText'])))); if ($pinParts !== []): ?><ul class="pin-banner-chips" aria-label="Yang berubah"><?php foreach ($pinParts as $pinPart): ?><li><?= e($pinPart) ?></li><?php endforeach; ?></ul><?php endif; ?>
                     </div>
-                    <div class="memory-actions">
-                        <a class="save" href="?tab=smart">Update Smart Hub</a>
-                        <a class="pe-link" href="?tab=loading">⚡ Optimasi Loading</a>
-                        <?php if (!empty($selectedPinningInfo['canRestoreOld'])): ?>
-                            <?php if ($activeTab === 'audit'): ?>
-                                <button type="button" class="pe-link" id="hsPinningOpenLoad">Pulihkan posisi hotspot lama (<?= (int) $selectedPinningInfo['differ'] ?>)</button>
-                            <?php else: ?>
-                                <a class="pe-link" href="?tab=audit&amp;lokasi=<?= e($selectedId) ?>&amp;open=hsload">Pulihkan posisi hotspot lama (<?= (int) $selectedPinningInfo['differ'] ?>)</a>
-                            <?php endif; ?>
+                </div>
+                <div class="pin-banner-actions">
+                    <a class="pin-btn is-primary" href="?tab=smart"><i data-lucide="refresh-cw" aria-hidden="true"></i>Update Smart Hub</a>
+                    <a class="pin-btn" href="?tab=loading"><i data-lucide="zap" aria-hidden="true"></i>Optimasi Loading</a>
+                    <?php if (!empty($selectedPinningInfo['canRestoreOld'])): ?>
+                        <?php if ($activeTab === 'audit'): ?>
+                            <button type="button" class="pin-btn" id="hsPinningOpenLoad"><i data-lucide="history" aria-hidden="true"></i>Pulihkan posisi lama (<?= (int) $selectedPinningInfo['differ'] ?>)</button>
+                        <?php else: ?>
+                            <a class="pin-btn" href="?tab=audit&amp;lokasi=<?= e($selectedId) ?>&amp;open=hsload"><i data-lucide="history" aria-hidden="true"></i>Pulihkan posisi lama (<?= (int) $selectedPinningInfo['differ'] ?>)</a>
                         <?php endif; ?>
-                        <button type="button" class="pe-link" id="hsPinningIgnore">Tandai sudah dicek (Abaikan)</button>
-                    </div>
+                    <?php endif; ?>
+                    <button type="button" class="pin-btn is-ghost" id="hsPinningIgnore" title="Tandai sudah dicek; banner ini tidak muncul lagi sampai ada export baru">Abaikan</button>
                 </div>
             </div>
             <script>
@@ -221,7 +222,7 @@
                         const data = await res.json();
                         if (!res.ok || !data.success) throw new Error(data.message || 'Gagal mengabaikan.');
                         banner.classList.add('is-done');
-                        banner.querySelector('.memory-banner-head strong').textContent = '\u2713 ' + data.message;
+                        banner.querySelector('.pin-banner-text strong').textContent = '\u2713 ' + data.message;
                         document.querySelector('[data-pinning-chip=' + JSON.stringify(<?= json_encode($selectedId) ?>) + ']')?.remove();
                         document.querySelectorAll('#hsLoadBtn .oi-load-count').forEach(el => { el.hidden = true; el.textContent = ''; });
                         document.getElementById('hsLoadBtn')?.classList.remove('has-missing');
@@ -1124,8 +1125,8 @@
             <div class="actions"><button type="button" class="save" id="runOptimizer">Optimasi Gambar Terpilih</button></div>
         </section>
     <?php else: ?>
-        <section class="card section audit-editor">
-            <div class="section-heading"><div><span class="step">AU</span><h2>Audit pano.xml</h2><?php if (!empty($auditResult['stats']['panoramas'])): ?><button type="button" class="translate" id="autoHotspotConnect">Auto Hotspot Connect</button><button type="button" class="ac-map-open ac-view-open" id="acViewOpen" disabled aria-haspopup="dialog" title="Peta koneksi hotspot yang sudah ada"><svg viewBox="0 0 120 40" aria-hidden="true"></svg><span><strong>Peta koneksi</strong><small>Memeriksa hotspot…</small></span></button><?php endif; ?></div><p>Memeriksa link kosong dan teks yang belum diterjemahkan. <a href="?tab=inspector&amp;lokasi=<?= e($selectedId) ?>">Inspeksi lengkap di tab Inspector</a></p></div>
+        <section class="card section audit-editor" data-view="<?= e($auditView) ?>" data-mode="<?= $auditView === 'translation' ? 'translation' : 'panorama' ?>">
+            <div class="section-heading"><div><span class="step"><?= $auditView === 'translation' ? 'TR' : 'PE' ?></span><h2><?= $auditView === 'translation' ? 'Terjemahan pano.xml' : 'Panorama Editor' ?></h2><?php if ($auditView !== 'translation' && !empty($auditResult['stats']['panoramas'])): ?><button type="button" class="translate" id="autoHotspotConnect">Auto Hotspot Connect</button><button type="button" class="ac-map-open ac-view-open" id="acViewOpen" disabled aria-haspopup="dialog" title="Peta koneksi hotspot yang sudah ada"><svg viewBox="0 0 120 40" aria-hidden="true"></svg><span><strong>Peta koneksi</strong><small>Memeriksa hotspot…</small></span></button><?php endif; ?></div><p><?= $auditView === 'translation' ? 'Judul panorama dan hotspot tur ini dalam semua bahasa. Kolom yang belum diterjemahkan langsung ditandai.' : 'Sunting semua yang ada di panorama tur ini: hotspot, Objek Info, Video 360, dan lokasi terdekat langsung di tur asli, daftar pano.xml, serta URL Lokasi.' ?> <a href="?tab=inspector&amp;lokasi=<?= e($selectedId) ?>">Inspeksi lengkap di tab Inspector</a></p></div>
             <?php if (!empty($auditResult['stats']['panoramas'])) require __DIR__ . '/hotspot-connect.php'; ?>
             <?php
                 // Tur tanpa blok terjemahan Pano2VR: tampilkan kolom bahasa dari registry CMS (en/zh/ar). Blok dibuat otomatis saat disimpan.
@@ -1227,10 +1228,12 @@
                     const button = event.target.closest('[data-audit-jump]'); if (!button) return;
                     const flash = element => { element.classList.add('audit-flash'); setTimeout(() => element.classList.remove('audit-flash'), 2400); };
                     if (button.dataset.auditJump === 'translation') {
-                        document.querySelector('[data-pano-editor-tab="translation"]')?.click();
-                        const panel = document.querySelector('[data-pano-editor-panel="translation"]'); panel?.scrollIntoView({behavior:'smooth', block:'start'}); if (panel) flash(panel);
+                        const tPanel = document.querySelector('[data-pano-editor-panel="translation"]');
+                        if (!tPanel || !tPanel.classList.contains('active')) { location.href = '?tab=terjemahan&lokasi=' + encodeURIComponent(<?= json_encode($selectedId) ?>); return; }   // Terjemahan = tab sendiri
+                        const panel = tPanel; panel?.scrollIntoView({behavior:'smooth', block:'start'}); if (panel) flash(panel);
                         return;
                     }
+                    if (!document.querySelector('[data-pano-editor-tab="main"]')) { location.href = '?tab=panorama&view=list&lokasi=' + encodeURIComponent(<?= json_encode($selectedId) ?>); return; }   // dari tab Terjemahan: daftar hotspot ada di Panorama Editor
                     document.querySelector('[data-pano-editor-tab="main"]')?.click();
                     const group = Array.from(document.querySelectorAll('[data-hotspot-group]')).find(item => item.dataset.hotspotGroup === button.dataset.node);
                     if (!group) return;
@@ -1250,12 +1253,14 @@
                     toast: (message, kind) => window.cmsToast?.(message, kind), isDirty: () => window.cmsPanoEditorDirty === true,
                 });
                 </script>
-                <nav class="pano-editor-tabs"><button type="button" class="active" data-pano-editor-tab="main">Panorama &amp; Hotspot <span><?= count($selectedPanoramas) ?> panorama</span><span data-tab-hotspot-count><?= count($auditResult['hotspots']) ?> hotspot</span></button><button type="button" data-pano-editor-tab="translation">Terjemahan <span><?= count($auditResult['translations']) ?></span></button></nav>
+                <?php $peTab = static fn(string $v): string => $auditView === $v ? 'active' : ''; ?><?php if ($auditView !== 'translation'): ?><nav class="pano-editor-tabs"><?php if ($hotspotLiveState !== null): ?><button type="button" class="<?= $peTab('live') ?>" data-pano-editor-tab="live" title="Pratinjau tur asli: hotspot, Objek Info, Video 360, dan lokasi terdekat dalam satu editor">Editor Panorama <span>tur asli</span></button><?php endif; ?><button type="button" class="<?= $peTab('list') ?>" data-pano-editor-tab="main">Daftar Panorama &amp; Hotspot <span><?= count($selectedPanoramas) ?> panorama</span><span data-tab-hotspot-count><?= count($auditResult['hotspots']) ?> hotspot</span></button><?php if ($lokasiUrlState !== null): ?><button type="button" class="<?= $peTab('url') ?>" data-pano-editor-tab="url">URL Lokasi <span><?= count((array) ($lokasiUrlState['db']['locations'] ?? [])) ?></span></button><?php endif; ?></nav><?php endif; ?>
                 <?php $needsTarget = static fn(array $hotspot): bool => trim((string) ($hotspot['url'] ?? '')) === '' && !str_contains(strtolower((string) ($hotspot['skinId'] ?? '')), '360_video_experience'); ?>
                 <?php $missingHotspotCount = count(array_filter($auditResult['hotspots'], $needsTarget)); ?>
                 <?php $originCount = array_count_values(array_filter(array_map(static fn(array $hotspot): string => (string) ($hotspot['origin'] ?? ''), $auditResult['hotspots']))); ?>
                 <?php $hotspotsByNode = []; foreach ($auditResult['hotspots'] as $hotspotItem) $hotspotsByNode[strtolower((string) $hotspotItem['nodeId'])][] = $hotspotItem; ?><?php $hotspotEdits = []; try { if (isset($memoryTourDir)) $hotspotEdits = hotspotEditsLoad($memoryTourDir); } catch (Throwable $hotspotEditsError) { $hotspotEdits = []; } ?>
-                <section class="pano-editor-panel active" data-pano-editor-panel="main">
+                <?php if ($hotspotLiveState !== null && $auditView !== 'translation'): ?><section class="pano-editor-panel<?= $auditView === 'live' ? ' active' : '' ?>" data-pano-editor-panel="live"><?php require __DIR__ . '/panorama-editor-pane.php'; ?></section><?php endif; ?>
+                <?php if ($lokasiUrlState !== null): ?><section class="pano-editor-panel<?= $auditView === 'url' ? ' active' : '' ?>" data-pano-editor-panel="url"><?php $lkuListOnly = true; require __DIR__ . '/lokasi-url-pane.php'; ?></section><?php endif; ?>
+                <section class="pano-editor-panel<?= $auditView === 'list' || ($auditView === 'live' && $hotspotLiveState === null) || ($auditView === 'url' && $lokasiUrlState === null) ? ' active' : '' ?>" data-pano-editor-panel="main">
                     <?php /* tab Darat / Drone: memisahkan panorama darat dan panorama udara (drone) beserta jumlahnya; $auditAirNodes dari index.php */
                     $kindCount = ['all' => [0, 0], 'ground' => [0, 0], 'air' => [0, 0]];
                     foreach ($selectedPanoramas as $kindPanorama) {
@@ -1351,7 +1356,7 @@
                     <script src="assets/js/hotspot-live-editor.js?v=<?= e((string) @filemtime(__DIR__ . '/../assets/js/hotspot-live-editor.js')) ?>" defer></script>
                     <?php endif; ?>
                 </section>
-                <section class="pano-editor-panel" data-pano-editor-panel="translation"><div class="pano-filter"><button type="button" class="active" data-translation-filter="all">Semua Terjemahan</button><button type="button" data-translation-filter="missing">Belum Diisi (<?= e($stats['warnings']) ?>)</button><button type="button" class="translate-all" id="translateAllPano" data-state="idle" title="Terjemahkan semua teks yang masih kosong ke bahasa lain"><span class="ta-fill" aria-hidden="true"></span><span class="ta-spinner" aria-hidden="true"></span><span class="ta-star" aria-hidden="true">✦</span><span class="ta-label">Terjemahkan Semua</span></button></div><div class="translation-editor" id="panoTranslationEditor">
+                <section class="pano-editor-panel<?= $auditView === 'translation' ? ' active' : '' ?>" data-pano-editor-panel="translation"><div class="pano-filter"><button type="button" class="active" data-translation-filter="all">Semua Terjemahan</button><button type="button" data-translation-filter="missing">Belum Diisi (<?= e($stats['warnings']) ?>)</button><button type="button" class="translate-all" id="translateAllPano" data-state="idle" title="Terjemahkan semua teks yang masih kosong ke bahasa lain"><span class="ta-fill" aria-hidden="true"></span><span class="ta-spinner" aria-hidden="true"></span><span class="ta-star" aria-hidden="true">✦</span><span class="ta-label">Terjemahkan Semua</span></button></div><div class="translation-editor" id="panoTranslationEditor">
                     <?php foreach ($auditResult['translations'] as $translation): $translationMissing = (int) ($translation['missingCount'] ?? 0); ?><article class="translation-row <?= $translationMissing > 0 ? 'needs-translation' : '' ?>" data-source="<?= e($translation['source']) ?>"><div class="translation-source"><strong><?= e($translation['source']) ?></strong><button type="button" class="translation-auto" data-translate-pano title="Auto Translate Kosong" aria-label="Auto Translate Kosong">✦</button></div><?php if ($translationMissing > 0): ?><span class="translation-warning">! <?= $translationMissing ?> bahasa kosong</span><?php endif; ?><div class="translation-fields"><?php foreach ($auditResult['languages'] as $index => $language): $translationValue = (string) ($translation['values'][$index] ?? ''); $isDisplayedLanguage = in_array($index, $auditResult['displayLanguageIndexes'], true); $languageLabel = match (strtolower($language)) { 'en', 'en-us' => 'English', 'zh', 'zh-cn' => 'Mandarin', 'ar', 'ar-sa' => 'Arab', default => $language }; ?><?php if (!$isDisplayedLanguage): ?><textarea hidden data-translation-index="<?= $index ?>"><?= e($translationValue) ?></textarea><?php else: ?><label class="translation-field <?= trim($translationValue) === '' ? 'empty-translation' : '' ?>"><span><?= e($languageLabel) ?></span><textarea rows="1" data-translation-index="<?= $index ?>"><?= e($translationValue) ?></textarea></label><?php endif; ?><?php endforeach; ?></div></article><?php endforeach; ?>
                 </div></section>
                 <div class="pe-savebar" id="panoSaveBar" role="status" aria-live="polite"><span class="pe-savebar-dot" aria-hidden="true"></span><span id="panoEditorProgress">Tidak ada perubahan</span><button type="button" class="pe-ghost" id="panoDiscard">Batalkan</button><button type="button" class="save" id="panoSaveBottom" disabled>Simpan pano.xml</button></div>
@@ -2036,6 +2041,8 @@ if (panoSaveButton) {
         document.querySelectorAll('[data-pano-editor-tab], [data-pano-editor-panel]').forEach(item=>item.classList.remove('active'));
         document.querySelector('[data-pano-editor-tab="'+name+'"]')?.classList.add('active');
         document.querySelector('[data-pano-editor-panel="'+name+'"]')?.classList.add('active');
+        const auditCard = document.querySelector('.audit-editor'); if (auditCard) auditCard.dataset.view = name === 'main' ? 'list' : name;   // CSS: tombol/ringkasan daftar pano.xml hanya di sub-tab daftar & Terjemahan
+        try { const u = new URL(location.href); if (u.searchParams.get('tab') !== 'terjemahan') { u.searchParams.set('tab', 'panorama'); u.searchParams.set('view', name === 'main' ? 'list' : name); if (name !== 'live') u.searchParams.delete('node'); history.replaceState(null, '', u); } } catch (e) { /* alamat opsional */ }
     };
     document.querySelectorAll('[data-pano-editor-tab]').forEach(button => button.addEventListener('click', () => showEditorTab(button.dataset.panoEditorTab)));
 

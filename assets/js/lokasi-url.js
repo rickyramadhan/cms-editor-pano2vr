@@ -18,6 +18,7 @@
     const tours = new Set((S0.tours || []).map(String)), selected = String(S0.selected || ''), drone = S0.drone || {};
     const baseUrl = S0.tourBase ? new URL(S0.tourBase, document.baseURI) : null;
     const saveButton = $('#lkuSave'), saveLabel = $('.oi-save-label', saveButton);
+    const LIST_ONLY = root.dataset.listOnly === '1';   // Panorama Editor › URL Lokasi: tanpa pratinjau drone; hotspot lokasi terdekat milik Editor Panorama (tidak dikirim saat Simpan)
     let saved = JSON.stringify(db), dirty = false, selLink = 0, rescanBadge = () => {};
     let tourHs = [], selTour = '', skinOk = false, showTour = true;   // hotspot tur (pano.xml) di panorama drone; lihat blok "hotspot tur" di bawah
 
@@ -466,7 +467,7 @@
         const notes = [];
         try {
             if (dbChanged) {
-                const response = await fetch('lokasi-url-save.php', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ csrf: S0.csrf, data: { base: db.base, locations: db.locations, links: db.links } }) });
+                const response = await fetch('lokasi-url-save.php', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ csrf: S0.csrf, linksFromStore: LIST_ONLY, data: { base: db.base, locations: db.locations, links: db.links } }) });
                 const result = await response.json().catch(() => ({ success: false, message: 'Respons server tidak valid.' }));
                 if (!response.ok || !result.success) throw new Error(result.message || 'Gagal menyimpan.');
                 db.locations = asMap(result.data.locations); db.links = asMap(result.data.links); db.base = String(result.data.base || ''); saved = JSON.stringify(db); fresh.clear();
@@ -484,7 +485,7 @@
         } catch (error) { setDirty(); renderTourList(); toast('Gagal menyimpan: ' + error.message, 'error'); }
     }
     saveButton.addEventListener('click', save);
-    document.addEventListener('keydown', (event) => { if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === 's' && root.isConnected) { event.preventDefault(); save(); } });
+    document.addEventListener('keydown', (event) => { if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === 's' && root.isConnected && root.offsetParent !== null) { event.preventDefault(); save(); } });
 
     /* ---------- Load Titik URL: pulihkan data titik/URL, pemuat tur, dan judul di Terjemahan yang hilang ---------- */
     (() => {
@@ -581,5 +582,5 @@
         }
     })();
 
-    fillAddSelect(); renderLinks(); renderRows(); setDirty(); startPlayer(); checkOnline();
+    fillAddSelect(); renderLinks(); renderRows(); setDirty(); if (!LIST_ONLY) startPlayer(); checkOnline();
 })();
