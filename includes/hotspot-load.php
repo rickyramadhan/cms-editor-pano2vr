@@ -15,6 +15,7 @@ declare(strict_types=1);
  * Yang tidak punya pasangan dihitung sebagai "yatim" (hotspot dihapus atau id berubah) dan hanya dilaporkan.
  */
 require_once __DIR__ . '/pano-memory.php';
+require_once __DIR__ . '/pano-cache.php';
 require_once __DIR__ . '/backup-store.php';
 if (function_exists('hlScan')) return;
 
@@ -186,8 +187,9 @@ function hlSnapshotFromFile(string $panoFile, bool $fresh = false): array
     $ck = $norm . '|' . ($mtime ?: 0) . '|' . ($size ?: 0);
     if (!$fresh && isset($cache[$ck])) return $cache[$ck];
     if (!is_file($norm)) return ['hash' => '', 'panoramas' => [], 'hotspots' => []];
-    $xml = @file_get_contents($norm);
-    return $cache[$ck] = is_string($xml) ? hlSnapshotFromXml($xml) : ['hash' => '', 'panoramas' => [], 'hotspots' => []];
+    $read = static function () use ($norm): array { $xml = @file_get_contents($norm); return is_string($xml) ? hlSnapshotFromXml($xml) : ['hash' => '', 'panoramas' => [], 'hotspots' => []]; };
+    // cache berkas per pano.xml (mtime+ukuran): sidebar memeriksa export baru di SEMUA tur tiap halaman; $fresh = selalu urai ulang
+    return $cache[$ck] = $fresh ? $read() : panoCached($norm, 'pinsnap', '', __FILE__, $read);
 }
 
 /** Bandingkan dua snapshot penitikan (lama vs sekarang). */
