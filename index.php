@@ -1290,7 +1290,7 @@ if ($newLocationIds !== []) {
 }
 $selectedId = cleanKey((string) ($_GET['lokasi'] ?? array_key_first($detectedTours) ?? array_key_first($database) ?? ''));
 $requestedTab = (string) ($_GET['tab'] ?? 'dashboard');
-$activeTab = in_array($requestedTab, ['dashboard', 'inventaris', 'translations', 'lokasi', 'languages', 'custom', 'skin', 'object', 'urlloc', 'kalibrasi', 'panorama', 'terjemahan', 'voice', 'video', 'video360', 'audit', 'smart', 'aihub', 'inspector', 'loading', 'dsd', 'versions'], true) ? $requestedTab : 'dashboard';
+$activeTab = in_array($requestedTab, ['dashboard', 'inventaris', 'translations', 'lokasi', 'languages', 'custom', 'skin', 'object', 'urlloc', 'kalibrasi', 'panorama', 'terjemahan', 'voice', 'video', 'video360', 'audit', 'smart', 'aihub', 'inspector', 'loading', 'dsd', 'versions', 'aihotspot'], true) ? $requestedTab : 'dashboard';
 /* Panorama Editor (dulu Audit) dan Terjemahan = satu render Audit dengan tampilan berbeda; URL Lokasi ikut menjadi sub-tab Panorama Editor.
    $locTab = tab lokasi yang disorot di navigasi; $auditView = sub-tab yang terbuka:
      live = Editor Panorama (tur asli), list = Daftar Panorama & Hotspot (pano.xml), url = Daftar URL Lokasi, translation = Terjemahan (tab sendiri).
@@ -1399,6 +1399,16 @@ if ($activeTab === 'audit' && $locTab === 'panorama') {
         $lokasiUrlState['restore'] = lokasiRestoreScan($projectRoot, $assetsRoot, $selectedId, $lokasiUrlState['db']);
         lokasiMemorySync($assetsRoot, $lokasiUrlState['db']);
     } catch (Throwable) { $lokasiUrlState['restore'] = null; }
+}
+$hiState = null;   // menu "AI Hotspot" (Inspeksi Penitikan): data diambil halaman lewat hotspot-inspect.php, di sini hanya alamat tur + csrf
+if ($activeTab === 'aihotspot' && isset($detectedTours[$selectedId])) {
+    $hiRecord = is_array($database[$selectedId] ?? null) ? $database[$selectedId] : [];
+    $hiState = [
+        'location' => $selectedId,
+        'name' => trim((string) ($hiRecord['bahasa']['id']['lokasi'] ?? '')) ?: humanizeLocationId($selectedId),
+        'tourBase' => projectUrl(trim((string) $detectedTours[$selectedId]['path'], '/') . '/'),
+        'csrf' => (string) ($_SESSION['cms_csrf'] ?? ''),
+    ];
 }
 $hcalState = null;   // tab "Kalibrasi Hotspot": mesin ukur berjalan di browser (assets/js/hotspot-calibration*.js); di sini hanya alamat tur, jurnal urungkan, dan csrf (includes/hotspot-calibration.php)
 if ($activeTab === 'kalibrasi' && isset($detectedTours[$selectedId])) {

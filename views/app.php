@@ -57,6 +57,7 @@
             <a class="<?= $activeTab === 'smart' ? 'active' : '' ?>" href="?tab=smart"><span aria-hidden="true"><i data-lucide="blocks"></i></span>Smart Hub</a>
             <a class="<?= $activeTab === 'aihub' ? 'active' : '' ?>" href="?tab=aihub"><span aria-hidden="true"><i data-lucide="bot"></i></span>AI Guide Hub</a>
             <a class="<?= $activeTab === 'inspector' ? 'active' : '' ?>" href="?tab=inspector"><span aria-hidden="true"><i data-lucide="scan-search"></i></span>Inspector</a>
+            <?php if ($cmsRuntimeReady): ?><a class="<?= $activeTab === 'aihotspot' ? 'active' : '' ?>" href="?tab=aihotspot&lokasi=<?= e($selectedId) ?>"><span aria-hidden="true"><i data-lucide="route"></i></span>AI Hotspot</a><?php endif; ?>
             <a class="<?= $activeTab === 'versions' ? 'active' : '' ?>" href="?tab=versions"><span aria-hidden="true"><i data-lucide="git-compare-arrows"></i></span>Versi &amp; Deploy</a>
             <?php if ($cmsRuntimeReady): ?><a class="<?= in_array($activeTab, ['lokasi', 'voice', 'video', 'audit', 'object', 'urlloc', 'kalibrasi', 'skin'], true) ? 'active' : '' ?>" href="?tab=lokasi&lokasi=<?= e($selectedId) ?>"><span aria-hidden="true"><i data-lucide="settings-2"></i></span>Configuration</a><?php endif; ?>
             <span class="cms-nav-label">Media &amp; Tools</span>
@@ -71,7 +72,7 @@
     </aside>
     <div class="cms-navigation-scrim" id="cmsNavigationScrim" hidden></div>
     <main class="shell">
-    <?php $tabLabels = ['dashboard'=>'Dashboard','languages'=>'Manajemen Bahasa','translations'=>'Translation Center','lokasi'=>'Data Lokasi','voice'=>'Voice Over','video'=>'Video','audit'=>($locTab === 'terjemahan' ? 'Terjemahan' : 'Panorama Editor'),'object'=>'Object Informasi','urlloc'=>'URL Lokasi','video360'=>'Video 360','inventaris'=>'Inventaris OI & Video 360','custom'=>'Custom CSS','skin'=>'Template Skin','smart'=>'Smart Hub','aihub'=>'AI Guide Hub','inspector'=>'Inspector','loading'=>'Optimasi Loading','dsd'=>'Export DSD','versions'=>'Versi & Deploy']; $pageLabel = $tabLabels[$activeTab] ?? 'Data Lokasi'; ?>
+    <?php $tabLabels = ['dashboard'=>'Dashboard','languages'=>'Manajemen Bahasa','translations'=>'Translation Center','lokasi'=>'Data Lokasi','voice'=>'Voice Over','video'=>'Video','audit'=>($locTab === 'terjemahan' ? 'Terjemahan' : 'Panorama Editor'),'object'=>'Object Informasi','urlloc'=>'URL Lokasi','video360'=>'Video 360','inventaris'=>'Inventaris OI & Video 360','custom'=>'Custom CSS','skin'=>'Template Skin','smart'=>'Smart Hub','aihub'=>'AI Guide Hub','inspector'=>'Inspector','loading'=>'Optimasi Loading','dsd'=>'Export DSD','versions'=>'Versi & Deploy','aihotspot'=>'AI Hotspot']; $pageLabel = $tabLabels[$activeTab] ?? 'Data Lokasi'; ?>
     <header class="topbar">
         <button type="button" class="cms-menu-button" id="openCmsNavigation" aria-controls="cmsNavigation" aria-expanded="false" aria-label="Buka menu"><i data-lucide="menu" aria-hidden="true"></i></button>
         <div class="cms-page-heading"><nav class="cms-breadcrumbs" aria-label="Breadcrumb"><a href="?tab=dashboard">CMS Virtual Tour</a><span>/</span><span aria-current="page"><?= e($pageLabel) ?></span></nav><h1><?= e($pageLabel) ?></h1><small><?= e($activeProject['name']) ?></small></div>
@@ -724,6 +725,7 @@
         <?php if ($smartHubState !== null) require __DIR__ . '/smart.php'; ?>
     <?php elseif ($activeTab === 'aihub'): ?>
         <?php if ($aiHubState !== null) require __DIR__ . '/aihub.php'; ?>
+    <?php elseif ($activeTab === 'aihotspot'): require __DIR__ . '/hotspot-inspect-pane.php'; ?>
     <?php elseif ($activeTab === 'inspector'): ?>
         <?php if ($inspectorState !== null) require __DIR__ . '/inspector.php'; ?>
     <?php elseif ($activeTab === 'custom'): ?>
