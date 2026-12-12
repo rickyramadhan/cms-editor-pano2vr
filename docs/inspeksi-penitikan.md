@@ -150,3 +150,15 @@ Inspektur AI harus **kritis**: tidak ada usulan yang diterapkan hanya karena ang
 - "Keluar/Exit" hanya bila benar menuju pintu keluar (cek `akses` + gambar papan/gerbang); "Pintu Masuk" hanya untuk pintu masuk sungguhan.
 - Judul drone sama semua ("Drone Kawasan …") = perlu nama pembeda dari tim; AI tidak menebak nama arah mata angin bila `pannorth` drone diragukan.
 
+### 9.6 Hotspot tidak boleh berdekatan (ditambah 13 Des 2026)
+- Dua hotspot darat dalam satu panorama **minimal 20°** terpisah (pan dan tilt digabung, `HI_MIN_SEP` di `includes/hotspot-inspect.php`). Di bawah itu label dan kartunya bertumpuk di layar, walau kedua tujuannya benar.
+- Bila dua hotspot berdekatan, **pakai satu saja**: hapus yang kurang penting atau hasil tambahan AI. Jangan menggeser keduanya sampai "cukup jauh" bila tujuan aslinya satu arah.
+- AI **tidak boleh menambah** hotspot (jalan balik, yatim) yang jatuh kurang dari 20° dari hotspot yang ada. Lebih baik tidak ditambah daripada bikin jelek; satu galat "tanpa jalan balik" lebih murah daripada tampilan tumpuk.
+- Hotspot panorama drone dikecualikan (letaknya berjauhan di foto udara), tetapi tetap dicek mata.
+- Pemeriksaan dilakukan setiap kali sebelum dan sesudah menerapkan usulan. Gunakan pembaca XML sungguhan (bukan regex): `pano.xml` Uluwatu menaruh `id` bukan di atribut pertama sehingga regex lama melewatkan seluruh panorama dan memberi hasil "bersih" palsu.
+- Kasus asal: Uluwatu node110 ("Jalan Paving Tembok Batu" dan "Persimpangan Jalan Paving", 15°) dan node132 (16°).
+
+### 9.7 Ukuran hotspot kadang kecil banget sampai refresh (diperbaiki 13 Des 2026)
+- Penyebab: `syncAir3d` (shell.html) mengunci "sudah dihitung" sebelum hotspot scene baru ada, sehingga hotspot yang muncul belakangan tidak pernah diukur dan tetap berukuran ekspor.
+- Aturan: kunci hanya disimpan bila semua hotspot yang ada sudah dihitung, dan jumlah hotspot ikut masuk kunci. Cek di konsol: `window.BDG_SIZE_VER` harus `'13des-2'` (bila `undefined` halaman masih memakai shell lama dari cache).
+

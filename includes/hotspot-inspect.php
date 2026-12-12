@@ -17,7 +17,7 @@ require_once __DIR__ . '/hotspot-connect.php';
 
 const HI_GENERIC = ['', 'hotspot', 'point', 'darat', 'jalan', 'lanjut', 'next', 'go', 'masuk', 'keluar', 'unnamed', 'default', 'title'];
 const HI_MAX_LAND = 5;        // hotspot darat per panorama
-const HI_MIN_SEP = 12.0;      // jarak sudut minimal antar hotspot di bawah horizon
+const HI_MIN_SEP = 20.0;      // jarak sudut minimal antar hotspot di bawah horizon (13 Des: 15° sudah terlihat bertumpuk di layar; satu tujuan saja yang dipakai)
 const HI_FAR = 120.0;         // meter: hotspot darat sejauh ini patut dicurigai melompati ruang
 const HI_GPS_ERR = 6.0;       // meter: galat GPS kira-kira
 
@@ -272,9 +272,11 @@ function hiCheckAccess(array &$out, array $nodes, array $existing, array $names,
 function hiSuggestAdds(array $nodes, array $existing, array $names, array $out): array
 {
     $adds = []; $seen = [];
-    $push = static function (array $a) use (&$adds, &$seen, $existing): void {
+    $push = static function (array $a) use (&$adds, &$seen, $existing, $nodes): void {
         $k = $a['node'] . '>' . $a['to'];
         if (isset($seen[$k]) || !empty($existing[$a['node']][$a['to']])) return;
+        // hotspot darat baru tidak boleh berdekatan dengan hotspot yang sudah ada (bertumpuk di layar): lebih baik tidak ditambah
+        if (empty($nodes[$a['node']]['air'])) foreach ($nodes[$a['node']]['links'] ?? [] as $l) if (hypot(hiWrap((float) $a['pan'] - (float) $l['pan']), (float) $a['tilt'] - (float) $l['tilt']) < HI_MIN_SEP) return;
         $seen[$k] = 1; $adds[] = $a;
     };
     foreach ($out as $n) foreach ($n['hotspots'] as $h) if (!empty($h['suggest']['back']['pan']) || isset($h['suggest']['back']['pan'])) {
