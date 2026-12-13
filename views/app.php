@@ -161,6 +161,7 @@
             return '';
         }; ?>
         <div class="location-workspace">
+            <?php if ($activeTab !== 'aihotspot'): ?>
             <div class="location-toolbar">
             <nav class="location-tabs" aria-label="Bagian pengelolaan lokasi">
                 <a<?= $tabTopic('data') ?> class="<?= $activeTab === 'lokasi' ? 'active' : '' ?>" href="?tab=lokasi&amp;lokasi=<?= e($selectedId) ?>" <?= $activeTab === 'lokasi' ? 'aria-current="page"' : '' ?>><i data-lucide="file-text" aria-hidden="true"></i><span><small>Konten</small>Data</span><?= $tabFlag('data') ?></a>
@@ -174,6 +175,7 @@
             </nav>
             <?php if ($selectedId !== 'baru' && isset($detectedTours[$selectedId])): ?><a class="location-local-tour" href="<?= e(projectUrl(trim($detectedTours[$selectedId]['path'], '/') . '/')) ?>" target="_blank" rel="noopener"><i data-lucide="external-link" aria-hidden="true"></i><span>Kunjungi tur lokal</span></a><?php endif; ?>
             </div>
+            <?php endif; ?>
             <?php if (is_array($selectedPinningInfo ?? null) && !empty($selectedPinningInfo['hasChange'])): ?>
             <div class="memory-banner is-pinning pin-banner" id="hsPinningBanner" role="status">
                 <div class="pin-banner-main">
