@@ -89,3 +89,52 @@ Lakukan semuanya sebelum melapor "berhasil".
 - `404` pada `assets/audio/<slug>/cerita/index.json` normal: berkas itu tidak dipakai oleh `story.js`.
 - Folder tur di server bisa berisi `*.zip` hasil ekspor. Jangan ikut dikirim dan jangan dijadikan acuan versi.
 - Bila folder lokasi belum ada di server, unggahan satu berkas membuat folder yang hanya berisi berkas itu. Pastikan folder sudah ada (`curl -I https://<domain>/<slug>/pano.xml` bernilai 200) sebelum mengirim `index.html`.
+
+## 8. Satu lokasi = satu paket utuh (aturan tambahan, 13 Des 2026)
+
+Jangan mengirim sebagian. Tiap lokasi dikirim lengkap, lalu dibuktikan identik dengan lokal. Kasus nyata: audio Jegeg Tukad Bangkung dikirim lewat zip, tetapi `jegeg.json`, `pano.xml` dan `index.html` lokasinya tertinggal, sehingga di halaman live suara tidak berbunyi (`jegeg.json` di server belum punya `lines`).
+
+Isi paket satu lokasi (`<slug>`):
+
+| Berkas | Folder di server |
+|---|---|
+| `index.html`, `pano.xml` | `/<slug>` |
+| semua audio `cerita/` dan `jegeg/` termasuk `index.json` dan `vo-info.json` | `/assets/audio/<slug>/cerita` dan `/jegeg` |
+| semua berkas di `smart-kit/packs/<wilayah>/<slug>/` (`jegeg.json`, `story.json`, `scenes.js`, `content.json`, ...) | `/smart-kit/packs/<wilayah>/<slug>` |
+
+Cara kerja:
+1. `python tools/deploy/diff-live.py <slug> <folder-kerja>` mendaftar dan menyalin semua berkas yang beda dari server.
+2. Kirim semuanya. Audio boleh lewat zip per lokasi (lihat bagian 9); sisanya satu per satu. `index.html` paling akhir.
+3. Jalankan `diff-live.py` lagi. Hasil wajib `# 0 beda dari N`. Selama belum nol, lokasi belum selesai dan jangan dilaporkan selesai.
+4. Uji putar di halaman live (cerita dan suara Jegeg).
+
+## 9. Audio lewat zip Google Drive (lebih cepat untuk banyak berkas)
+
+- Satu zip per lokasi berisi isi folder `assets/audio/<slug>/` apa adanya (tanpa folder `<slug>` di dalam zip), di bawah 100 MB supaya Google tidak menampilkan halaman peringatan virus dan kolom cookie tidak perlu diisi.
+- Unggah zip ke folder Drive (siapa saja yang punya link). ID file diambil dari daftar Drive (`data-id` baris file), tautan: `https://drive.google.com/file/d/<ID>/view?usp=sharing`. Link folder tidak bisa dipakai, form butuh link file.
+- Form "Create New Deployment": domain wilayah, path `/assets/audio/<slug>` (bukan `/assets/audio`, supaya lokasi lain tidak ikut tersentuh), mode "Keep them (default)", cookie dikosongkan. Cookie sesi Google adalah kredensial pengguna: agen tidak mengambil atau mengetiknya.
+- Terbukti (Tukad Bangkung, #4134): audio lokasi lain tidak berubah. Belum teruji apakah berkas di folder tujuan yang tidak ada di zip dihapus; karena itu zip harus memuat isi folder lokasi secara lengkap.
+- Jangan memakai zip untuk folder tur (`/<slug>`): isinya ubin dan berkas besar.
+
+Daftar lengkap aturan dari pengguna (commit, prioritas RTX, deploy begitu berkas jadi, dan lainnya): `smart-kit/docs/PLAYBOOK-WILAYAH-BARU.md` bagian 0.1.
+
+### 9.1 Agen mengunggah zip ke Drive sendiri (sudah dicoba, berhasil 13 Des 2026)
+
+Syarat: pengguna sudah mengizinkan agen memakai folder Drive itu, dan Chrome sudah login Google.
+1. Salin zip ke folder kerja sesi (alat `file_upload` menolak `Downloads`), nama sama.
+2. Buka folder Drive. Lewat JavaScript, tambahkan `<input type="file" id="__up" multiple>` ke elemen `header` dan beri `aria-label`, supaya `find` dapat mengambil ref-nya (di `body` tidak terbaca).
+3. `file_upload` ke ref itu. Batas 10 MB per panggilan: zip lebih besar harus dipecah per potongan (<9 MB), potongan digabung di halaman dengan `new File([...potongan], nama)` sebelum dijatuhkan.
+4. Jatuhkan ke daftar file lewat `DragEvent` (`dragenter`, `dragover`, `drop`) dengan `DataTransfer` berisi file itu.
+5. Drive menanyakan "Ganti file yang ada": pilih ganti (ID file dan link tidak berubah, hanya versi naik). Klik Upload, tunggu "Versi N" muncul.
+6. Jangan klik menu "Baru > Unggah file": itu membuka dialog bawaan peramban yang tidak bisa dikendalikan.
+
+## 10. version.json ikut diunggah (tab Versions)
+
+Setiap deploy menyertakan manifest versi supaya tab Versions di CMS menunjukkan keadaan yang benar. Manifest mencakup semua berkas lokasi (halaman, `pano.xml`, `skin.js`, audio, pack smart-kit).
+
+1. Selesaikan deploy paket utuh (`tools/deploy/diff-live.py <slug> ...` = 0 beda).
+2. `php tools/deploy/version-stamp.php <wilayah> --publish <folder sementara di luar folder wilayah>`: mengunduh dari server, memverifikasi isi, lalu menulis manifest dari keadaan server yang terbukti.
+3. Unggah berkas yang dicetak satu per satu: `version.json`, `version-files.json`, `smart-kit/version.json`, `govirtual-ai/version.json`, `<assets>/version.json`.
+4. `php tools/deploy/version-stamp.php <wilayah> --check` dan buka `index.php?tab=versions`. Bukti langsung tanpa menulis: `--verify [slug ...]`.
+
+Aturan lengkap: playbook wilayah baru 0.1 nomor 20.

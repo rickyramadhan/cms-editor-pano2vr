@@ -193,7 +193,40 @@ function vmScanAssets(string $projectRoot, array $project): array
     ];
 }
 
-function vmScanLocations(string $projectRoot): array
+/** Berkas milik satu lokasi: halaman tur, audio, dan pack smart-kit. rel => "ukuran:md5". Dotfile dan cadangan dilewati. */
+function vmLocationFiles(string $projectRoot, string $assetsDir, string $region, string $slug): array
+{
+    $out = [];
+    $skip = static fn(string $name): bool => $name === '' || $name[0] === '.' || (bool) preg_match('/backup|_original|\.bak$|\.tmp|\.part\d*$/i', $name);
+    $add = static function (string $abs, string $rel) use (&$out): void {
+        $size = (int) @filesize($abs);
+        $out[$rel] = $size . ':' . (string) @md5_file($abs);
+    };
+    foreach (['index.html', 'pano.xml', 'skin.js'] as $fn) {
+        if (is_file("$projectRoot/$slug/$fn")) $add("$projectRoot/$slug/$fn", "$slug/$fn");
+    }
+    if (is_file("$projectRoot/$slug/pano2vr_player.js")) {
+        // player besar dan jarang berubah: cukup ukuran
+        $out["$slug/pano2vr_player.js"] = (int) @filesize("$projectRoot/$slug/pano2vr_player.js") . ':';
+    }
+    foreach ([["$assetsDir/audio/$slug", "$assetsDir/audio/$slug"], ["smart-kit/packs/$region/$slug", "smart-kit/packs/$region/$slug"]] as [$relDir, $prefix]) {
+        $base = "$projectRoot/$relDir";
+        if (!is_dir($base)) continue;
+        $it = new RecursiveIteratorIterator(new RecursiveCallbackFilterIterator(
+            new RecursiveDirectoryIterator($base, FilesystemIterator::SKIP_DOTS),
+            static fn(SplFileInfo $f): bool => !$skip($f->getFilename())
+        ));
+        foreach ($it as $f) {
+            if (!$f->isFile()) continue;
+            $rel = $prefix . '/' . str_replace('\\', '/', substr($f->getPathname(), strlen($base) + 1));
+            $add($f->getPathname(), $rel);
+        }
+    }
+    ksort($out);
+    return $out;
+}
+
+function vmScanLocations(string $projectRoot, string $region = '', string $assetsDir = 'assets'): array
 {
     $tours = [];
     if (is_dir($projectRoot)) {
@@ -208,12 +241,12 @@ function vmScanLocations(string $projectRoot): array
     }
     ksort($tours);
     $locations = [];
+    $allFiles = [];
     $ctx = hash_init('sha1');
     $maxMtime = 0;
 
     foreach ($tours as $slug => $_) {
         $dir = $projectRoot . '/' . $slug;
-        $sigParts = [];
         $locMtime = 0;
         $nodes = 0;
         foreach (['index.html', 'pano.xml', 'skin.js', 'pano2vr_player.js'] as $fn) {
@@ -221,26 +254,28 @@ function vmScanLocations(string $projectRoot): array
             if (!is_file($fp)) continue;
             $mt = (int) @filemtime($fp);
             if ($mt > $locMtime) $locMtime = $mt;
-            $size = (int) @filesize($fp);
-            if ($fn === 'pano2vr_player.js') {
-                // player file besar & jarang berubah, cukup ukuran untuk kecepatan
-                $sigParts[] = $fn . ':' . $size;
-            } else {
-                $sigParts[] = $fn . ':' . $size . ':' . @sha1_file($fp);
-                if ($fn === 'pano.xml') {
-                    $xml = (string) @file_get_contents($fp);
-                    $nodes = substr_count($xml, '<panorama ');
-                    if ($nodes === 0 && str_contains($xml, '<tour')) $nodes = substr_count($xml, '<panorama>');
-                }
+            if ($fn === 'pano.xml') {
+                $xml = (string) @file_get_contents($fp);
+                $nodes = substr_count($xml, '<panorama ');
+                if ($nodes === 0 && str_contains($xml, '<tour')) $nodes = substr_count($xml, '<panorama>');
             }
         }
-        $locHash = substr(sha1(implode('|', $sigParts)), 0, 8);
+        $files = vmLocationFiles($projectRoot, $assetsDir, $region, $slug);
+        $sig = [];
+        foreach ($files as $rel => $v) {
+            $sig[] = $rel . '=' . $v;
+            $mt = (int) @filemtime($projectRoot . '/' . $rel);
+            if ($mt > $locMtime) $locMtime = $mt;
+        }
+        $locHash = substr(sha1(implode('|', $sig)), 0, 8);
         if ($locMtime > $maxMtime) $maxMtime = $locMtime;
+        $allFiles[$slug] = $files;
         $locations[$slug] = [
             'version' => vmFormatVersion($locMtime, $locHash),
             'hash' => $locHash,
             'updated_at' => $locMtime > 0 ? date('c', $locMtime) : '',
             'nodes' => $nodes,
+            'files' => count($files),
         ];
         hash_update($ctx, $slug . '=' . $locHash . "\n");
     }
@@ -254,9 +289,10 @@ function vmScanLocations(string $projectRoot): array
             'commit' => '',
             'updated_at' => $maxMtime > 0 ? date('c', $maxMtime) : '',
             'count' => count($locations),
-            'detail' => count($locations) . ' lokasi tur',
+            'detail' => count($locations) . ' lokasi tur · ' . array_sum(array_map('count', $allFiles)) . ' berkas (halaman, audio, pack)',
         ],
         'items' => $locations,
+        'files' => $allFiles,
     ];
 }
 
@@ -277,7 +313,9 @@ function vmScanLocal(array $project): array
     $smartKit = vmScanSmartKit($projectRoot, $project);
     $govirtualAi = vmScanGovirtualAi($projectRoot);
     $assets = vmScanAssets($projectRoot, $project);
-    $locData = vmScanLocations($projectRoot);
+    $assetsDirName = trim((string) ($project['assets_dir'] ?? 'assets'), '/\\');
+    if ($assetsDirName === '') $assetsDirName = 'assets';
+    $locData = vmScanLocations($projectRoot, (string) ($project['id'] ?? ''), $assetsDirName);
 
     $combinedHash = substr(sha1(
         ($smartKit['hash'] ?? '') . '|' .
@@ -325,6 +363,7 @@ function vmScanLocal(array $project): array
             'locations' => $locData['summary'],
         ],
         'locations' => $locData['items'],
+        'location_files' => $locData['files'],
     ];
 }
 
@@ -371,6 +410,13 @@ function vmWriteManifests(array $project): array
     $written = [];
     vmWriteJsonAtomic($projectRoot . '/version.json', $publicRoot);
     $written[] = 'version.json';
+    vmWriteJsonAtomic($projectRoot . '/version-files.json', [
+        'schema' => 1,
+        'region' => $local['region'],
+        'generated_at' => $now,
+        'locations' => $local['location_files'],
+    ]);
+    $written[] = 'version-files.json';
 
     $assetsDirName = trim((string) ($project['assets_dir'] ?? 'assets'), '/\\');
     if ($assetsDirName === '') $assetsDirName = 'assets';
@@ -486,6 +532,7 @@ function vmFetchOnline(array $project): array
 
     $urls = [
         'root' => $deployUrl . '/version.json',
+        'files' => $deployUrl . '/version-files.json',
         'smart-kit' => $deployUrl . '/smart-kit/version.json',
         'smart-kit-txt' => $deployUrl . '/smart-kit/DEPLOY-INFO.txt',
         'govirtual-ai' => $deployUrl . '/govirtual-ai/version.json',
@@ -494,6 +541,7 @@ function vmFetchOnline(array $project): array
     $raw = vmMultiGet($urls);
 
     $rootJson = vmDecodeJsonResponse($raw['root']);
+    $filesJson = vmDecodeJsonResponse($raw['files']);
     $skJson = vmDecodeJsonResponse($raw['smart-kit']);
     $aiJson = vmDecodeJsonResponse($raw['govirtual-ai']);
     $asJson = vmDecodeJsonResponse($raw['assets']);
@@ -546,6 +594,7 @@ function vmFetchOnline(array $project): array
         'generated_at' => (string) ($rootJson['generated_at'] ?? ''),
         'components' => $components,
         'locations' => is_array($rootJson['locations'] ?? null) ? $rootJson['locations'] : [],
+        'location_files' => is_array($filesJson['locations'] ?? null) ? $filesJson['locations'] : null,
         'probes' => array_map(static fn(array $r): array => [
             'url' => $r['url'],
             'status' => $r['status'],
@@ -586,6 +635,69 @@ function vmCompareComponent(?array $local, ?array $online, string $key): array
         : ['status' => 'outdated', 'label' => 'Beda versi'];
 }
 
+/** Bandingkan dua peta rel => "ukuran:md5". Daftar dipotong 300 nama agar respons tidak membengkak. */
+function vmDiffFiles(array $local, array $other): array
+{
+    $changed = $localOnly = $otherOnly = [];
+    $same = 0;
+    foreach ($local as $rel => $v) {
+        if (!array_key_exists($rel, $other)) $localOnly[] = $rel;
+        elseif ($other[$rel] === $v) $same++;
+        else $changed[] = $rel;
+    }
+    foreach ($other as $rel => $_) if (!array_key_exists($rel, $local)) $otherOnly[] = $rel;
+    return [
+        'same' => $same,
+        'changed_count' => count($changed), 'local_only_count' => count($localOnly), 'online_only_count' => count($otherOnly),
+        'changed' => array_slice($changed, 0, 300), 'local_only' => array_slice($localOnly, 0, 300), 'online_only' => array_slice($otherOnly, 0, 300),
+    ];
+}
+
+/**
+ * Bukti sebenarnya: unduh dari server dan bandingkan dengan berkas lokal (bukan hanya klaim version.json).
+ * Berkas <= 3 MB dibandingkan md5 isi; yang lebih besar (dan player) hanya ukuran lewat HEAD.
+ */
+function vmVerifyLive(array $project, array $slugs, int $parallel = 16): array
+{
+    $root = rtrim(str_replace('\\', '/', (string) ($project['path'] ?? '')), '/');
+    $base = rtrim((string) ($project['deploy_url'] ?? ''), '/');
+    if ($base === '') throw new RuntimeException('URL online belum diatur.');
+    $assetsDir = trim((string) ($project['assets_dir'] ?? 'assets'), '/\\') ?: 'assets';
+    $jobs = [];
+    foreach ($slugs as $slug) {
+        foreach (vmLocationFiles($root, $assetsDir, (string) $project['id'], $slug) as $rel => $v) {
+            $jobs[] = [$slug, $rel, $v];
+        }
+    }
+    $res = [];
+    foreach ($slugs as $s) $res[$s] = ['same' => 0, 'changed' => [], 'missing' => []];
+    for ($i = 0, $n = count($jobs); $i < $n; $i += $parallel) {
+        $mh = curl_multi_init(); $hs = [];
+        foreach (array_slice($jobs, $i, $parallel, true) as $k => [$slug, $rel, $v]) {
+            [$size, $md5] = array_pad(explode(':', $v, 2), 2, '');
+            $head = $md5 === '' || (int) $size > 3145728;
+            $ch = curl_init($base . '/' . implode('/', array_map('rawurlencode', explode('/', $rel))) . '?_vc=' . time());
+            curl_setopt_array($ch, [CURLOPT_RETURNTRANSFER => true, CURLOPT_FOLLOWLOCATION => true, CURLOPT_TIMEOUT => 30, CURLOPT_NOBODY => $head, CURLOPT_HTTPHEADER => ['Cache-Control: no-cache']]);
+            curl_multi_add_handle($mh, $ch);
+            $hs[$k] = [$ch, $head];
+        }
+        do { curl_multi_exec($mh, $act); if ($act) curl_multi_select($mh, 0.2); } while ($act);
+        foreach ($hs as $k => [$ch, $head]) {
+            [$slug, $rel, $v] = $jobs[$k];
+            [$size, $md5] = array_pad(explode(':', $v, 2), 2, '');
+            $code = (int) curl_getinfo($ch, CURLINFO_HTTP_CODE);
+            $body = $head ? '' : (string) curl_multi_getcontent($ch);
+            $len = $head ? (int) curl_getinfo($ch, CURLINFO_CONTENT_LENGTH_DOWNLOAD) : strlen($body);
+            if ($code < 200 || $code >= 300) $res[$slug]['missing'][] = $rel;
+            elseif ($head ? $len !== (int) $size : md5($body) !== $md5) $res[$slug]['changed'][] = $rel;
+            else $res[$slug]['same']++;
+            curl_multi_remove_handle($mh, $ch);
+        }
+        curl_multi_close($mh);
+    }
+    return $res;
+}
+
 function vmBuildReport(array $project, bool $withOnline = true): array
 {
     $local = vmScanLocal($project);
@@ -624,11 +736,17 @@ function vmBuildReport(array $project, bool $withOnline = true): array
             $status = 'online_only';
         }
         $counts[$status]++;
+        $diff = null;
+        $lf = $local['location_files'][$slug] ?? null;
+        $of = $online !== null && is_array($online['location_files'] ?? null) ? ($online['location_files'][$slug] ?? null) : null;
+        if (is_array($lf) && is_array($of)) $diff = vmDiffFiles($lf, $of);
+        elseif (is_array($lf) && $online !== null && is_array($online['location_files'] ?? null)) $diff = vmDiffFiles($lf, []);
         $locRows[] = [
             'slug' => $slug,
             'local' => $l,
             'online' => $o,
             'status' => $status,
+            'diff' => $diff,
         ];
     }
 

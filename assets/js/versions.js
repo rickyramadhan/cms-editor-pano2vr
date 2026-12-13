@@ -162,8 +162,12 @@
             const o = row.online;
             const lVer = l ? `<code>${esc(l.version)}</code><div class="vm-meta">${esc(fmtDate(l.updated_at))}</div>` : '—';
             const oVer = o ? `<code>${esc(o.version)}</code><div class="vm-meta">${esc(fmtDate(o.updated_at))}</div>` : '<span class="vm-meta">—</span>';
+            const d = row.diff;
+            const dTxt = d ? `${d.same} sama` + (d.changed_count ? ` · <b style="color:#b45309">${d.changed_count} beda isi</b>` : '') + (d.local_only_count ? ` · <b style="color:#b91c1c">${d.local_only_count} belum di server</b>` : '') + (d.online_only_count ? ` · ${d.online_only_count} hanya di server` : '') : '';
+            const dList = d && (d.changed_count || d.local_only_count || d.online_only_count)
+                ? `<details style="margin-top:4px"><summary style="cursor:pointer;font-size:12px">Lihat berkas</summary><div class="vm-meta" style="max-height:180px;overflow:auto;font-family:monospace;white-space:pre">${esc([...d.changed.map((x) => '≠ ' + x), ...d.local_only.map((x) => '+ ' + x), ...d.online_only.map((x) => '- ' + x)].join('\n'))}</div></details>` : '';
             return `<tr data-slug="${esc(row.slug)}">
-                <td><strong>${esc(row.slug)}</strong></td>
+                <td><strong>${esc(row.slug)}</strong>${d ? `<div class="vm-meta">${dTxt}</div>${dList}` : ''}</td>
                 <td>${l ? esc(l.nodes) : '—'}</td>
                 <td>${lVer}</td>
                 <td class="vm-online-cell">${oVer}</td>
