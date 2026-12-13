@@ -1082,20 +1082,46 @@
         </section>
     <?php elseif ($activeTab === 'video360'): ?>
         <section class="card section video360-editor">
-            <div class="section-heading"><div><span class="step">360</span><div><h2>Folder Video 360</h2><p>Setiap item merupakan folder tersendiri di assets/360/videos.</p></div></div><div class="config-heading-actions"><span><?= count($video360Items) ?> folder</span><button type="button" class="translate" id="launchVideo360Encoder">⚙ Buka Encoder GUI</button></div></div>
+            <div class="section-heading"><div><span class="step">360</span><div><h2>Folder Video 360</h2><p>Setiap item merupakan folder tersendiri di assets/360/videos. Mendukung single-file MP4 H.264 (aman iPhone &amp; Web) dan HLS.</p></div></div><div class="config-heading-actions"><span><?= count($video360Items) ?> folder</span><button type="button" class="translate" id="launchVideo360Encoder">⚙ Buka Encoder GUI</button></div></div>
             <form id="video360UploadForm" class="video360-upload-form">
                 <input type="hidden" name="csrf" value="<?= e($_SESSION['cms_csrf']) ?>">
-                <label><span>Nama Folder / ID Video</span><input name="video_id" id="video360Id" required pattern="[a-z0-9](?:[a-z0-9_-]{0,62}[a-z0-9])?" placeholder="contoh: kota-tua"></label>
+                <label><span>Nama Folder / ID Video</span><input name="video_id" id="video360Id" required pattern="[a-z0-9](?:[a-z0-9_-]{0,62}[a-z0-9])?" placeholder="contoh: pantai-pandawa-tepi-pantai (boleh ID lama untuk timpa sumber)"></label>
                 <label class="upload-box"><span>Upload Video Sumber</span><small>MP4, WebM, MOV, atau MKV. File masuk ke folder ID di atas.</small><input type="file" name="files[]" id="video360Files" accept="video/*,.mp4,.webm,.mov,.mkv" required></label>
-                <div class="voice-progress" id="video360Progress" data-cms-toast>Tambahkan folder baru dengan nama ID dan satu video sumber. Gunakan Encoder GUI untuk membuat hasil HLS.</div>
-                <div class="actions"><button type="submit" class="save">＋ Tambah Folder Video</button></div>
+                <label style="display:flex;align-items:center;gap:8px;grid-column:1/-1;cursor:pointer;font-size:.92rem;"><input type="checkbox" name="auto_convert" id="video360AutoConvert" value="1" checked style="width:auto;margin:0;"><span>Konversi otomatis ke <strong>MP4 Multi-Kualitas</strong> (Auto <code>720p</code>, <code>1080p</code>, <code>4K</code>, <code>8K</code> + <code>faststart</code>, aman iPhone/Safari &amp; Web)</span></label>
+                <div class="voice-progress" id="video360Progress" data-cms-toast>Tambahkan folder baru (atau masukkan ID yang sudah ada) beserta video sumber. Centang konversi otomatis untuk langsung membuat single-file MP4.</div>
+                <div class="actions"><button type="submit" class="save">＋ Upload &amp; Proses Video 360</button></div>
             </form>
             <div class="video360-list">
-                <?php foreach ($video360Items as $videoId => $item): ?>
-                <article class="card video360-item" data-video360-id="<?= e($videoId) ?>">
+                <?php foreach ($video360Items as $videoId => $item):
+                    $jobRunning = is_array($item['job'] ?? null) && ($item['job']['state'] ?? '') === 'running';
+                    $jobPct = $jobRunning ? (int) ($item['job']['pct'] ?? 0) : 0;
+                    $sizeMb = ($item['bytes'] ?? 0) > 0 ? round($item['bytes'] / 1048576, 1) . ' MB' : '';
+                    $mode = (string) ($item['mode'] ?? 'none');
+                    if ($jobRunning) {
+                        $statusText = 'Mengonversi MP4… ' . $jobPct . '%';
+                        $statusClass = 'pending';
+                    } elseif ($mode === 'mp4-multi') {
+                        $lbls = !empty($item['labels']) ? implode('/', $item['labels']) : '720p–8K';
+                        $statusText = 'Siap · MP4 (' . $lbls . ')';
+                        $statusClass = 'ready';
+                    } elseif ($mode === 'mp4') {
+                        $statusText = 'Siap · MP4 Single' . ($sizeMb !== '' ? ' (' . $sizeMb . ')' : '');
+                        $statusClass = 'ready';
+                    } elseif ($mode === 'webm') {
+                        $statusText = 'Siap · WebM VP9' . ($sizeMb !== '' ? ' (' . $sizeMb . ')' : '');
+                        $statusClass = 'ready';
+                    } elseif ($mode === 'hls') {
+                        $statusText = 'Siap · HLS Multi-Res';
+                        $statusClass = 'ready';
+                    } else {
+                        $statusText = 'Video sumber · siap convert';
+                        $statusClass = 'pending';
+                    }
+                ?>
+                <article class="card video360-item" data-video360-id="<?= e($videoId) ?>"<?= $jobRunning ? ' data-video360-running="1"' : '' ?>>
                     <div><strong><?= e($videoId) ?></strong><small>assets/360/videos/<?= e($videoId) ?>/</small></div>
-                    <span class="media-status <?= $item['ready'] ? 'ready' : 'pending' ?>"><?= $item['ready'] ? 'Siap diputar' : 'Video sumber · siap encode' ?></span>
-                    <div class="actions"><button type="button" class="translate" data-video360-preview="<?= e($videoId) ?>" <?= $item['ready'] ? '' : 'disabled' ?>>▶ Preview</button><button type="button" data-video360-copy="<?= e($item['code']) ?>">⧉ Salin JS</button><button type="button" data-video360-edit="<?= e($videoId) ?>">✎ Edit ID</button><button type="button" class="danger" data-video360-delete="<?= e($videoId) ?>">Hapus</button></div>
+                    <span class="media-status <?= $statusClass ?>" data-video360-status><?= e($statusText) ?></span>
+                    <div class="actions"><button type="button" class="translate" data-video360-preview="<?= e($videoId) ?>" <?= $item['ready'] ? '' : 'disabled' ?>>▶ Preview</button><?php if (!empty($item['hasSource'])): ?><button type="button" data-video360-convert="<?= e($videoId) ?>" <?= $jobRunning ? 'disabled' : '' ?>><?= $mode === 'mp4' ? '↻ Re-convert MP4' : '⚡ Convert MP4' ?></button><?php endif; ?><button type="button" data-video360-copy="<?= e($item['code']) ?>">⧉ Salin JS</button><button type="button" data-video360-edit="<?= e($videoId) ?>">✎ Edit ID</button><button type="button" class="danger" data-video360-delete="<?= e($videoId) ?>">Hapus</button></div>
                 </article>
                 <?php endforeach; ?>
             </div>

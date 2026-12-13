@@ -1423,7 +1423,7 @@ if (video360Form) {
         const button = video360Form.querySelector('[type="submit"]');
         const singleFiles = document.getElementById('video360Files').files;
         if (!singleFiles.length) { progress.textContent = 'Pilih satu video sumber.'; progress.className = 'voice-progress error'; return; }
-        button.disabled = true; progress.textContent = 'Mengunggah paket HLS…';
+        button.disabled = true; progress.textContent = 'Mengunggah video sumber…'; progress.className = 'voice-progress';
         try {
             const response = await fetch('upload-video360.php', {method:'POST', body:new FormData(video360Form)});
             const result = await response.json();
@@ -1432,6 +1432,66 @@ if (video360Form) {
             setTimeout(() => location.reload(), 900);
         } catch (error) { progress.textContent = error.message; progress.className = 'voice-progress error'; button.disabled = false; }
     });
+    const pollVideo360Convert = (id, card) => {
+        const badge = card?.querySelector('[data-video360-status]');
+        const btn = card?.querySelector('[data-video360-convert]');
+        const tick = async () => {
+            try {
+                const res = await fetch('convert-video360.php?video_id=' + encodeURIComponent(id), {cache:'no-store'});
+                const data = await res.json();
+                if (!res.ok || !data.success) throw new Error(data.message || 'Gagal cek status.');
+                const job = data.job || {};
+                if (job.state === 'running') {
+                    const pct = Number(job.pct || 0);
+                    if (badge) { badge.className = 'media-status pending'; badge.textContent = 'Mengonversi MP4… ' + pct + '%'; }
+                    progress.textContent = id + ': ' + (job.message || ('Mengonversi MP4… ' + pct + '%'));
+                    progress.className = 'voice-progress';
+                    setTimeout(tick, 2000);
+                    return;
+                }
+                if (job.state === 'done') {
+                    if (badge) { badge.className = 'media-status ready'; badge.textContent = 'Siap · MP4 Single'; }
+                    progress.textContent = id + ': ' + (job.message || 'Konversi MP4 selesai.');
+                    progress.className = 'voice-progress success';
+                    setTimeout(() => location.reload(), 900);
+                    return;
+                }
+                if (job.state === 'error') {
+                    if (badge) { badge.className = 'media-status pending'; badge.textContent = 'Gagal convert'; }
+                    if (btn) btn.disabled = false;
+                    progress.textContent = id + ': ' + (job.error || job.message || 'Konversi gagal.');
+                    progress.className = 'voice-progress error';
+                }
+            } catch (err) {
+                if (btn) btn.disabled = false;
+                progress.textContent = err.message;
+                progress.className = 'voice-progress error';
+            }
+        };
+        setTimeout(tick, 1500);
+    };
+    document.querySelectorAll('.video360-item[data-video360-running="1"]').forEach(card => {
+        pollVideo360Convert(card.dataset.video360Id, card);
+    });
+    document.querySelectorAll('[data-video360-convert]').forEach(button => button.addEventListener('click', async () => {
+        const id = button.dataset.video360Convert;
+        const card = button.closest('.video360-item');
+        const badge = card?.querySelector('[data-video360-status]');
+        button.disabled = true;
+        if (badge) { badge.className = 'media-status pending'; badge.textContent = 'Menyiapkan konversi…'; }
+        progress.textContent = 'Memulai konversi MP4 H.264 untuk ' + id + '…'; progress.className = 'voice-progress';
+        try {
+            const body = new FormData(); body.append('csrf', voiceCsrf); body.append('video_id', id);
+            const response = await fetch('convert-video360.php', {method:'POST', body});
+            const result = await response.json();
+            if (!response.ok || !result.success) throw new Error(result.message || 'Konversi gagal dimulai.');
+            progress.textContent = result.message; progress.className = 'voice-progress success';
+            pollVideo360Convert(id, card);
+        } catch (error) {
+            button.disabled = false;
+            progress.textContent = error.message; progress.className = 'voice-progress error';
+        }
+    }));
     document.querySelectorAll('[data-video360-preview]').forEach(button => button.addEventListener('click', () => {
         const url = new URL(activeAssetsDirectory + '/360/player/index.html', activeProjectBaseUrl);
         url.searchParams.set('video', button.dataset.video360Preview); url.searchParams.set('autoplay', '1');

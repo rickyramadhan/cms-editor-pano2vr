@@ -1656,12 +1656,28 @@ if ($activeTab === 'voice') {
 $skinStatuses = [];
 $video360Items = [];
 $video360Root = $assetsBaseRoot . '/360/videos';
-if (is_dir($video360Root)) foreach (new DirectoryIterator($video360Root) as $entry) {
-    if ($entry->isDot() || !$entry->isDir()) continue;
-    $videoId = $entry->getFilename();
-    if (!preg_match('/^[a-z0-9][a-z0-9_-]{0,63}$/i', $videoId)) continue;
-    $manifest = $entry->getPathname() . '/master.m3u8';
-    $video360Items[$videoId] = ['ready' => is_file($manifest), 'bytes' => is_file($manifest) ? filesize($manifest) : 0, 'code' => 'javascript:window.GV360.open("' . $videoId . '");void(0)'];
+if (is_dir($video360Root)) {
+    require_once __DIR__ . '/includes/video360-converter.php';
+    foreach (new DirectoryIterator($video360Root) as $entry) {
+        if ($entry->isDot() || !$entry->isDir()) continue;
+        $videoId = $entry->getFilename();
+        if (!preg_match('/^[a-z0-9][a-z0-9_-]{0,63}$/i', $videoId)) continue;
+        $dir = $entry->getPathname();
+        $fmt = v360DetectFormat($dir);
+        $job = v360ConvertReadStatus(v360ConvertStatusFile(__DIR__ . '/data', $dir));
+        $video360Items[$videoId] = [
+            'ready' => $fmt['ready'],
+            'mode' => $fmt['mode'],
+            'labels' => $fmt['labels'] ?? [],
+            'hasWebm' => $fmt['hasWebm'],
+            'hasMp4' => $fmt['hasMp4'],
+            'hasHls' => $fmt['hasHls'],
+            'hasSource' => $fmt['hasSource'],
+            'bytes' => $fmt['bytes'],
+            'job' => $job,
+            'code' => 'javascript:window.GV360.open("' . $videoId . '");void(0)',
+        ];
+    }
 }
 uksort($video360Items, 'strnatcasecmp');
 $video360HotspotState = null;   // tab Video 360 › Hotspot di Panorama (semua lokasi) dan tab Video › sub-tab Video 360 (lokasi yang dibuka): ikon video 360 di panorama tur (includes/video360-hotspots.php, assets/js/video360-hotspots.js)

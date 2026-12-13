@@ -95,8 +95,33 @@ try {
     // Folder picker can include one or more wrapper directories. If there is a
     // single master manifest, promote that package to the ID root expected by
     // assets/360/player/player.js.
-    $ready = promoteVideo360Package($videoRoot);
-    video360Response(200, true, 'Folder ' . $id . ' dibuat dan ' . $saved . ' file berhasil diunggah.' . ($ready ? ' Video siap digunakan.' : ' Jalankan Encoder GUI untuk membuat master.m3u8.'), ['id' => $id, 'files' => $saved, 'ready' => $ready]);
+    $hasHls = promoteVideo360Package($videoRoot);
+    require_once __DIR__ . '/includes/video360-converter.php';
+    $fmt = v360DetectFormat($videoRoot);
+    $autoConvert = ((string) ($_POST['auto_convert'] ?? '0')) === '1';
+    $converting = false;
+    $convertNote = '';
+    if ($autoConvert && !$hasHls && $fmt['hasSource']) {
+        $ffDir = (string) (cmsSettings()['ffmpeg_dir'] ?? '');
+        $q = v360ConvertQueue(__DIR__ . '/data', $ffDir, $videoRoot, $id);
+        if ($q['queued']) {
+            $converting = true;
+            $convertNote = ' Konversi ke MP4 H.264 single-file otomatis dimulai di latar belakang.';
+        } else {
+            $convertNote = ' Catatan konversi: ' . $q['reason'];
+        }
+    }
+    $ready = $fmt['ready'] || $hasHls;
+    $suffix = $converting
+        ? $convertNote
+        : ($ready ? ' Video siap digunakan.' : ' Klik "Convert MP4" untuk konversi single-file (aman iPhone & Web) atau gunakan Encoder GUI.');
+    video360Response(200, true, 'Folder ' . $id . ' dibuat dan ' . $saved . ' file berhasil diunggah.' . $suffix, [
+        'id' => $id,
+        'files' => $saved,
+        'ready' => $ready,
+        'converting' => $converting,
+        'mode' => $fmt['mode'],
+    ]);
 } catch (Throwable $error) {
     video360Response(500, false, $error->getMessage());
 }
