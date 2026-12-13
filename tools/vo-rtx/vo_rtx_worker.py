@@ -340,7 +340,11 @@ def transcribe(audio, lang):
     global ASR
     if ASR is None:
         from transformers import pipeline
-        ASR = pipeline('automatic-speech-recognition', model='openai/whisper-small', device=-1)   # CPU: VRAM 4 GB tidak cukup untuk keduanya
+        import torch
+        # Whisper-small fp16 hanya ±0,5 GB. Di GPU 6 GB yang masih lapang, GPU jauh lebih cepat daripada CPU; VRAM 4 GB atau sempit: tetap CPU.
+        gpu_ok = torch.cuda.is_available() and torch.cuda.mem_get_info()[0] > 1.5 * 2**30
+        ASR = pipeline('automatic-speech-recognition', model='openai/whisper-small', device=0 if gpu_ok else -1, torch_dtype=torch.float16 if gpu_ok else None)
+        log('pemeriksa suara (Whisper) di', 'GPU' if gpu_ok else 'CPU')
     import numpy as np
     out = ASR({'raw': np.asarray(audio, dtype=np.float32), 'sampling_rate': SR},
               return_timestamps=True,   # wajib untuk audio > 30 dtk (long-form); teks hasilnya tetap sama

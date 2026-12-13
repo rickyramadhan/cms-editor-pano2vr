@@ -1,5 +1,7 @@
 # Aturan menyiapkan wilayah baru (Jakarta, Kota Baru, Karawang, Makassar, dst.)
 
+> Ini hanya tahap A (wilayah dan server). Urutan lengkap dari tur sampai cerita, suara, hotspot, dan deploy: `smart-kit/docs/PLAYBOOK-WILAYAH-BARU.md`. Cara deploy ke server: `docs/deploy-gv-deployer.md`.
+
 Dasar: pengalaman Badung. Satu wilayah = satu subdomain `https://<wilayah>.govirtual.id`, satu folder di server, tur per lokasi di dalamnya.
 
 ## 1. Struktur folder (wajib sama di semua wilayah)

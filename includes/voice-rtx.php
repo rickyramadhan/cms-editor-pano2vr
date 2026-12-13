@@ -44,6 +44,7 @@ function vrConfig(): array
         'voice_wav' => (string) ($user['voice_wav'] ?? $dir . '/suara-narator.wav'),
         'voice_txt' => (string) ($user['voice_txt'] ?? $dir . '/suara-narator.txt'),
         'idle_exit' => (int) ($user['idle_exit'] ?? 180),
+        'codec_on_gpu' => !empty($user['codec_on_gpu']),   // true: codec audio tetap di GPU (lebih cepat, butuh sisa VRAM ±1 GB)
         'worker' => str_replace('\\', '/', dirname(__DIR__)) . '/tools/vo-rtx/vo_rtx_worker.py',
         'setup' => str_replace('\\', '/', dirname(__DIR__)) . '/tools/vo-rtx/setup-rtx.bat',
     ];
@@ -137,11 +138,14 @@ function vrPrune(): void
  * Tambah satu pekerjaan ke antrean. $project = array project CMS (path, assets_dir, id).
  * Bila lokasi+bahasa yang sama masih menunggu, teksnya diganti (tidak dobel). Bila sedang berjalan, pekerjaan itu yang dikembalikan.
  */
-function vrEnqueue(string $projectId, string $assetBaseRoot, string $locationId, string $language, string $audioCode, string $text, int $tries = 3): array
+function vrEnqueue(string $projectId, string $assetBaseRoot, string $locationId, string $language, string $audioCode, string $text, int $tries = 3, string $sub = ''): array
 {
     $text = trim($text);
     if ($text === '') throw new RuntimeException('Teks masih kosong.');
     if (mb_strlen($text) > 5000) throw new RuntimeException('Teks terlalu panjang untuk RTX (maksimal 5.000 karakter).');
+    // $sub: subfolder di audio/<lokasi>/ (mis. 'cerita' untuk tur cerita); $audioCode = nama file dan kunci vo-info.json di folder itu
+    if (!preg_match('/^[A-Za-z0-9-]+$/', $audioCode) || !preg_match('/^[a-z0-9-]*$/', $sub)) throw new RuntimeException('Nama file audio tidak valid.');
+    if ($sub !== '') $locationId .= '/' . $sub;
     $assetBaseRoot = rtrim(str_replace('\\', '/', $assetBaseRoot), '/');
     $target = $assetBaseRoot . '/audio/' . $locationId . '/' . $audioCode . '.mp3';
     foreach (vrJobs(static fn($j) => ($j['target'] ?? '') === $target && in_array($j['state'] ?? '', ['queued', 'running'], true)) as $j) {
@@ -170,7 +174,7 @@ function vrEnsureWorker(): bool
     [$ok, $why] = vrAvailability();
     if (!$ok) throw new RuntimeException($why);
     $c = vrConfig(); $dir = vrDir();
-    vrWriteJson($dir . '/runtime.json', ['hf_home' => $c['hf_home'], 'voice_wav' => $c['voice_wav'], 'voice_txt' => $c['voice_txt'], 'idle_exit' => $c['idle_exit']]);
+    vrWriteJson($dir . '/runtime.json', ['hf_home' => $c['hf_home'], 'voice_wav' => $c['voice_wav'], 'voice_txt' => $c['voice_txt'], 'idle_exit' => $c['idle_exit'], 'codec_on_gpu' => $c['codec_on_gpu']]);
     $win = static fn(string $p): string => '"' . str_replace('/', '\\', $p) . '"';
     $cmd = 'start "" /B ' . $win($c['python']) . ' ' . $win($c['worker']) . ' ' . $win($dir) . ' >> ' . $win($dir . '/worker.log') . ' 2>&1';
     $h = popen($cmd, 'r');
