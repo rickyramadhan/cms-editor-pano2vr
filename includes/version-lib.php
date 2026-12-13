@@ -193,14 +193,23 @@ function vmScanAssets(string $projectRoot, array $project): array
     ];
 }
 
+/** Berkas teks dibandingkan tanpa beda akhir baris (CRLF/LF) dan spasi akhir. */
+function vmIsText(string $name): bool { return (bool) preg_match('/\.(html|xml|js|json|css|txt|svg)$/i', $name); }
+function vmNorm(string $s): string { return rtrim(str_replace("\r\n", "\n", $s)); }
+function vmSig(string $abs): string
+{
+    if (!vmIsText($abs)) return (int) @filesize($abs) . ':' . (string) @md5_file($abs);
+    $n = vmNorm((string) @file_get_contents($abs));
+    return strlen($n) . ':' . md5($n);
+}
+
 /** Berkas milik satu lokasi: halaman tur, audio, dan pack smart-kit. rel => "ukuran:md5". Dotfile dan cadangan dilewati. */
 function vmLocationFiles(string $projectRoot, string $assetsDir, string $region, string $slug): array
 {
     $out = [];
     $skip = static fn(string $name): bool => $name === '' || $name[0] === '.' || (bool) preg_match('/backup|_original|\.bak$|\.tmp|\.part\d*$/i', $name);
     $add = static function (string $abs, string $rel) use (&$out): void {
-        $size = (int) @filesize($abs);
-        $out[$rel] = $size . ':' . (string) @md5_file($abs);
+        $out[$rel] = vmSig($abs);
     };
     foreach (['index.html', 'pano.xml', 'skin.js'] as $fn) {
         if (is_file("$projectRoot/$slug/$fn")) $add("$projectRoot/$slug/$fn", "$slug/$fn");
@@ -675,7 +684,7 @@ function vmVerifyLive(array $project, array $slugs, int $parallel = 16): array
         $mh = curl_multi_init(); $hs = [];
         foreach (array_slice($jobs, $i, $parallel, true) as $k => [$slug, $rel, $v]) {
             [$size, $md5] = array_pad(explode(':', $v, 2), 2, '');
-            $head = $md5 === '' || (int) $size > 3145728;
+            $head = $md5 === '' || (int) $size > 3145728 || !vmIsText($rel) && (int) $size > 3145728;
             $ch = curl_init($base . '/' . implode('/', array_map('rawurlencode', explode('/', $rel))) . '?_vc=' . time());
             curl_setopt_array($ch, [CURLOPT_RETURNTRANSFER => true, CURLOPT_FOLLOWLOCATION => true, CURLOPT_TIMEOUT => 30, CURLOPT_NOBODY => $head, CURLOPT_HTTPHEADER => ['Cache-Control: no-cache']]);
             curl_multi_add_handle($mh, $ch);
@@ -687,6 +696,7 @@ function vmVerifyLive(array $project, array $slugs, int $parallel = 16): array
             [$size, $md5] = array_pad(explode(':', $v, 2), 2, '');
             $code = (int) curl_getinfo($ch, CURLINFO_HTTP_CODE);
             $body = $head ? '' : (string) curl_multi_getcontent($ch);
+            if (!$head && vmIsText($rel)) $body = vmNorm($body);
             $len = $head ? (int) curl_getinfo($ch, CURLINFO_CONTENT_LENGTH_DOWNLOAD) : strlen($body);
             if ($code < 200 || $code >= 300) $res[$slug]['missing'][] = $rel;
             elseif ($head ? $len !== (int) $size : md5($body) !== $md5) $res[$slug]['changed'][] = $rel;

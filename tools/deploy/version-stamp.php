@@ -49,7 +49,7 @@ if ($vi !== false) {
         $n = count($r['changed']) + count($r['missing']);
         $tot += $n;
         echo ($n ? 'BEDA ' : 'sama ') . str_pad($slug, 44) . "{$r['same']} sama, " . count($r['changed']) . " beda isi, " . count($r['missing']) . " tidak ada di server\n";
-        foreach (array_slice(array_merge($r['changed'], $r['missing']), 0, 5) as $f) echo "      $f\n";
+        foreach (array_merge($r['changed'], $r['missing']) as $f) echo "      $f\n";
     }
     echo "VERIFIKASI LANGSUNG: " . ($tot ? "$tot berkas beda atau hilang" : 'semua sama dengan server') . "\n";
 }
