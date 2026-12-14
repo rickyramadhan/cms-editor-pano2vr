@@ -96,6 +96,18 @@
       const a = el('a', 'pin-btn', 'Perbaiki di tab URL Lokasi'); a.href = `?tab=urlloc&lokasi=${encodeURIComponent(S.location)}`; g.append(a);
       box.append(g);
     }
+    const log = data.review.changelog || [];
+    if (log.length) {
+      const g = el('details', 'hi-node'); const sm = data.review.summary || {};
+      const s = el('summary'); const t = el('span', 'hi-nt');
+      t.append(el('b', null, `Log perubahan inspektur (${log.length})`), el('small', null, sm.score ? `skor ${sm.score} · ${sm.date || ''}` : 'catatan perubahan untuk tim penitikan'));
+      s.append(t, el('i', 'hi-dot is-ok')); g.append(s);
+      for (const x of log) {
+        const lv = x.type === 'hapus' ? 'warn' : x.type === 'tambah' ? 'info' : 'ai';
+        g.append(el('p', 'hi-nissue is-' + lv, `[${x.type}] ${x.target}: ${x.detail}`));
+      }
+      box.append(g);
+    }
   }
   function addDetail(a) {
     const box = $('hiDetail'); box.innerHTML = ''; const n = nodeOf(a.node), to = nodeOf(a.to);

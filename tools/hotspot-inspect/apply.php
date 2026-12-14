@@ -69,11 +69,9 @@ foreach ($review['adds'] as $i => $a) {
     if (!empty($a['done'])) continue;
     $exists = $xp->query('//panorama[@id=' . hcLiteral((string) $a['node']) . ']/hotspots/hotspot[@url=' . hcLiteral('{' . $a['to'] . '}') . ']')->length > 0;
     if ($exists) { $review['adds'][$i]['done'] = 'sudah ada'; continue; }
-    $skin = (string) ($a['skinid'] ?? 'hotspot_darat_project');   // drone_icon_project untuk jalan naik darat -> drone
-    $tpl = $xp->query('//panorama[@id=' . hcLiteral((string) $a['node']) . ']/hotspots/hotspot[@skinid=' . hcLiteral($skin) . ']')->item(0);
+    $tpl = $xp->query('//panorama[@id=' . hcLiteral((string) $a['node']) . ']/hotspots/hotspot[@skinid="hotspot_darat_project"]')->item(0);
     $ops[$a['node']] ??= ['update' => [], 'delete' => [], 'add' => []];
-    $ops[$a['node']]['add'][] = ['skinid' => $skin, 'title' => $a['title'], 'url' => '{' . $a['to'] . '}', 'pan' => $a['pan'], 'tilt' => $a['tilt'] ?? -12]
-        + (isset($a['target']) ? ['target' => $a['target']] : [])
+    $ops[$a['node']]['add'][] = ['skinid' => 'hotspot_darat_project', 'title' => $a['title'], 'url' => '{' . $a['to'] . '}', 'pan' => $a['pan'], 'tilt' => $a['tilt'] ?? -12]
         + ($tpl instanceof DOMElement ? ['copyFromNode' => $a['node'], 'copyFromId' => $tpl->getAttribute('id')] : []);
     $review['adds'][$i]['done'] = date('c');
 }

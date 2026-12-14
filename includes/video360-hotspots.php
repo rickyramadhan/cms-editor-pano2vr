@@ -29,24 +29,48 @@ function v360HsRead(string $file): array
     return ['videos' => is_array($data['videos'] ?? null) ? $data['videos'] : [], 'spots' => is_array($data['spots'] ?? null) ? $data['spots'] : []];
 }
 
-/** Durasi video (detik, dibulatkan) = jumlah #EXTINF di playlist varian pertama master.m3u8; 0 bila tidak terbaca. */
+require_once __DIR__ . '/video360-converter.php';
+
+/** Durasi video (detik, dibulatkan): .meta.json → playlist HLS → ffprobe single-file; 0 bila tidak terbaca. */
 function v360Duration(string $videoDir): int
 {
+    $meta = v360ReadMeta($videoDir);
+    if (isset($meta['duration']) && (int) $meta['duration'] > 0) return (int) $meta['duration'];
+
     $master = $videoDir . '/master.m3u8';
-    if (!is_file($master)) return 0;
-    $variant = '';
-    foreach (preg_split('/\r?\n/', (string) file_get_contents($master)) ?: [] as $line) {
-        $line = trim($line);
-        if ($line !== '' && $line[0] !== '#') { $variant = $line; break; }
+    if (is_file($master)) {
+        $variant = '';
+        foreach (preg_split('/\r?\n/', (string) file_get_contents($master)) ?: [] as $line) {
+            $line = trim($line);
+            if ($line !== '' && $line[0] !== '#') { $variant = $line; break; }
+        }
+        if ($variant !== '' && !str_contains($variant, '..') && !preg_match('~^[a-z]+:~i', $variant)) {
+            $playlist = $videoDir . '/' . $variant;
+            if (is_file($playlist)) {
+                preg_match_all('/#EXTINF:\s*([\d.]+)/', (string) file_get_contents($playlist), $m);
+                $sum = (int) round(array_sum(array_map('floatval', $m[1] ?? [])));
+                if ($sum > 0) return $sum;
+            }
+        }
     }
-    if ($variant === '' || str_contains($variant, '..') || preg_match('~^[a-z]+:~i', $variant)) return 0;
-    $playlist = $videoDir . '/' . $variant;
-    if (!is_file($playlist)) return 0;
-    preg_match_all('/#EXTINF:\s*([\d.]+)/', (string) file_get_contents($playlist), $m);
-    return (int) round(array_sum(array_map('floatval', $m[1] ?? [])));
+
+    foreach (['video.webm', 'video.mp4'] as $single) {
+        $f = $videoDir . '/' . $single;
+        if (is_file($f)) {
+            $bin = voFfmpeg();
+            if ($bin) {
+                try {
+                    $p = voProbe($bin, $f);
+                    if (($p['dur'] ?? 0) > 0) return (int) round((float) $p['dur']);
+                } catch (Throwable) {}
+            }
+            break;
+        }
+    }
+    return 0;
 }
 
-/** Folder video yang ada: id => { ready, duration, thumb (nama berkas atau '') }. */
+/** Folder video yang ada: id => { ready, mode, duration, thumb (nama berkas atau '') }. */
 function v360Videos(string $assetsBaseRoot): array
 {
     $root = v360VideosRoot($assetsBaseRoot);
@@ -59,7 +83,8 @@ function v360Videos(string $assetsBaseRoot): array
         $dir = $entry->getPathname();
         $thumb = '';
         foreach (['webp', 'jpg', 'jpeg', 'png'] as $ext) if (is_file($dir . '/thumb.' . $ext)) { $thumb = 'thumb.' . $ext; break; }
-        $out[$id] = ['ready' => is_file($dir . '/master.m3u8'), 'duration' => v360Duration($dir), 'thumb' => $thumb, 'thumbTime' => $thumb !== '' ? (int) filemtime($dir . '/' . $thumb) : 0];
+        $fmt = v360DetectFormat($dir);
+        $out[$id] = ['ready' => $fmt['ready'], 'mode' => $fmt['mode'], 'duration' => v360Duration($dir), 'thumb' => $thumb, 'thumbTime' => $thumb !== '' ? (int) filemtime($dir . '/' . $thumb) : 0];
     }
     uksort($out, 'strnatcasecmp');
     return $out;
