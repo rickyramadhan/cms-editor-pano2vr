@@ -12,7 +12,8 @@ SMART = os.environ.get("SMARTKIT", r"C:\xampp\htdocs\smart-kit")
 WEB = os.environ.get("WEBROOT", r"C:\xampp\htdocs")
 RTX = os.environ.get("RTXDIR", r"C:\xampp\htdocs\cms-editor-pano2vr\data\vo-rtx\jobs")
 trig = os.path.join(SMART, "docs", "HANDOVER-TRIGGER.json")
-seen_trig, seen_done, idle_said = None, set(), False
+seen_trig, seen_done, idle_said, first = None, set(), False, True
+REPORT_ALL = "--semua" in sys.argv  # tanpa ini, lokasi yang sudah lengkap saat start tidak dicetak
 
 def stops(slug):
     p = os.path.join(SMART, "packs", region, slug, "story.json")
@@ -46,12 +47,14 @@ while True:
                 busy = True
             elif slug not in seen_done and st and all(s == "done" for s in st):
                 seen_done.add(slug)
-                print("CERITA-LENGKAP", slug, flush=True)
+                if REPORT_ALL or not first:
+                    print("CERITA-LENGKAP", slug, flush=True)
         if not busy and states and not idle_said:
             idle_said = True
             print("RTX-SEPI", flush=True)
         if busy:
             idle_said = False
+        first = False
     except Exception as e:
         print("GALAT", e, flush=True)
     time.sleep(120)
