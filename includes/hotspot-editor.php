@@ -315,8 +315,16 @@ function heApply(string $projectRoot, string $locationId, array $in): array
     foreach (['update' => 300, 'delete' => 300, 'add' => 100] as $field => $limit) {
         $in[$field] = array_slice((array) ($in[$field] ?? []), 0, $limit);
     }
+    $availableSkins = [];
+    $skinJsPath = $tourDir . '/skin.js';
+    if (is_file($skinJsPath)) {
+        $skinJs = (string) @file_get_contents($skinJsPath);
+        foreach (['hotspot_darat_project', 'drone_icon_project', 'door_icon_project'] as $candidateSkin) {
+            if (str_contains($skinJs, 'SkinHotspotClass_' . $candidateSkin)) $availableSkins[] = $candidateSkin;
+        }
+    }
     $memory = [];
-    $result = heEditNode($dom, $in, $memory, [], null, $projectRoot);
+    $result = heEditNode($dom, $in, $memory, $availableSkins, null, $projectRoot);
     if (!$result['changed']) return $result;
     $backupDirectory = cmsBackupEnsure($tourDir, 'media');
     if (!copy($panoFile, $backupDirectory . '/pano-before-hotspot-editor-' . date('Ymd-His') . '.xml')) throw new RuntimeException('Cadangan pano.xml gagal dibuat.');

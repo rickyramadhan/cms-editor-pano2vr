@@ -1545,9 +1545,18 @@ if ($auditResult !== null && $selectedPanoramas !== []) {
         || ($hlDroneRef !== '' && ($hlDroneRef === $p['nodeId'] || $hlDroneRef === $p['value']));
     $hlCount = [];   // jumlah hotspot per panorama untuk pemilih panorama di kepala editor (diperbarui dari tur setelah panorama dimuat)
     foreach ($auditResult['hotspots'] as $hlHotspot) { $hlKey = (string) ($hlHotspot['nodeId'] ?? ''); $hlCount[$hlKey] = ($hlCount[$hlKey] ?? 0) + 1; }
+    $hlSkinJs = (string) @file_get_contents(rtrim($projectRoot, '/\\') . '/' . trim((string) $detectedTours[$auditId]['path'], '/') . '/skin.js');
+    foreach (['hotspot_darat_project', 'drone_icon_project'] as $hlBuiltinSkin) {
+        if (!isset($hlSkins[$hlBuiltinSkin]) && str_contains($hlSkinJs, 'SkinHotspotClass_' . $hlBuiltinSkin)) {
+            $hlSkins[$hlBuiltinSkin] = ['skin' => $hlBuiltinSkin, 'node' => '', 'id' => '', 'hasUrl' => false];
+        }
+    }
+    $hlFrontend = is_dir(rtrim($projectRoot, '/\\') . '/smart-kit/frontends/karawang-ui') ? 'karawang-ui'
+        : (is_dir(rtrim($projectRoot, '/\\') . '/smart-kit/frontends/badung-ui') ? 'badung-ui' : '');
     $hotspotLiveState = [
         'location' => $auditId,
         'locationName' => is_array($database[$auditId] ?? null) ? trim((string) ($database[$auditId]['bahasa']['id']['lokasi'] ?? '')) : '',
+        'frontend' => $hlFrontend,
         'tourBase' => projectUrl(trim((string) $detectedTours[$auditId]['path'], '/') . '/'),
         'csrf' => (string) ($_SESSION['cms_csrf'] ?? ''),
         'engineVer' => (string) @filemtime(__DIR__ . '/assets/js/hotspot-calibration-engine.js'),
@@ -1555,7 +1564,7 @@ if ($auditResult !== null && $selectedPanoramas !== []) {
         'panoramas' => array_map(static fn(array $p): array => ['nodeId' => $p['nodeId'], 'value' => $p['value'], 'name' => (trim((string) $p['title']) !== '' && !preg_match('/^default\d*$/i', trim((string) $p['title']))) ? trim((string) $p['title']) : (string) ($smartSceneNames[(string) $p['nodeId']] ?? ('Panorama ' . $p['nodeId'])), /* judul kosong / default1: nama scene Smart Kit */ 'thumb' => $p['thumbnail'], 'air' => $hlIsAir($p), 'count' => $hlCount[(string) $p['nodeId']] ?? 0], $selectedPanoramas),
         'skins' => array_values(array_map(static fn(array $s): array => ['skin' => $s['skin'], 'node' => $s['node'], 'id' => $s['id']], $hlSkins)),
         // jenis "Lokasi lain": hotspot ke tur lain di proyek ini (../id/ atau ../id/#node), bila skin.js tur ini punya skin box_ui_location_kategori
-        'locSkin' => str_contains((string) @file_get_contents(rtrim($projectRoot, '/\\') . '/' . trim((string) $detectedTours[$auditId]['path'], '/') . '/skin.js'), 'SkinHotspotClass_box_ui_location_kategori') ? 'box_ui_location_kategori' : '',
+        'locSkin' => str_contains($hlSkinJs, 'SkinHotspotClass_box_ui_location_kategori') ? 'box_ui_location_kategori' : '',
         'locations' => array_values(array_filter(array_map(static function (string $id) use ($database): array {
             $name = is_array($database[$id] ?? null) ? trim((string) ($database[$id]['bahasa']['id']['lokasi'] ?? '')) : '';
             return ['id' => $id, 'name' => $name !== '' ? $name : $id];

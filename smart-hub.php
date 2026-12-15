@@ -514,7 +514,7 @@ function shBackup(string $dir, string $file): void
     if (!copy($dir . '/' . $file, $b . '/' . date('Ymd-His') . '-' . $file)) throw new RuntimeException('Cadangan ' . $file . ' gagal.');
 }
 
-function shApply(array $st, array $tour, bool $on): string
+function shApply(array $st, array $tour, bool $on, bool $willPublish = false): string
 {
     $index = $tour['dir'] . '/index.html';
     if (!is_file($index)) throw new RuntimeException('index.html tidak ada.');
@@ -540,8 +540,8 @@ function shApply(array $st, array $tour, bool $on): string
     shBackup($tour['dir'], 'index.html');
     if (file_put_contents($index, $new, LOCK_EX) === false) throw new RuntimeException('index.html gagal ditulis.');
     if (!$on) return 'Smart Kit dilepas (kembali ke skin bawaan)';
-    // tag relatif memuat salinan Smart Kit di folder proyek: lokasi baru belum punya paket di sana sampai deploy-<wilayah>.bat dijalankan
-    if (str_starts_with($st['url'], '../') && !is_file($projectKit . '/packs/' . $st['wilayah'] . '/' . $tour['id'] . '/scenes.js'))
+    // tag relatif memuat salinan Smart Kit di folder proyek: lokasi baru belum punya paket di sana bila pemanggil tidak lanjut menyalin
+    if (!$willPublish && str_starts_with($st['url'], '../') && !is_file($projectKit . '/packs/' . $st['wilayah'] . '/' . $tour['id'] . '/scenes.js'))
         return 'Smart Kit diterapkan (' . $st['url'] . '); paket lokasi ini belum ada di ' . basename(dirname($projectKit)) . '/smart-kit, jalankan deploy-' . $st['wilayah'] . '.bat agar tur memuatnya';
     return 'Smart Kit diterapkan';
 }
@@ -689,30 +689,75 @@ function shDeployedKitDir(array $project, array $st): ?string
 
 /**
  * Salin berkas paket lokasi yang baru ditulis CMS (mis. pins.js) ke salinan deploy supaya tur sungguhan ikut berubah.
- * Hanya berkas yang disebut yang disalin; berkas lain di salinan deploy tidak disentuh (paket di sana bisa saja lebih baru).
+ * - Bila folder paket sudah ada di salinan deploy: hanya berkas yang disebut di $names yang disalin (content.json suntingan tim tidak ditimpa;
+ *   hanya disalin bila belum ada di tujuan dan $createIfMissing = true).
+ * - Bila folder paket BELUM ada di salinan deploy dan $createIfMissing = true (dipakai "Update Skin + Smart Kit" / "Aktifkan Smart Kit" / "Terapkan"):
+ *   paket lengkap disalin dari sumber (scenes, pins, content.json, i18n, gambar, serta _hub.json/_region.json bila hilang) agar VT langsung jalan sekali klik.
  * Mengembalikan jumlah berkas yang benar-benar berubah.
  */
-function shPublishPackFiles(array $project, array $st, string $slug, array $names): int
+function shPublishPackFiles(array $project, array $st, string $slug, array $names, bool $createIfMissing = false): int
 {
     $dest = shDeployedKitDir($project, $st);
     if ($dest === null) return 0;
-    $from = $st['path'] . '/packs/' . $st['wilayah'] . '/' . $slug; $to = $dest . '/packs/' . $st['wilayah'] . '/' . $slug;
-    if (!is_dir($to)) return 0;   // lokasi ini belum ada di salinan deploy: jangan membuat paket setengah jadi
-    $copied = 0; $files = [];
-    foreach ($names as $name) {
-        $name = trim(str_replace('\\', '/', (string) $name), '/');
-        if ($name === '' || !preg_match('~^[A-Za-z0-9_.-]+(?:/[A-Za-z0-9_.-]+)*$~', $name) || str_contains($name, '..')) continue;
-        $src = $from . '/' . $name;
-        if (is_dir($src)) { foreach (scandir($src) ?: [] as $entry) if ($entry !== '.' && $entry !== '..' && is_file($src . '/' . $entry)) $files[] = $name . '/' . $entry; }
-        elseif (is_file($src)) $files[] = $name;
-    }
-    foreach ($files as $name) {
-        $src = $from . '/' . $name; $dst = $to . '/' . $name;
-        if (is_file($dst) && hash_file('sha1', $src) === hash_file('sha1', $dst)) continue;
-        if (!is_dir(dirname($dst)) && !@mkdir(dirname($dst), 0775, true) && !is_dir(dirname($dst))) throw new RuntimeException('Folder ' . dirname($name) . ' gagal dibuat di salinan tur.');
-        if (!@copy($src, $dst)) throw new RuntimeException('Gagal menyalin ' . $name . ' ke ' . $to . ' (izin folder?).');
+    $fromWil = $st['path'] . '/packs/' . $st['wilayah'];
+    $toWil = $dest . '/packs/' . $st['wilayah'];
+    $from = $fromWil . '/' . $slug;
+    $to = $toWil . '/' . $slug;
+    if (!is_dir($from)) return 0;
+    $isNew = !is_dir($to);
+    if ($isNew && !$createIfMissing) return 0;   // operasi parsial (mis. simpan pin) tidak membuat paket setengah jadi
+
+    $collectTree = static function (string $baseDir, string $prefix = ''): array {
+        if (!is_dir($baseDir)) return [];
+        $out = [];
+        $it = new RecursiveIteratorIterator(new RecursiveDirectoryIterator($baseDir, FilesystemIterator::SKIP_DOTS));
+        foreach ($it as $entry) {
+            if (!$entry->isFile()) continue;
+            $rel = str_replace('\\', '/', substr($entry->getPathname(), strlen($baseDir) + 1));
+            $parts = explode('/', $rel);
+            $skip = false;
+            foreach ($parts as $idx => $part) {
+                if ($idx < count($parts) - 1 && in_array(strtolower($part), ['.history', '.git', '.skin-backups', '__pycache__'], true)) { $skip = true; break; }
+            }
+            if ($skip || preg_match('/\.(bak|tmp|log)$/i', $rel)) continue;
+            $out[] = ($prefix !== '' ? $prefix . '/' : '') . $rel;
+        }
+        return $out;
+    };
+
+    $copied = 0;
+    $copyOne = static function (string $src, string $dst, string $label) use (&$copied): void {
+        if (!is_file($src)) return;
+        if (is_file($dst) && hash_file('sha1', $src) === hash_file('sha1', $dst)) return;
+        if (!is_dir(dirname($dst)) && !@mkdir(dirname($dst), 0775, true) && !is_dir(dirname($dst))) throw new RuntimeException('Folder ' . dirname($label) . ' gagal dibuat di salinan tur.');
+        if (!@copy($src, $dst)) throw new RuntimeException('Gagal menyalin ' . $label . ' ke salinan tur (izin folder?).');
         $copied++;
+    };
+
+    if ($createIfMissing) {
+        // pastikan berkas tingkat wilayah (_hub.json, _region.json, img/) ada di salinan deploy tanpa menimpa yang sudah ada
+        foreach (['_hub.json', '_region.json'] as $rf) {
+            if (is_file($fromWil . '/' . $rf) && !is_file($toWil . '/' . $rf)) $copyOne($fromWil . '/' . $rf, $toWil . '/' . $rf, $rf);
+        }
+        foreach ($collectTree($fromWil . '/img', 'img') as $rf) {
+            if (!is_file($toWil . '/' . $rf)) $copyOne($fromWil . '/' . $rf, $toWil . '/' . $rf, $rf);
+        }
     }
+
+    $files = [];
+    if ($isNew) {
+        $files = $collectTree($from);
+    } else {
+        foreach ($names as $name) {
+            $name = trim(str_replace('\\', '/', (string) $name), '/');
+            if ($name === '' || !preg_match('~^[A-Za-z0-9_.-]+(?:/[A-Za-z0-9_.-]+)*$~', $name) || str_contains($name, '..')) continue;
+            $src = $from . '/' . $name;
+            if (is_dir($src)) foreach ($collectTree($src, $name) as $rel) $files[] = $rel;
+            elseif (is_file($src)) $files[] = $name;
+        }
+        if ($createIfMissing && is_file($from . '/content.json') && !is_file($to . '/content.json')) $files[] = 'content.json';
+    }
+    foreach (array_values(array_unique($files)) as $name) $copyOne($from . '/' . $name, $to . '/' . $name, $name);
     return $copied;
 }
 
@@ -843,7 +888,7 @@ function shUpdateGuardStep(array $project, array $st, string $id, array $tour): 
 function shUpdateKitStep(array $st, string $id, array $tour): array
 {
     try {
-        shBuildPack($st, $tour); $appliedKit = shApply($st, $tour, true);
+        shBuildPack($st, $tour); $appliedKit = shApply($st, $tour, true, true);
         $packDir = $st['path'] . '/packs/' . $st['wilayah'] . '/' . $id;
         $content = is_file($packDir . '/content.json') ? json_decode((string) file_get_contents($packDir . '/content.json'), true) : null;
         $pinsFile = shPinsFile($st, $id);
@@ -852,13 +897,16 @@ function shUpdateKitStep(array $st, string $id, array $tour): array
     } catch (Throwable $e) { return ['ok' => false, 'state' => 'fail', 'message' => '③ Smart Kit GAGAL: ' . $e->getMessage()]; }
 }
 
-/** Langkah ④ : salin hasil build ke smart-kit di folder proyek (salinan yang dimuat tur). */
+/** Langkah ④ : salin hasil build ke smart-kit di folder proyek (salinan yang dimuat tur); lokasi baru langsung dibuatkan paket lengkapnya. */
 function shUpdateCopyStep(array $project, array $st, string $id): array
 {
     try {
-        $hasCopy = shDeployedKitDir($project, $st) !== null;
-        $n = shPublishPackFiles($project, $st, $id, ['scenes.js', 'pins.js', 'pins.json', 'img/scenes']);
-        return ['ok' => true, 'state' => $hasCopy ? 'ok' : 'skip', 'count' => $n, 'message' => $hasCopy ? '④ Salinan tur (smart-kit di folder proyek): ' . ($n > 0 ? $n . ' berkas diperbarui' : 'sudah sama') . '.' : ''];
+        $dest = shDeployedKitDir($project, $st);
+        $hasCopy = $dest !== null;
+        $isNew = $hasCopy && !is_dir($dest . '/packs/' . $st['wilayah'] . '/' . $id);
+        $n = shPublishPackFiles($project, $st, $id, ['scenes.js', 'pins.js', 'pins.json', 'img/scenes'], true);
+        $detail = $isNew ? 'paket baru dipasang (' . $n . ' berkas)' : ($n > 0 ? $n . ' berkas diperbarui' : 'sudah sama');
+        return ['ok' => true, 'state' => $hasCopy ? 'ok' : 'skip', 'count' => $n, 'message' => $hasCopy ? '④ Salinan tur (smart-kit di folder proyek): ' . $detail . '.' : ''];
     } catch (Throwable $e) { return ['ok' => false, 'state' => 'fail', 'count' => 0, 'message' => '④ Salinan tur GAGAL: ' . $e->getMessage()]; }
 }
 
@@ -889,13 +937,17 @@ function shStepRun(string $op, string $step, array $project, array $st, string $
         switch ($op . ':' . $step) {
             case 'activate:build': shBuildPack($st, $tour); return $ok();
             case 'activate:apply':
+                $published = shPublishPackFiles($project, $st, $id, ['scenes.js', 'pins.js', 'pins.json', 'img/scenes'], true);
                 $a = shApply($st, $tour, true);
                 $packDir = $st['path'] . '/packs/' . $st['wilayah'] . '/' . $id; $c = is_file($packDir . '/content.json') ? json_decode((string) file_get_contents($packDir . '/content.json'), true) : null;
                 $pj = shPinsFile($st, $id); $r = shReadiness(is_array($c) ? $c : null, 0, is_file($pj) ? count((array) json_decode((string) file_get_contents($pj), true)) : 0);
-                return $ok($a . '. Kesiapan konten ' . $r['score'] . '%' . ($r['todo'] ? "\nMasih perlu:\n- " . implode("\n- ", $r['todo']) : ''));
+                return $ok($a . ($published > 0 ? ' · ' . $published . ' berkas disalin ke smart-kit proyek' : '') . '. Kesiapan konten ' . $r['score'] . '%' . ($r['todo'] ? "\nMasih perlu:\n- " . implode("\n- ", $r['todo']) : ''));
             case 'build:pack': return $ok(trim(shBuildPack($st, $tour)));
             case 'build:runtime': return $ok(trim(shInstallSharedRuntime($project, $tour)));
-            case 'apply:run': return $ok(shApply($st, $tour, true));
+            case 'apply:run':
+                $published = is_file($st['path'] . '/packs/' . $st['wilayah'] . '/' . $id . '/scenes.js') ? shPublishPackFiles($project, $st, $id, ['scenes.js', 'pins.js', 'pins.json', 'img/scenes'], true) : 0;
+                $a = shApply($st, $tour, true);
+                return $ok($a . ($published > 0 ? ' (' . $published . ' berkas disalin ke smart-kit proyek)' : ''));
             case 'unapply:run': return $ok(shApply($st, $tour, false));
         }
     } catch (Throwable $e) { return ['ok' => false, 'state' => 'fail', 'message' => $e->getMessage()]; }
@@ -1210,10 +1262,12 @@ if (!defined('SMART_HUB_INCLUDE_ONLY')) {
                 $results = [];
                 foreach ($pick((array) ($payload['locations'] ?? [])) as $id => $t) {
                     try {
-                        shBuildPack($st, $t); $a = shApply($st, $t, true);
+                        shBuildPack($st, $t);
+                        $published = shPublishPackFiles($project, $st, (string) $id, ['scenes.js', 'pins.js', 'pins.json', 'img/scenes'], true);
+                        $a = shApply($st, $t, true);
                         $packDir = $st['path'] . '/packs/' . $st['wilayah'] . '/' . $id; $c = is_file($packDir . '/content.json') ? json_decode((string) file_get_contents($packDir . '/content.json'), true) : null;
                         $pj = shPinsFile($st, $id); $r = shReadiness(is_array($c) ? $c : null, 0, is_file($pj) ? count((array) json_decode((string) file_get_contents($pj), true)) : 0);
-                        $results[] = ['id' => $id, 'ok' => true, 'message' => $a . '. Kesiapan konten ' . $r['score'] . '%' . ($r['todo'] ? "\nMasih perlu:\n- " . implode("\n- ", $r['todo']) : '')];
+                        $results[] = ['id' => $id, 'ok' => true, 'message' => $a . ($published > 0 ? ' · ' . $published . ' berkas disalin ke smart-kit proyek' : '') . '. Kesiapan konten ' . $r['score'] . '%' . ($r['todo'] ? "\nMasih perlu:\n- " . implode("\n- ", $r['todo']) : '')];
                     } catch (Throwable $e) { $results[] = ['id' => $id, 'ok' => false, 'message' => $e->getMessage()]; }
                 }
                 cmsAudit('smartkit.aktifkan', ['lokasi' => array_column($results, 'id')]);
@@ -1252,7 +1306,8 @@ if (!defined('SMART_HUB_INCLUDE_ONLY')) {
                             $runtimeMessage = shInstallSharedRuntime($project, $t);
                             $msg = trim($buildMessage . ($buildMessage !== '' ? ' · ' : '') . $runtimeMessage);
                         } else {
-                            $msg = shApply($st, $t, $op === 'apply');
+                            $published = ($op === 'apply' && is_file($st['path'] . '/packs/' . $st['wilayah'] . '/' . $id . '/scenes.js')) ? shPublishPackFiles($project, $st, (string) $id, ['scenes.js', 'pins.js', 'pins.json', 'img/scenes'], true) : 0;
+                            $msg = shApply($st, $t, $op === 'apply') . ($published > 0 ? ' (' . $published . ' berkas disalin ke smart-kit proyek)' : '');
                         }
                         $results[] = ['id' => $id, 'ok' => true, 'message' => $msg];
                     } catch (Throwable $e) { $results[] = ['id' => $id, 'ok' => false, 'message' => $e->getMessage()]; }

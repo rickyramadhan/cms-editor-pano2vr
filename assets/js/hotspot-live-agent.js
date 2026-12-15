@@ -63,21 +63,25 @@
   };
   const posOf = (id) => { const it = layers.get(id); if (it) return { pan: Number(it.pan), tilt: Number(it.tilt) }; const h = P().getHotspot(id); return h ? { pan: Number(h.pan), tilt: Number(h.tilt) } : null; };
 
-  /* label judul pada HUD: Badung (.bl/.tt di .bdg-hs), Jakarta (.jk-hs__name/.jk-lh__title), dan elemen teks bawaan skin Pano2VR */
+  /* label judul pada HUD: Badung (.bl/.tt di .bdg-hs), Karawang (.vt-gd__nt/.vt-ha__name/.vt-ud__name/.kr-door b di .kb-hs), Jakarta (.jk-hs__name/.jk-lh__title), dan elemen teks bawaan skin Pano2VR */
   function setLabel(root, text) {
     if (!root) return;
-    root.querySelectorAll('.bl, .tt, .jk-hs__name, .jk-lh__title').forEach((n) => { n.textContent = text; });
+    root.querySelectorAll('.bl, .tt, .vt-gd__nt, .vt-ud__name, .kr-door b, .jk-hs__name, .jk-lh__title').forEach((n) => { n.textContent = text; });
+    root.querySelectorAll('.vt-ha__name').forEach((n) => { const t = String(text || '').trim(); n.textContent = !t ? '' : (/^drone\b/i.test(t) ? t : 'Drone ' + t); });
     root.querySelectorAll('.ggskin_text').forEach((t) => { const d = t.ggTextDiv || t.firstElementChild; if (d) d.textContent = text; });
   }
   function setThumb(root, thumb) {
     if (!root || !thumb) return;
-    root.querySelectorAll('.bi').forEach((n) => { n.style.backgroundImage = 'url("' + thumb + '")'; });
+    root.querySelectorAll('.bi, .vt-gd__ph, .vt-ha__ph, .vt-ud__ph').forEach((n) => { n.style.backgroundImage = 'url("' + thumb + '")'; });
     root.querySelectorAll('.jk-hs__thumb img, .jk-lh__thumb img').forEach((n) => n.setAttribute('src', thumb));
   }
 
+  const isKarawang = () => document.documentElement.dataset.smtFrontend === 'karawang-ui' || !!document.querySelector('link[href*="karawang-ui/"]');
   function kindOf(div, skin) {
     const tag = div && div.querySelector(':scope > .bdg-hs');
     if (tag) return tag.classList.contains('t-air') ? 'air' : (tag.classList.contains('t-dg') ? 'dg' : 'land');
+    const kb = div && div.querySelector(':scope > .kb-hs');
+    if (kb) return kb.classList.contains('kb-hs--ha') ? 'air' : (kb.classList.contains('kb-hs--ud') ? 'dg' : 'land');
     return /drone/i.test(skin || '') ? 'air' : 'land';
   }
 
@@ -238,17 +242,44 @@
     if (lay) { try { lay.move(pan, tilt); } catch (e) { /* lapisan sedang dibangun ulang */ } return; }
     P().updateHotspot(id, pan, tilt); syncLen(id, tilt);
   }
-  function setTitle(id, text) { setLabel(divOf(id), text); }
+  function setTitle(id, text) { const d = divOf(id); if (d) { d.dataset.hsliveEdited = '1'; setLabel(d, text); } }
   function setHidden(id, on) { const d = divOf(id); if (d) d.dataset.hsliveHidden = on ? '1' : ''; }
 
   /* Pratinjau hotspot baru = tampilan HUD asli. Skin Badung (shell.html › tagHS) menggambar tiap hotspot sebagai .bdg-hs dengan kelas menurut JENIS,
      bukan menurut skin: t-air = menuju panorama drone (foto bulat + cincin), t-dg = dari drone ke darat (kartu bersiku + panah turun), tanpa kelas = darat;
-     in-air = hotspot berada di panorama drone (diperkecil). Jadi salinan diambil dari hotspot sejenis bila ada, lalu kelasnya disetel ke jenis yang diminta
-     (opt.kind / opt.inAir dari editor) supaya bentuknya selalu benar walau panorama ini belum punya hotspot jenis itu. */
+     in-air = hotspot berada di panorama drone (diperkecil). Skin Karawang (karawang-ui › hotspots.js) menggambar .kb-hs dengan markup prototipe ?versi=2
+     (vt-gd = darat ke darat bergantungan + tiang + titik lantai, vt-ha--b = drone bulat + lencana belah ketupat, vt-ud = drone ke darat berel + chevron + cincin). */
   const LEN_MIN = 26, LEN_MAX = 74;   // sama dengan shell.html: panjang garis hotspot darat menurut tilt
   const lenFor = (tilt) => (LEN_MIN + (LEN_MAX - LEN_MIN) * clamp((-Number(tilt) - 4) / 10, 0, 1)).toFixed(0) + 'px';
   const tagOf = (div) => (div && div.querySelector ? div.querySelector(':scope > .bdg-hs') : null);
-  const kindClass = (div) => { const t = tagOf(div); return t ? (t.classList.contains('t-air') ? 'air' : t.classList.contains('t-dg') ? 'dg' : 'land') : null; };
+  const kbOf = (div) => (div && div.querySelector ? div.querySelector(':scope > .kb-hs') : null);
+  const kindClass = (div) => {
+    const t = tagOf(div);
+    if (t) return t.classList.contains('t-air') ? 'air' : (t.classList.contains('t-dg') ? 'dg' : 'land');
+    const k = kbOf(div);
+    if (k) return k.classList.contains('kb-hs--ha') ? 'air' : (k.classList.contains('kb-hs--ud') ? 'dg' : 'land');
+    return null;
+  };
+  const KR_CHEV = '<svg class="vt-ud__chev" viewBox="0 0 30 18" aria-hidden="true"><path d="M3 4 15 15 27 4"/></svg>';
+  function scratchKarawang(want) {
+    const k = want === 'air' ? 'ha' : (want === 'dg' ? 'ud' : 'gd');
+    const r = document.createElement('div');
+    r.className = 'ggskin ggskin_hotspot'; r.dataset.kbHs = '1'; r.dataset.hsliveEdited = '1';
+    r.style.cssText = 'position:absolute;left:0;top:0;width:1px;height:1px;visibility:visible;z-index:1;pointer-events:auto';
+    const b = document.createElement('div');
+    b.className = 'kb-hs kb-hs--' + k + ' vt-hs vt-hs--' + (k === 'ha' ? 'air' : k);
+    const css = [...document.querySelectorAll('link[rel="stylesheet"][href*="karawang-ui/"]')].map((l) => l.href)[0];
+    const gantungan = css ? css.replace(/karawang-ui\/.*$/, 'karawang-ui/img/hs-gantungan.svg') : '';
+    if (k === 'ha') {
+      b.innerHTML = '<span class="vt-hs__btn vt-ha vt-ha--b" role="button" tabindex="0"><span class="vt-ha__orb"><span class="vt-ha__track"></span><span class="vt-ha__ph"></span><span class="vt-ha__badge"><i class="vt-ha__fly"></i></span></span><b class="vt-ha__name"></b></span>';
+    } else if (k === 'ud') {
+      b.innerHTML = '<span class="vt-hs__btn vt-ud" role="button" tabindex="0"><b class="vt-ud__name"></b><span class="vt-ud__card"><span class="vt-ud__ph"></span><i class="vt-ud__k"></i><i class="vt-ud__k"></i><i class="vt-ud__k"></i><i class="vt-ud__k"></i></span><span class="vt-ud__dn"><span class="vt-ud__rail"></span>' + KR_CHEV + KR_CHEV + KR_CHEV + '<span class="vt-ud__ring"></span></span></span>';
+    } else {
+      const or = gantungan ? '<img class="vt-gd__or vt-gd__or--g is-l" src="' + gantungan + '" alt="" aria-hidden="true"><img class="vt-gd__or vt-gd__or--g is-r" src="' + gantungan + '" alt="" aria-hidden="true">' : '';
+      b.innerHTML = '<span class="vt-hs__btn vt-gd" role="button" tabindex="0"><span class="vt-gd__card"><b class="vt-gd__name"><span class="vt-gd__nt"></span></b><span class="vt-gd__frame"><span class="vt-gd__ph"></span>' + or + '</span></span><span class="vt-gd__line"></span><span class="vt-gd__dot"><i class="vt-gd__halo"></i></span></span>';
+    }
+    r.append(b); return r;
+  }
   function scratchBadung() {   // panorama tanpa hotspot sama sekali: bangun kerangka .bdg-hs yang sama dengan buatan tagHS
     const r = document.createElement('div'); r.className = 'ggskin ggskin_hotspot'; r.dataset.bdgHs = '1';
     const b = document.createElement('div'); b.className = 'bdg-hs';
@@ -261,10 +292,13 @@
     const want = opt && opt.kind;
     const pool = ids().filter((id) => !previews.has(id)).map((id) => P().getHotspot(id)).filter((h) => h && h.div);
     const hit = want === 'loc' ? (pool.find((h) => String(h.skinid || '') === skin) || null)   // "Lokasi lain": hanya contoh berskin sama, selain itu titik polos (bukan tiruan hotspot darat)
-      : (want && pool.find((h) => kindClass(h.div) === want)) || pool.find((h) => String(h.skinid || '') === skin && (!want || tagOf(h.div))) || pool.find((h) => tagOf(h.div)) || pool[0] || null;
+      : (want && pool.find((h) => kindClass(h.div) === want)) || pool.find((h) => String(h.skinid || '') === skin && (!want || tagOf(h.div) || kbOf(h.div))) || pool.find((h) => tagOf(h.div) || kbOf(h.div)) || pool[0] || null;
     const tpl = hit ? hit.div : null;
     let node, real = !!tpl;
-    if (tpl) {
+    if (want !== 'loc' && isKarawang()) {
+      // Karawang: tiap jenis (vt-gd, vt-ha--b, vt-ud) punya struktur DOM berbeda, jadi selalu bangun kerangka sesuai jenis yang diminta
+      node = scratchKarawang(want || (/drone/i.test(skin || '') ? 'air' : 'land')); real = true;
+    } else if (tpl) {
       node = tpl.cloneNode(true); node.removeAttribute('id'); node.querySelectorAll('[id]').forEach((n) => n.removeAttribute('id')); node.dataset.hsliveHidden = '';
       // gaya posisi akar hotspot contoh ikut tersalin (mis. left:-1000px; visibility:hidden saat contohnya sedang di luar layar): atur ulang agar tampil tepat di titik hotspot baru
       node.style.cssText = 'position:absolute;left:0;top:0;width:1px;height:1px;visibility:visible;z-index:1;pointer-events:auto';
@@ -282,9 +316,9 @@
     P().addHotspot(tempId, pan, tilt, node);
     // 3D distort seperti hotspot asli: skin.js memasang ggUse3d/gg3dDistance dari use3D/distance3D pano.xml, lalu pemutar menggambar hotspot dengan
     // perspective + rotateY/rotateX + translate3d sehingga menempel ke bola panorama. pano.addHotspot() tidak pernah menyetelnya (hasilnya datar),
-    // jadi disetel di objek hotspot internal pemutar. Jarak 3D = contoh sejenis (drone 571.5, darat 475.7 di proyek Badung).
+    // jadi disetel di objek hotspot internal pemutar. Jarak 3D = contoh sejenis (drone 571.5, darat 475.7 di proyek Badung/Karawang).
     const d3 = Number(opt && opt.dist) || Number(hit && hit.use3D && hit.distance3D) || (want === 'air' ? 571.503 : want && want !== 'loc' ? 475.718 : 0);   // opt.dist: jarak dari editor (ukuran yang dipilih)
-    if (d3 > 0 && (!hit || hit.use3D || !tpl)) use3d(tempId, d3);
+    if (d3 > 0 && (!hit || hit.use3D || !tpl || isKarawang())) use3d(tempId, d3);
     return real;
   }
   /* objek hotspot internal pemutar (nama properti diperkecil per versi): dicari dari bentuknya, bukan dari namanya */
@@ -415,5 +449,5 @@
   }
   function v360Hidden(key, on) { const it = v360.get('v360:' + key), d = it && (it.el || divOf(it.hs)); if (d) d.dataset.hsliveHidden = on ? '1' : ''; jkKey = ''; }
 
-  window.__HSLIVE = { version: 3, start, stop, isLayer, isStarted: () => started, aimStart, aimEnd, isAiming: () => aiming, view, altHint, openScene, list, select: (id) => select(id, true), focus, setPos, setTitle, setHidden, setThumb: (id, thumb) => setThumb(divOf(id), thumb), addPreview, removePreview, viewCenter, setDist: use3d, distOf, v360Set, v360Add, v360Remove, v360Hidden, refreshLayers: collectLayers };
+  window.__HSLIVE = { version: 3, start, stop, isLayer, isStarted: () => started, aimStart, aimEnd, isAiming: () => aiming, view, altHint, openScene, list, select: (id) => select(id, true), focus, setPos, setTitle, setHidden, setThumb: (id, thumb) => { const d = divOf(id); if (d) { d.dataset.hsliveEdited = '1'; setThumb(d, thumb); } }, addPreview, removePreview, viewCenter, setDist: use3d, distOf, v360Set, v360Add, v360Remove, v360Hidden, refreshLayers: collectLayers };
 })();

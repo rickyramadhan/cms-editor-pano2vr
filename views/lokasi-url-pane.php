@@ -4,9 +4,16 @@ $lku = $lokasiUrlState ?? ['db' => ['locations' => [], 'links' => []], 'tours' =
 $lkuTotal = count((array) ($lku['db']['locations'] ?? []));
 $lkuListOnly = !empty($lkuListOnly);   // Panorama Editor › URL Lokasi: hanya Daftar URL; hotspot lokasi terdekat disunting di Editor Panorama
 ?>
-<?php $lkuNearbyFile = $projectRoot . '/smart-kit/frontends/badung-ui/css/badung-nearby.css'; $lkuMarkerCss = is_file($lkuNearbyFile) ? projectUrl('smart-kit/frontends/badung-ui/css/badung-nearby.css') . '?v=' . (int) @filemtime($lkuNearbyFile) : 'assets/css/lokasi-url-marker.css?v=' . (int) @filemtime(__DIR__ . '/../assets/css/lokasi-url-marker.css'); ?>
+<?php
+$lkuNearbyFile = $projectRoot . '/smart-kit/frontends/badung-ui/css/badung-nearby.css';
+$lkuMarkerCss = is_file($lkuNearbyFile) ? projectUrl('smart-kit/frontends/badung-ui/css/badung-nearby.css') . '?v=' . (int) @filemtime($lkuNearbyFile) : 'assets/css/lokasi-url-marker.css?v=' . (int) @filemtime(__DIR__ . '/../assets/css/lokasi-url-marker.css');
+$lkuKrCssFile = $projectRoot . '/smart-kit/frontends/karawang-ui/css/kr-hotspots.css';
+$lkuKrAdjFile = $projectRoot . '/smart-kit/frontends/karawang-ui/css/karawang-hotspots.css';
+$lkuKrCss = is_file($lkuKrCssFile) ? projectUrl('smart-kit/frontends/karawang-ui/css/kr-hotspots.css') . '?v=' . (int) @filemtime($lkuKrCssFile) : '';
+$lkuKrAdj = is_file($lkuKrAdjFile) ? projectUrl('smart-kit/frontends/karawang-ui/css/karawang-hotspots.css') . '?v=' . (int) @filemtime($lkuKrAdjFile) : '';
+?>
 <link rel="stylesheet" href="<?= e($lkuMarkerCss) ?>">
-<section class="<?= $lkuListOnly ? 'lku is-embedded' : 'card section lku' ?>" id="lku"<?= $lkuListOnly ? ' data-list-only="1"' : '' ?>>
+<section class="<?= $lkuListOnly ? 'lku is-embedded' : 'card section lku' ?>" id="lku"<?= $lkuListOnly ? ' data-list-only="1"' : '' ?><?= $lkuKrCss !== '' ? ' data-lku-kr-css="' . e($lkuKrCss) . '"' : '' ?><?= $lkuKrAdj !== '' ? ' data-lku-kr-adj="' . e($lkuKrAdj) . '"' : '' ?>>
     <div class="section-heading">
         <?php if ($lkuListOnly): ?><div><p class="lku-embed-lead">Alamat tur tiap lokasi di project ini. Hotspot <b>lokasi terdekat</b> di panorama drone ditambah, digeser, dan dihapus di sub-tab <b>Editor Panorama</b>.</p></div>
         <?php else: ?>        <div><span class="step">UL</span><div><h2>URL Lokasi</h2><p>Alamat tur tiap lokasi dan hotspot “lokasi terdekat” di panorama drone. Hotspot membuka tur tujuan di tab yang sama, dan bahasa pengunjung tetap terbawa.</p></div></div>

@@ -199,23 +199,61 @@
        Simpan mengirim posisi yang berubah ke hotspot-editor-save.php (sama dengan editor Audit: cadangan + memori pano.xml). */
     const tourBox = $('#lkuTour'), tourList = $('#lkuTourList');
     const themeHref = (() => { const link = document.querySelector('link[href*="badung-ui/css/badung-nearby.css"]'); return link ? link.href.replace(/badung-nearby\.css(\?.*)?$/, 'badung-theme.css') : ''; })();
-    async function loadSkinCss() {   // hanya aturan hotspot (.bdg-hs) + animasinya; aturan HUD lain dari tema tur tidak boleh masuk ke halaman CMS
-        if (!themeHref || !('replaceSync' in CSSStyleSheet.prototype)) return false;
-        try {
-            const response = await fetch(themeHref, { cache: 'no-cache' }); if (!response.ok) return false;
-            const sheet = new CSSStyleSheet(); sheet.replaceSync(await response.text());
-            const keep = (rule) => {
-                if (rule instanceof CSSStyleRule) return /\.bdg-hs\b/.test(rule.selectorText) && !/\b(html|body)\b|\.smt-|\[data-/.test(rule.selectorText) ? rule.cssText : '';
-                if (rule instanceof CSSKeyframesRule) return /^bdg-(hs-|gpulse|chev|radar|beat)/.test(rule.name) ? rule.cssText : '';
-                if (rule instanceof CSSMediaRule) { const inner = [...rule.cssRules].map(keep).filter(Boolean).join('\n'); return inner ? '@media ' + rule.conditionText + ' {\n' + inner + '\n}' : ''; }
-                return '';
-            };
-            const css = [...sheet.cssRules].map(keep).filter(Boolean).join('\n')
-                .replace(/url\((["']?)([^"')]+)\1\)/g, (match, quote, url) => (/^(data:|https?:|\/)/i.test(url) ? match : 'url("' + new URL(url, themeHref).href + '")'));   // bingkai ../img/*.png relatif terhadap berkas tema
-            if (!css) return false;
-            let style = document.getElementById('lkuSkinCss'); if (!style) { style = document.createElement('style'); style.id = 'lkuSkinCss'; document.head.append(style); }
-            style.textContent = css; return true;
-        } catch (e) { return false; }
+    const krCssHref = root.dataset.lkuKrCss ? new URL(root.dataset.lkuKrCss, location.href).href : '';
+    const krAdjHref = root.dataset.lkuKrAdj ? new URL(root.dataset.lkuKrAdj, location.href).href : '';
+    let skinKind = '';   // 'badung' | 'karawang' | ''
+    const KR_CHEV = '<svg class="vt-ud__chev" viewBox="0 0 30 18" aria-hidden="true"><path d="M3 4 15 15 27 4"/></svg>';
+    async function loadSkinCss() {   // hanya aturan hotspot (.bdg-hs Badung atau .vt-ha/.vt-ud/.vt-gd Karawang) + animasinya; aturan HUD lain tidak boleh masuk ke halaman CMS
+        if (!('replaceSync' in CSSStyleSheet.prototype)) return false;
+        const rebase = (css, base) => css.replace(/url\((["']?)([^"')]+)\1\)/g, (match, quote, url) => (/^(data:|https?:|\/)/i.test(url) ? match : 'url("' + new URL(url, base).href + '")'));
+        if (themeHref) {
+            try {
+                const response = await fetch(themeHref, { cache: 'no-cache' }); if (!response.ok) return false;
+                const sheet = new CSSStyleSheet(); sheet.replaceSync(await response.text());
+                const keep = (rule) => {
+                    if (rule instanceof CSSStyleRule) return /\.bdg-hs\b/.test(rule.selectorText) && !/\b(html|body)\b|\.smt-|\[data-/.test(rule.selectorText) ? rule.cssText : '';
+                    if (rule instanceof CSSKeyframesRule) return /^bdg-(hs-|gpulse|chev|radar|beat)/.test(rule.name) ? rule.cssText : '';
+                    if (rule instanceof CSSMediaRule) { const inner = [...rule.cssRules].map(keep).filter(Boolean).join('\n'); return inner ? '@media ' + rule.conditionText + ' {\n' + inner + '\n}' : ''; }
+                    return '';
+                };
+                const css = rebase([...sheet.cssRules].map(keep).filter(Boolean).join('\n'), themeHref);
+                if (!css) return false;
+                let style = document.getElementById('lkuSkinCss'); if (!style) { style = document.createElement('style'); style.id = 'lkuSkinCss'; document.head.append(style); }
+                style.textContent = css; skinKind = 'badung'; return true;
+            } catch (e) { return false; }
+        }
+        if (krCssHref) {
+            try {
+                const parts = [];
+                const r1 = await fetch(krCssHref, { cache: 'no-cache' }); if (!r1.ok) return false;
+                const s1 = new CSSStyleSheet(); s1.replaceSync(await r1.text());
+                const keepKr = (rule) => {
+                    if (rule instanceof CSSStyleRule) return /\.(vt-hs|vt-ha|vt-ud|vt-gd|kb-hs)\b/.test(rule.selectorText) && !/\b(html|body)\b|\.smt-|\[data-(intro|rail|hsd|hsl|hsu|theme|kh|kt|k4|k3c)/.test(rule.selectorText) ? rule.cssText : '';
+                    if (rule instanceof CSSKeyframesRule) return /^vt-(ha|ud|gd)-/.test(rule.name) ? rule.cssText : '';
+                    if (rule instanceof CSSMediaRule) { const inner = [...rule.cssRules].map(keepKr).filter(Boolean).join('\n'); return inner ? '@media ' + rule.conditionText + ' {\n' + inner + '\n}' : ''; }
+                    return '';
+                };
+                parts.push(rebase([...s1.cssRules].map(keepKr).filter(Boolean).join('\n'), krCssHref));
+                if (krAdjHref) {
+                    const r2 = await fetch(krAdjHref, { cache: 'no-cache' });
+                    if (r2.ok) {
+                        const s2 = new CSSStyleSheet(); s2.replaceSync(await r2.text());
+                        const keepAdj = (rule) => {
+                            if (rule instanceof CSSStyleRule) return /\.kb-hs\b/.test(rule.selectorText) && !/\.kb-moving/.test(rule.selectorText) ? rule.cssText.replace(/html\[data-smt-frontend="karawang-ui"\]\s*/g, '.lku-tour-root ') : '';
+                            if (rule instanceof CSSKeyframesRule) return /^vt-(ha|ud|gd)-/.test(rule.name) ? rule.cssText : '';
+                            if (rule instanceof CSSMediaRule) { const inner = [...rule.cssRules].map(keepAdj).filter(Boolean).join('\n'); return inner ? '@media ' + rule.conditionText + ' {\n' + inner + '\n}' : ''; }
+                            return '';
+                        };
+                        parts.push(rebase([...s2.cssRules].map(keepAdj).filter(Boolean).join('\n'), krAdjHref));
+                    }
+                }
+                const css = parts.filter(Boolean).join('\n');
+                if (!css) return false;
+                let style = document.getElementById('lkuSkinCss'); if (!style) { style = document.createElement('style'); style.id = 'lkuSkinCss'; document.head.append(style); }
+                style.textContent = css; skinKind = 'karawang'; return true;
+            } catch (e) { return false; }
+        }
+        return false;
     }
     function readTourHotspots() {
         const keep = new Map(tourHs.map((h) => [h.id, h])); tourHs = [];
@@ -237,13 +275,27 @@
     const TOUR_KIND = { air: 'Drone', dg: 'Drone ke darat' };
     function buildTourMarker(h) {
         const wrap = el('div', 'lku-tour-root' + (h.id === selTour ? ' is-selected' : '') + (moved(h) ? ' is-moved' : '')); wrap.dataset.hid = h.id;
-        if (skinOk && /^(drone_icon_project|hotspot_darat_project)$/.test(h.skin)) {
+        if (skinOk && skinKind === 'badung' && /^(drone_icon_project|hotspot_darat_project)$/.test(h.skin)) {
             const b = el('div', 'bdg-hs in-air ' + (h.kind === 'air' ? 't-air' : 't-dg'));
             b.innerHTML = '<span class="bl"></span><span class="bn"></span><span class="bc"><i class="bi"></i><i class="bk"></i><i class="bt"></i><i class="tt"></i></span><span class="bq"></span><i class="bp"></i>';   // kerangka sama dengan shell.html › tagHS
             b.style.setProperty('--drone', 'url("' + new URL('../img/drone.png', themeHref).href + '")');
             $('.bl', b).textContent = h.label; if (h.thumb) $('.bi', b).style.backgroundImage = 'url("' + h.thumb + '")';
             wrap.append(b);
-        } else wrap.append(el('span', 'lku-tour-pill', h.label));   // project tanpa skin Badung: label sederhana
+        } else if (skinOk && skinKind === 'karawang' && /^(drone_icon_project|hotspot_darat_project)$/.test(h.skin)) {
+            const isAir = h.kind === 'air';
+            const b = el('div', 'kb-hs kb-hs--' + (isAir ? 'ha' : 'ud') + ' vt-hs vt-hs--' + (isAir ? 'air' : 'ud'));
+            if (isAir) {
+                const nm = /^drone\b/i.test(h.label) ? h.label : 'Drone ' + h.label;
+                b.innerHTML = '<span class="vt-hs__btn vt-ha vt-ha--b"><span class="vt-ha__orb"><span class="vt-ha__track"></span><span class="vt-ha__ph"></span><span class="vt-ha__badge"><i class="vt-ha__fly"></i></span></span><b class="vt-ha__name"></b></span>';
+                $('.vt-ha__name', b).textContent = nm;
+                if (h.thumb) $('.vt-ha__ph', b).style.backgroundImage = 'url("' + h.thumb + '")';
+            } else {
+                b.innerHTML = '<span class="vt-hs__btn vt-ud"><b class="vt-ud__name"></b><span class="vt-ud__card"><span class="vt-ud__ph"></span><i class="vt-ud__k"></i><i class="vt-ud__k"></i><i class="vt-ud__k"></i><i class="vt-ud__k"></i></span><span class="vt-ud__dn"><span class="vt-ud__rail"></span>' + KR_CHEV + KR_CHEV + KR_CHEV + '<span class="vt-ud__ring"></span></span></span>';
+                $('.vt-ud__name', b).textContent = h.label;
+                if (h.thumb) $('.vt-ud__ph', b).style.backgroundImage = 'url("' + h.thumb + '")';
+            }
+            wrap.append(b);
+        } else wrap.append(el('span', 'lku-tour-pill', h.label));   // project tanpa skin Badung/Karawang: label sederhana
         wrap.title = TOUR_KIND[h.kind] + ' · ' + h.label + ' → ' + h.toName;
         wrap.addEventListener('pointerdown', (event) => beginTourDrag(event, h));
         return wrap;
