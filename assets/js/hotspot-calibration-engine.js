@@ -142,8 +142,10 @@
       if (String(id).startsWith('bdg_loc_')) continue;   // hotspot "lokasi terdekat" (nearby-locs.js) didaftarkan ke pemutar tetapi BUKAN hotspot pano.xml; ditangani lewat nearRects()
       const h = P.getHotspot(id); if (!h || !h.div) continue;
       const tag = h.div.querySelector(':scope > .bdg-hs');
-      const kind = tag ? (tag.classList.contains('t-air') ? 'air' : (tag.classList.contains('t-dg') ? 'dg' : 'land')) : 'land';
-      const it = { key: 'h:' + id, kind, id, source: 'hotspot', label: String(h.title || (tag?.querySelector('.bl')?.textContent) || id).trim(), pan: Number(h.pan), tilt: Number(h.tilt) };
+      const kb = !tag ? h.div.querySelector(':scope > .kb-hs') : null;
+      const kind = tag ? (tag.classList.contains('t-air') ? 'air' : (tag.classList.contains('t-dg') ? 'dg' : 'land'))
+        : (kb ? (kb.classList.contains('kb-hs--ha') ? 'air' : (kb.classList.contains('kb-hs--ud') ? 'dg' : 'land')) : (/drone/i.test(h.skinid || '') ? 'air' : 'land'));
+      const it = { key: 'h:' + id, kind, id, source: 'hotspot', label: String(h.title || (tag?.querySelector('.bl')?.textContent) || (kb?.querySelector('.vt-gd__nt, .vt-ha__name, .vt-ud__name, .kr-door b')?.textContent) || id).trim(), pan: Number(h.pan), tilt: Number(h.tilt) };
       it.move = (p, t) => { P.updateHotspot(id, p, t); it.pan = p; it.tilt = t; };
       it.rects = () => hotspotRects(P.getHotspot(id)?.div);
       items.push(it);

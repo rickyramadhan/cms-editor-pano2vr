@@ -207,14 +207,20 @@
   }
 
   /* ---------- jenis hotspot baru (ubin bergambar meniru skin di tur) ---------- */
-  const ILL = {   // bentuk mini: land = bingkai foto + garis, air = foto bulat dalam cincin + ikon drone, dg = kartu bersiku + panah turun
+  const IS_KR = S.frontend === 'karawang-ui';
+  const ILL = IS_KR ? {   // bentuk mini prototipe Karawang (?versi=2): land = kartu berornamen + tiang + titik lantai, air = foto bulat + lencana belah ketupat di kanan, dg = kartu + rel turun + cincin
+    land: '<i class="fr"><i class="ph"></i></i><i class="or is-l"></i><i class="or is-r"></i><i class="ln"></i><i class="dt"></i>',
+    air: '<i class="rg"><i class="ph"></i></i><i class="dr"></i>',
+    dg: '<i class="fr"><i class="ph"></i></i><i class="rl"></i><i class="cv"></i><i class="rn"></i>',
+    loc: '<i class="rg"><i class="ph"></i></i>',
+  } : {   // bentuk mini: land = bingkai foto + garis, air = foto bulat dalam cincin + ikon drone, dg = kartu bersiku + panah turun
     land: '<i class="fr"><i class="ph"></i></i><i class="ln"></i>',
     air: '<i class="rg"><i class="ph"></i></i><i class="dr"></i>',
     dg: '<i class="fr"><i class="ph"></i><i class="cn"></i></i><i class="cv"></i>',
     loc: '<i class="rg"><i class="ph"></i></i>',   // pil berfoto bulat (jakarta.js › jk-lh)
   };
   function renderKinds() {
-    const box = els.hlAddKinds; box.replaceChildren(); box.hidden = !KINDMODE;
+    const box = els.hlAddKinds; box.replaceChildren(); box.hidden = !KINDMODE; box.classList.toggle('is-kr', IS_KR);
     if (!KINDMODE) return;
     const kinds = kindsHere();
     if (!kinds.includes(addKind) || !targetsFor(addKind).length) addKind = kinds.find((k) => targetsFor(k).length) || kinds[0];
