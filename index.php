@@ -1340,6 +1340,8 @@ $selected = $database[$selectedId] ?? [
         'id' => ['lokasi' => $selectedId === 'baru' ? '' : humanizeLocationId($selectedId), 'welcomeText' => ''],
     ],
 ];
+// lokasi lama di database bisa belum punya kolom drone: isi bawaan agar form & pemilih panorama drone tidak memicu "Undefined array key"
+$selected += ['drone' => '', 'drone_pan' => 0, 'drone_tilt' => 0, 'drone_fov' => 70, 'has_drone' => false];
 $sidebarLocations = [];
 foreach ($detectedTours as $id => $tour) {
     $sidebarLocations[$id] = $database[$id] ?? [

@@ -4,7 +4,7 @@
  *
  * Data: <project>/assets/360/hotspots.json, dibaca runtime Smart Kit badung-ui (frontends/badung-ui/js/video360-spots.js).
  *   videos.<id video> = { duration: detik (dihitung dari playlist HLS), title: { id, en, zh, ar }, thumb?: "thumb.webp?v=..." }
- *   spots.<folder tur> = [ { node, video, pan, tilt } ]   (sudut Pano2VR: pan positif = ke kiri)
+ *   spots.<folder tur> = [ { node, video, pan, tilt, size? } ]   (size: persen, bawaan 100)   (sudut Pano2VR: pan positif = ke kiri)
  * Sengaja di luar pano.xml: hotspot tidak hilang saat tur di-export ulang dari Pano2VR.
  * Video = folder <project>/assets/360/videos/<id>/ berisi master.m3u8 (HLS) dan thumbnail thumb.<ext>.
  */
@@ -15,7 +15,7 @@ const V360_NODE_RE = '/^[A-Za-z0-9_-]{1,64}$/';
 const V360_TOUR_RE = '/^[A-Za-z0-9][A-Za-z0-9_.-]{0,95}$/';
 const V360_THUMB_RE = '/^thumb\.(webp|jpg|jpeg|png)(\?v=\d{1,12})?$/';
 const V360_LANGS = ['id', 'en', 'zh', 'ar'];
-const V360_NOTE = 'Hotspot Video 360 di panorama tur. DIKELOLA CMS (tab Video 360 › Hotspot di Panorama). Digambar front-end Smart Kit badung-ui (frontends/badung-ui/js/video360-spots.js), BUKAN di pano.xml, jadi tidak hilang saat export ulang Pano2VR. spots.<folder tur>[] = { node: id panorama, video: id folder di assets/360/videos, pan/tilt: sudut Pano2VR (pan positif = ke kiri) tempat titik hotspot }. videos.<id> = { duration: detik, title: judul per bahasa (id/en/zh/ar), thumb: berkas thumbnail di folder video (bawaan thumb.webp), nadir: besar tutup bulat di titik bawah video untuk menutupi perekam, derajat dari nadir (0 = tanpa tutup, tidak diisi = 25) }. Diputar lewat window.GV360 (assets/360/player).';
+const V360_NOTE = 'Hotspot Video 360 di panorama tur. DIKELOLA CMS (tab Video 360 › Hotspot di Panorama). Digambar front-end Smart Kit badung-ui (frontends/badung-ui/js/video360-spots.js), BUKAN di pano.xml, jadi tidak hilang saat export ulang Pano2VR. spots.<folder tur>[] = { node: id panorama, video: id folder di assets/360/videos, pan/tilt: sudut Pano2VR (pan positif = ke kiri) tempat titik hotspot, size: ukuran dalam persen (opsional, bawaan 100) }. videos.<id> = { duration: detik, title: judul per bahasa (id/en/zh/ar), thumb: berkas thumbnail di folder video (bawaan thumb.webp), nadir: besar tutup bulat di titik bawah video untuk menutupi perekam, derajat dari nadir (0 = tanpa tutup, tidak diisi = 25) }. Diputar lewat window.GV360 (assets/360/player).';
 
 function v360HsFile(string $assetsBaseRoot): string { return rtrim($assetsBaseRoot, '/\\') . '/360/hotspots.json'; }
 function v360VideosRoot(string $assetsBaseRoot): string { return rtrim($assetsBaseRoot, '/\\') . '/360/videos'; }
@@ -128,7 +128,10 @@ function v360Normalize(array $raw, array $videos, array $tours = []): array
             $key = $node . '|' . $video . '|' . $pan . '|' . $tilt;
             if (isset($seen[$key])) continue;
             $seen[$key] = true;
-            $clean[] = ['node' => $node, 'video' => $video, 'pan' => $pan, 'tilt' => $tilt];
+            $row = ['node' => $node, 'video' => $video, 'pan' => $pan, 'tilt' => $tilt];
+            $size = isset($s['size']) && is_numeric($s['size']) ? (int) round(max(20.0, min(300.0, (float) $s['size']))) : 100;   // ukuran kartu/ikon dalam persen (Panorama Editor); 100 = bawaan, tidak ditulis
+            if ($size !== 100) $row['size'] = $size;
+            $clean[] = $row;
         }
         if (count($clean) > 60) throw new RuntimeException('Terlalu banyak hotspot di ' . $tour . ' (maks. 60).');
         if ($clean !== []) { $spots[$tour] = $clean; $total += count($clean); }

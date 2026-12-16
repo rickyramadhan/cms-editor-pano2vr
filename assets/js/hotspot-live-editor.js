@@ -16,7 +16,8 @@
   const stateEl = document.getElementById('hlState');
   if (!stateEl) return;
   const S = JSON.parse(stateEl.textContent || '{}');
-  const toast = (message, kind = 'success') => { try { (window.cmsToast?.[kind] || window.cmsToast)?.(message); } catch (e) { /* toast opsional */ } };
+  const toast = (message, kind = 'success') => { try { const pop = els.hlAddPop; if (pop && pop.open && kind !== 'success') { const m = pop.querySelector('.hl-addpop-msg'); m.textContent = message; m.hidden = false; clearTimeout(m._t); m._t = setTimeout(() => { m.hidden = true; }, 5000); return; } } catch (e) { /* popup belum ada */ } try {   // popup Tambah terbuka: peringatan tampil di dalamnya (toast CMS tertutup lapisan popup)
+    (window.cmsToast?.[kind] || window.cmsToast)?.(message); } catch (e) { /* toast opsional */ } };
   const el = (tag, cls, text) => { const e = document.createElement(tag); if (cls) e.className = cls; if (text != null) e.textContent = text; return e; };
   const num = (n) => (Math.round(Number(n) * 100) / 100).toFixed(2);
   const VIEW = { w: 1366, h: 768 };
@@ -87,7 +88,9 @@
       + '<span class="hl-aim-val" id="hlAimVal" aria-live="off"></span><button type="button" class="hl-btn" data-aim="cancel">Batal</button><button type="button" class="hl-btn is-primary" data-aim="use">Pakai arah ini</button></div></div>'
       + '<p class="hl-hint"><b>Klik</b> memilih · <b>tarik</b> menggeser · <b>Alt+klik</b> pindah ke panorama tujuan · <kbd>Delete</kbd> menghapus · <kbd>Ctrl</kbd>+<kbd>C</kbd>/<kbd>V</kbd> salin-tempel · <kbd>Ctrl</kbd>+<kbd>S</kbd> simpan. Header dan panel tur disembunyikan selama mengedit.</p></div>'
       // Tambah hotspot di ATAS daftar (permintaan 2 Des 2026): urutan kerja = pilih jenis -> tujuan -> judul -> Tambah, lalu sunting di daftar di bawahnya
-      + '<aside class="hl-side"><div class="hl-addtabs" id="hlAddTabs" role="tablist" aria-label="Tambah ke panorama" hidden><button type="button" role="tab" data-add="hs" class="is-on">Hotspot</button><button type="button" role="tab" data-add="v360">Video 360</button><button type="button" role="tab" data-add="near">Lokasi terdekat</button></div><form class="hl-add" id="hlAdd" autocomplete="off"><h4>Tambah hotspot <small>dipasang di tengah pandangan, lalu tarik ke posisinya</small></h4>'
+      // Tambah dipindah ke popup (permintaan 15 Des 2026): panel kanan berisi daftar hotspot; tombol "Tambah" membuka <dialog> (lapisan teratas, tetap di dalam modal agar gayanya berlaku)
+      + '<aside class="hl-side"><div class="hl-side-head"><strong>Hotspot di panorama ini</strong><button type="button" class="hl-btn is-primary hl-add-open" id="hlAddOpen"><span aria-hidden="true">+</span> Tambah</button></div>'
+      + '<dialog class="hl-addpop" id="hlAddPop" aria-label="Tambah ke panorama"><button type="button" class="hl-addpop-x" id="hlAddPopX" aria-label="Tutup" title="Tutup (Esc)">×</button><p class="hl-addpop-msg" role="alert" hidden></p><div class="hl-addtabs" id="hlAddTabs" role="tablist" aria-label="Tambah ke panorama" hidden><button type="button" role="tab" data-add="hs" class="is-on">Hotspot</button><button type="button" role="tab" data-add="v360">Video 360</button><button type="button" role="tab" data-add="near">Lokasi terdekat</button></div><form class="hl-add" id="hlAdd" autocomplete="off"><h4>Tambah hotspot <small>dipasang di tengah pandangan, lalu tarik ke posisinya</small></h4>'
       + '<div class="hl-clip" id="hlClip" hidden></div>'
       + '<div class="hl-kinds" id="hlAddKinds" role="radiogroup" aria-label="Jenis hotspot" hidden></div>'
       + '<div class="hl-add-grid"><label class="hl-add-skin"><span>Jenis</span><select id="hlAddSkin"></select></label><label class="hl-add-target"><span>Panorama tujuan</span><select id="hlAddTarget" data-pano-thumbs></select></label>'
@@ -95,13 +98,13 @@
       + '<label><span>Judul hotspot</span><input type="text" id="hlAddTitle" maxlength="120" placeholder="mis. Menuju area parkir"></label><button type="submit" class="hl-btn is-primary" id="hlAddBtn">Tambah</button></div></form>'
       + '<form class="hl-add hl-xadd" id="hlAddV3" autocomplete="off" hidden><h4>Tambah Video 360 <small>ikon video dipasang di tengah pandangan, lalu tarik ke posisinya</small></h4><div class="hl-add-grid"><label><span>Video 360</span><select id="hlV3Video"></select></label><button type="submit" class="hl-btn is-primary">Tambah</button></div></form>'
       + '<form class="hl-add hl-xadd" id="hlAddNear" autocomplete="off" hidden><h4>Tambah lokasi terdekat <small>kartu menuju tur lokasi lain, hanya di panorama drone</small></h4><p class="hl-xnote" id="hlNearNote" hidden></p><div class="hl-add-grid hl-near-grid"><label class="hl-near-to"><span>Lokasi tujuan</span><select id="hlNearTo"></select></label><label><span>Menit</span><input type="number" id="hlNearMin" min="0" max="999" placeholder="15"></label><label><span>Jarak</span><input type="text" id="hlNearKm" maxlength="12" placeholder="2.5 km"></label><button type="submit" class="hl-btn is-primary" id="hlNearBtn">Tambah</button></div></form>'
-      + '<div class="hl-filter" id="hlFilter" role="group" aria-label="Saring lapisan" hidden></div>'
+      + '</dialog><div class="hl-filter" id="hlFilter" role="group" aria-label="Saring lapisan" hidden></div>'
       + '<div class="hl-list" id="hlList" aria-label="Hotspot di panorama ini"></div></aside></div>'
       + '<div class="hl-ask" id="hlAsk" role="alertdialog" aria-modal="true" aria-labelledby="hlAskTitle" aria-describedby="hlAskText" hidden><div class="hl-ask-box"><strong id="hlAskTitle"></strong><p id="hlAskText"></p>'
       + '<div class="hl-ask-btns"><button type="button" class="hl-btn" data-ask="cancel">Batal</button><button type="button" class="hl-btn" data-ask="drop">Buang perubahan</button><button type="button" class="hl-btn is-primary" data-ask="save">Simpan lalu pindah</button></div></div></div></div>';
     if (INLINE) { modal.classList.add('is-inline'); modal.removeAttribute('aria-modal'); modal.setAttribute('role', 'region'); modal.setAttribute('aria-label', 'Editor Panorama'); HOST.append(modal); }
     else document.body.append(modal);
-    for (const id of ['hlFilter', 'hlCheck', 'hlPano', 'hlPanoPrev', 'hlPanoBtn', 'hlPanoNext', 'hlPanoImg', 'hlPanoName', 'hlPanoSub', 'hlPanoPop', 'hlPanoFind', 'hlPanoList', 'hlAsk', 'hlAskTitle', 'hlAskText', 'hlAim', 'hlAimTitle', 'hlAimSub', 'hlAimVal', 'hlTitle', 'hlSub', 'hlDirty', 'hlReset', 'hlSave', 'hlClose', 'hlWrap', 'hlFrame', 'hlLoading', 'hlList', 'hlAdd', 'hlClip', 'hlAddKinds', 'hlAddSkin', 'hlAddTarget', 'hlAddLocId', 'hlAddLocNode', 'hlAddTitle', 'hlAddBtn']) els[id] = modal.querySelector('#' + id);
+    for (const id of ['hlFilter', 'hlCheck', 'hlPano', 'hlPanoPrev', 'hlPanoBtn', 'hlPanoNext', 'hlPanoImg', 'hlPanoName', 'hlPanoSub', 'hlPanoPop', 'hlPanoFind', 'hlPanoList', 'hlAsk', 'hlAskTitle', 'hlAskText', 'hlAim', 'hlAimTitle', 'hlAimSub', 'hlAimVal', 'hlTitle', 'hlSub', 'hlDirty', 'hlReset', 'hlSave', 'hlClose', 'hlWrap', 'hlFrame', 'hlLoading', 'hlList', 'hlAdd', 'hlClip', 'hlAddKinds', 'hlAddSkin', 'hlAddTarget', 'hlAddLocId', 'hlAddLocNode', 'hlAddTitle', 'hlAddBtn', 'hlAddOpen', 'hlAddPop', 'hlAddPopX']) els[id] = modal.querySelector('#' + id);
     els.hlClip.addEventListener('click', (e) => { const b = e.target.closest('button[data-clip]'); if (!b) return; e.preventDefault(); if (b.dataset.clip === 'paste') pasteClip(); else { clip = null; clipSave(); renderClip(); } });
     window.addEventListener('storage', (e) => { if (e.key === CLIP_KEY) { clipLoad(); renderClip(); } });   // disalin di tab CMS lain
     clipLoad();
@@ -113,7 +116,10 @@
     els.hlAim.addEventListener('click', (e) => { const b = e.target.closest('button[data-aim]'); if (b && !b.disabled) endAim(b.dataset.aim === 'use'); });
     bindPanoPicker();
     els.hlReset.addEventListener('click', revertAll);
-    els.hlAdd.addEventListener('submit', (e) => { e.preventDefault(); addHotspot(); });
+    els.hlAdd.addEventListener('submit', (e) => { e.preventDefault(); addClosing(addHotspot); });
+    els.hlAddOpen.addEventListener('click', openAddPop);
+    els.hlAddPopX.addEventListener('click', closeAddPop);
+    els.hlAddPop.addEventListener('click', (e) => { if (e.target === els.hlAddPop) closeAddPop(); });   // klik di luar kotak (latar) menutup
     els.hlAddTitle.addEventListener('input', () => { addTitleTouched = true; });
     els.hlAddKinds.addEventListener('click', (e) => { const b = e.target.closest('.hl-kt'); if (b && !b.disabled) setAddKind(b.dataset.kind); });
     els.hlAddKinds.addEventListener('keydown', (e) => {   // radiogroup: panah kiri/kanan berpindah jenis
@@ -124,7 +130,7 @@
     document.addEventListener('keydown', (e) => {
       if (e.key === 'Escape' && shown()) {   // Esc menutup lapisan teratas dulu: pertanyaan, lalu daftar panorama, baru modal
         e.preventDefault();
-        if (!els.hlAsk.hidden) answer('cancel'); else if (aim) { if (aim.ready) endAim(false); } else if (popOpen) closePop(true); else if (!INLINE) close();
+        if (!els.hlAsk.hidden) answer('cancel'); else if (addPopOpen()) closeAddPop(); else if (aim) { if (aim.ready) endAim(false); } else if (popOpen) closePop(true); else if (!INLINE) close();
         return;
       }
       if (e.key === 'Alt' && shown()) { e.preventDefault(); try { win && win.__HSLIVE && win.__HSLIVE.altHint(true); } catch (err) { /* abaikan */ } return; }
@@ -149,6 +155,7 @@
       syncLocMode();
     }
     if (!SK.length && !LOCMODE) els.hlAdd.hidden = true;
+    els.hlAddOpen.hidden = els.hlAdd.hidden && (!els.hlAddTabs || els.hlAddTabs.hidden);
     bindXAdd();
     for (const id of ['hlUndo', 'hlRedo', 'hlRail', 'hlRailFind', 'hlRailList', 'hlRailCount']) els[id] = document.getElementById(id);
     els.hlUndo.addEventListener('click', undo); els.hlRedo.addEventListener('click', redo);
@@ -355,22 +362,35 @@
     els.hlPanoPrev.disabled = !prev; els.hlPanoPrev.setAttribute('aria-label', prev ? 'Panorama sebelumnya: ' + panoName(prev) : 'Sudah panorama pertama'); els.hlPanoPrev.title = els.hlPanoPrev.getAttribute('aria-label');
     els.hlPanoNext.disabled = !next; els.hlPanoNext.setAttribute('aria-label', next ? 'Panorama berikutnya: ' + panoName(next) : 'Sudah panorama terakhir'); els.hlPanoNext.title = els.hlPanoNext.getAttribute('aria-label');
   }
+  /* kelompok daftar panorama: yang punya Video 360 dikumpulkan di atas, sisanya darat / drone */
+  function v3Count(nid) {
+    try { if (!V3) return 0; } catch (e) { return 0; }   // dipanggil sebelum blok Video 360 terbaca
+    let n = v3Spots().filter((sp) => sp && String(sp.node) === String(nid)).length;
+    if (String(nid) === String(node)) for (const it of items.values()) if (it.kind === 'v360') { if (it.isNew && !it.deleted) n++; else if (!it.isNew && it.deleted) n--; }
+    return Math.max(0, n);
+  }
+  function panoGroups() {
+    const v = PANOS.filter((p) => v3Count(p.nodeId) > 0), rest = v.length ? PANOS.filter((p) => !v3Count(p.nodeId)) : PANOS;
+    const g = HAS_AIR ? [['Darat', rest.filter((p) => !p.air)], ['Drone', rest.filter((p) => p.air)]] : [[v.length ? 'Lainnya' : '', rest]];
+    return v.length ? [['Video 360', v], ...g] : g;
+  }
+  const panoHay = (p) => (panoName(p) + ' ' + p.nodeId + (p.air ? ' drone udara' : ' darat') + (v3Count(p.nodeId) ? ' video 360' : '')).toLowerCase();
   /* daftar panorama yang selalu tampil (kolom kiri; di layar sempit jadi baris geser di atas pratinjau) */
   function renderRail() {
     if (!els.hlRailList) return;
     const q = (els.hlRailFind.value || '').trim().toLowerCase();
     els.hlRailList.replaceChildren(); els.hlRailCount.textContent = String(PANOS.length);
-    const groups = HAS_AIR ? [['Darat', PANOS.filter((p) => !p.air)], ['Drone', PANOS.filter((p) => p.air)]] : [['', PANOS]];
+    const groups = panoGroups();
     let any = false, cur = null;
     for (const [title, list] of groups) {
-      const hit = list.filter((p) => !q || (panoName(p) + ' ' + p.nodeId + (p.air ? ' drone udara' : ' darat')).toLowerCase().includes(q));
+      const hit = list.filter((p) => !q || panoHay(p).includes(q));
       if (!hit.length) continue; any = true;
       if (title) els.hlRailList.append(el('div', 'hl-rail-group', title + ' · ' + hit.length));
       for (const p of hit) {
         const b = el('button', 'hl-rail-item' + (p.nodeId === node ? ' is-on' : '') + (counts.get(p.nodeId) === 0 ? ' is-zero' : '')); b.type = 'button'; b.dataset.node = p.nodeId; b.title = panoName(p) + ' (' + p.nodeId + ')';
         if (p.nodeId === node) { b.setAttribute('aria-current', 'true'); cur = b; }
         const img = el('span', 'hl-rail-img'); thumbInto(img, p);
-        const tx = el('span', 'hl-rail-text'); tx.append(el('strong', '', panoName(p)), el('small', '', p.nodeId + (counts.get(p.nodeId) != null ? ' · ' + counts.get(p.nodeId) + ' item' : '')));
+        const tx = el('span', 'hl-rail-text'); tx.append(el('strong', '', panoName(p)), el('small', '', p.nodeId + (counts.get(p.nodeId) != null ? ' · ' + counts.get(p.nodeId) + ' item' : '') + (v3Count(p.nodeId) ? ' · ' + v3Count(p.nodeId) + ' video' : '')));
         b.append(img, tx); els.hlRailList.append(b);
       }
     }
@@ -380,9 +400,9 @@
   function renderPanoList() {
     const q = els.hlPanoFind.value.trim().toLowerCase();
     els.hlPanoList.replaceChildren(); popRows = [];
-    const groups = HAS_AIR ? [['Darat', PANOS.filter((p) => !p.air)], ['Drone', PANOS.filter((p) => p.air)]] : [['', PANOS]];
+    const groups = panoGroups();
     for (const [title, list] of groups) {
-      const hit = list.filter((p) => !q || (panoName(p) + ' ' + p.nodeId + (p.air ? ' drone udara' : ' darat')).toLowerCase().includes(q));   // "drone" menemukan panorama drone walau namanya default1
+      const hit = list.filter((p) => !q || panoHay(p).includes(q));   // "drone" menemukan panorama drone walau namanya default1
       if (!hit.length) continue;
       if (title) { const g = el('div', 'hl-pano-group', title + ' · ' + hit.length); g.setAttribute('role', 'presentation'); els.hlPanoList.append(g); }
       for (const p of hit) {
@@ -446,7 +466,7 @@
   function answer(v) { if (!askResolve) return; const r = askResolve; askResolve = null; els.hlAsk.hidden = true; r(v); }
 
   function setNode(nodeId) {
-    node = nodeId; closePop();
+    node = nodeId; closePop(); try { v3Last = -1; } catch (e) { /* belum terbaca */ }
     renderPanoBtn();
     if (INLINE) { try { const u = new URL(location.href); u.searchParams.set('node', nodeId); history.replaceState(null, '', u); } catch (e) { /* alamat opsional */ } }   // muat ulang halaman = panorama yang sama
     addKind = ''; renderKinds();   // jenis yang tersedia bergantung pada panorama ini (darat: Hotspot darat + Drone, drone: Drone ke darat + Drone); bawaan = jenis pertama
@@ -594,6 +614,7 @@
       }
       a.append(row);
     }
+    if (it.kind === 'v360') a.append(sizeRow(it));
     const meta = el('div', 'hl-meta'); meta.append(el('small', 'hl-pos', posText(it)));
     const go = it.kind === 'oi' ? ['?tab=object', 'Isi di Object Informasi ↗'] : it.kind === 'v360' ? ['?tab=video360', 'Kelola video di Video 360 ↗'] : ['?tab=panorama&view=url', 'Judul & URL di sub-tab URL Lokasi'];
     const link = el('a', 'hl-layer-link', go[1]);
@@ -655,19 +676,23 @@
   function sizeRow(it) {
     const row = el('div', 'hl-size');
     row.append(el('span', 'hl-size-lab', 'Ukuran'));
-    if (!(it.base > 0)) { row.classList.add('is-off'); row.append(el('small', '', 'diatur skin (bukan hotspot 3D)')); return row; }
+    if (!(it.base > 0) && it.kind !== 'v360') { row.classList.add('is-off'); row.append(el('small', '', 'diatur skin (bukan hotspot 3D)')); return row; }
     const rg = el('input'); rg.type = 'range'; rg.min = SIZE_MIN; rg.max = SIZE_MAX; rg.step = SIZE_STEP; rg.value = it.cur.size; rg.dataset.field = 'size'; rg.disabled = it.deleted; rg.setAttribute('aria-label', 'Ukuran hotspot (persen)');
     const box = el('label', 'hl-size-num'); const nm = el('input'); nm.type = 'number'; nm.min = SIZE_MIN; nm.max = SIZE_MAX; nm.step = 1; nm.value = it.cur.size; nm.dataset.field = 'size'; nm.disabled = it.deleted; nm.setAttribute('aria-label', 'Ukuran hotspot dalam persen'); box.append(nm, el('i', '', '%'));
-    const reset = el('button', 'hl-link', '100%'); reset.type = 'button'; reset.dataset.act = 'size100'; reset.title = 'Kembalikan ke ukuran asli (hasil export Pano2VR)'; reset.hidden = it.cur.size === 100; reset.disabled = it.deleted;
-    row.append(rg, box, reset); return row;
+    const reset = el('button', 'hl-link', '100%'); reset.type = 'button'; reset.dataset.act = 'size100'; reset.title = it.kind === 'v360' ? 'Kembalikan ke ukuran bawaan' : 'Kembalikan ke ukuran asli (hasil export Pano2VR)'; reset.hidden = it.cur.size === 100; reset.disabled = it.deleted;
+    const step = (d, label) => { const b = el('button', 'hl-size-step', d < 0 ? '−' : '+'); b.type = 'button'; b.dataset.act = d < 0 ? 'sizeDn' : 'sizeUp'; b.disabled = it.deleted || (d < 0 ? it.cur.size <= SIZE_MIN : it.cur.size >= SIZE_MAX); b.title = label; b.setAttribute('aria-label', label); return b; };
+    const top = el('div', 'hl-size-top'); top.append(row.firstChild, box, reset);
+    const track = el('div', 'hl-size-track'); track.append(step(-1, 'Perkecil 10%'), rg, step(1, 'Perbesar 10%'));
+    row.append(top, track); return row;
   }
   function setSize(it, value, from) {   // from = kolom yang sedang diketik (nilainya tidak ditimpa supaya kursor tidak melompat)
     it.cur.size = clampSize(value);
-    try { if (it.base > 0) win.__HSLIVE.setDist(it.id, distFor(it, it.cur.size)); } catch (err) { /* tur sedang dimuat */ }
+    try { if (it.kind === 'v360') win.__HSLIVE.v360Size(it.rawId, it.cur.size / 100); else if (it.base > 0) win.__HSLIVE.setDist(it.id, distFor(it, it.cur.size)); } catch (err) { /* tur sedang dimuat */ }
     const c = cardOf(it.id);
     if (c) {
       c.querySelectorAll('.hl-size [data-field="size"]').forEach((f) => { if (f !== from) f.value = it.cur.size; });
       const b = c.querySelector('[data-act="size100"]'); if (b) b.hidden = it.cur.size === 100;
+      const dn = c.querySelector('[data-act="sizeDn"]'), up = c.querySelector('[data-act="sizeUp"]'); if (dn) dn.disabled = it.deleted || it.cur.size <= SIZE_MIN; if (up) up.disabled = it.deleted || it.cur.size >= SIZE_MAX;
     }
     patchCard(it); refreshDirty();
   }
@@ -829,8 +854,9 @@
   }
   function act(kind, id) {
     const it = items.get(id); if (!it || !win) return;
-    if (it.layer && !['focus', 'layer0', 'delete'].includes(kind)) return;   // lapisan: posisi (+ hapus untuk Video 360 / lokasi terdekat)
+    if (it.layer && !['focus', 'layer0', 'delete'].concat(it.kind === 'v360' ? ['size100', 'sizeDn', 'sizeUp'] : []).includes(kind)) return;   // lapisan: posisi (+ hapus untuk Video 360 / lokasi terdekat)
     if (['delete', 'layer0', 'aim0', 'size100'].includes(kind)) pushUndo();
+    if (kind === 'sizeDn' || kind === 'sizeUp') { pushUndo('f:' + id + ':size'); setSize(it, Math.round((it.cur.size + (kind === 'sizeUp' ? 10 : -10)) / 10) * 10); return; }
     if (it.layer && kind === 'delete') { if (it.kind !== 'oi') layerDelete(it); return; }
     if (kind === 'layer0') { it.cur.pan = it.orig.pan; it.cur.tilt = it.orig.tilt; win.__HSLIVE.setPos(id, it.orig.pan, it.orig.tilt); patchCard(it); refreshDirty(); return; }
     if (kind === 'copy') { copyItem(id); return; }
@@ -1021,7 +1047,7 @@
      tambah/hapus/menit/jarak diterapkan ke daftar itu sebagai pratinjau, disimpan lewat lokasi-link-save.php (hanya links lokasi ini). */
   const V3 = S.v360 && Array.isArray(S.v360.videos) && S.v360.videos.length ? S.v360 : null;
   const NEAR = S.near || null;
-  let nextV3 = 1, addTab = 'hs';
+  let nextV3 = 1, addTab = 'hs', v3Last = -1;
   const v3Meta = (vid) => (V3 && V3.videos.find((v) => v.id === vid)) || null;
   const v3Title = (vid) => (v3Meta(vid) || {}).title || vid || 'Video 360';
   const v3Thumb = (vid) => { const t = (v3Meta(vid) || {}).thumb || ''; try { return t ? new URL(t, document.baseURI).href : ''; } catch (e) { return t; } };   // alamat relatif CMS; tanpa ini tur (iframe) membacanya relatif ke foldernya sendiri
@@ -1036,8 +1062,9 @@
     if (it.deleted) { if (lk.__url == null) lk.__url = lk.url; lk.url = ''; } else if (lk.__url != null) { lk.url = lk.__url; delete lk.__url; }
   }
   function v3Push() {   // pasang ikon Video 360 panorama ini sesuai keadaan editor
+    const vc = v3Count(node); if (vc !== v3Last) { const was = v3Last; v3Last = vc; if (was !== -1 && (!was) !== (!vc)) renderRail(); }   // panorama masuk/keluar kelompok Video 360
     if (!V3 || !win || !win.__HSLIVE || !win.__HSLIVE.v360Set) return;
-    const list = [...items.values()].filter((it) => it.kind === 'v360').map((it) => ({ key: it.rawId, video: it.cur.video, title: v3Title(it.cur.video), thumb: v3Thumb(it.cur.video), duration: (v3Meta(it.cur.video) || {}).duration || '', pan: it.cur.pan, tilt: it.cur.tilt, hidden: it.deleted }));
+    const list = [...items.values()].filter((it) => it.kind === 'v360').map((it) => ({ key: it.rawId, video: it.cur.video, title: v3Title(it.cur.video), thumb: v3Thumb(it.cur.video), duration: (v3Meta(it.cur.video) || {}).duration || '', pan: it.cur.pan, tilt: it.cur.tilt, size: (it.cur.size || 100) / 100, hidden: it.deleted }));
     try { win.__HSLIVE.v360Set(list); } catch (e) { /* tur sedang berpindah */ }
   }
   function layersLoad() {   // dipanggil pipeline setelah daftar hotspot dibaca
@@ -1049,7 +1076,7 @@
     if (!V3) return;
     v3Spots().forEach((sp, i) => {
       if (!sp || String(sp.node) !== String(node)) return;
-      const key = 's' + i, id = 'v360:' + key, o = { title: v3Title(String(sp.video)), url: '', pan: Number(sp.pan) || 0, tilt: Number(sp.tilt) || 0, size: 100, target: '', video: String(sp.video) };
+      const key = 's' + i, id = 'v360:' + key, o = { title: v3Title(String(sp.video)), url: '', pan: Number(sp.pan) || 0, tilt: Number(sp.tilt) || 0, size: clampSize(Number(sp.size) || 100), target: '', video: String(sp.video) };
       items.set(id, { id, kind: 'v360', skin: '', layer: true, rawId: key, slug: V3.slug, origin: '', isNew: false, deleted: false, base: 0, orig: o, cur: { ...o } });
       order.push(id);
     });
@@ -1131,12 +1158,24 @@
     v3Spots().forEach((sp, i) => {
       const it = sp && String(sp.node) === String(node) ? items.get('v360:s' + i) : null;
       if (!it) { list.push(sp); return; }
-      if (!it.deleted) list.push({ ...sp, video: it.cur.video, pan: Math.round(normPan(it.cur.pan) * 100) / 100, tilt: Math.round(it.cur.tilt * 100) / 100 });
+      if (!it.deleted) { const o = { ...sp, video: it.cur.video, pan: Math.round(normPan(it.cur.pan) * 100) / 100, tilt: Math.round(it.cur.tilt * 100) / 100 }; if (it.cur.size !== 100) o.size = it.cur.size; else delete o.size; list.push(o); }
     });
-    for (const it of items.values()) if (it.kind === 'v360' && it.isNew && !it.deleted) list.push({ node, video: it.cur.video, pan: Math.round(normPan(it.cur.pan) * 100) / 100, tilt: Math.round(it.cur.tilt * 100) / 100 });
+    for (const it of items.values()) if (it.kind === 'v360' && it.isNew && !it.deleted) list.push({ node, video: it.cur.video, pan: Math.round(normPan(it.cur.pan) * 100) / 100, tilt: Math.round(it.cur.tilt * 100) / 100, ...(it.cur.size !== 100 ? { size: it.cur.size } : {}) });
     const spots = V3.data && V3.data.spots && !Array.isArray(V3.data.spots) ? { ...V3.data.spots } : {};
     spots[V3.slug] = list;
     return { videos: (V3.data && V3.data.videos) || {}, spots };
+  }
+  /* popup Tambah */
+  const addPopOpen = () => !!(els.hlAddPop && els.hlAddPop.open);
+  function openAddPop() {
+    if (!els.hlAddPop || addPopOpen()) return;
+    try { els.hlAddPop.showModal(); } catch (e) { els.hlAddPop.setAttribute('open', ''); }
+    const f = els.hlAddPop.querySelector('.hl-add:not([hidden]) select, .hl-add:not([hidden]) input, .hl-add:not([hidden]) button'); if (f) f.focus();
+  }
+  function closeAddPop() { if (!addPopOpen()) return; try { els.hlAddPop.close(); } catch (e) { els.hlAddPop.removeAttribute('open'); } els.hlAddOpen.focus(); }
+  function addClosing(fn) {   // tutup popup hanya bila benar-benar ada yang ditambahkan (validasi gagal: popup tetap terbuka dengan pesannya)
+    const n = items.size; fn();
+    if (items.size > n) closeAddPop();
   }
   function setAddTab(name) {
     addTab = name;
@@ -1149,6 +1188,7 @@
     els.hlAddTabs.querySelector('[data-add="v360"]').hidden = !V3;
     els.hlAddTabs.querySelector('[data-add="near"]').hidden = !hasNear;
     els.hlAddTabs.hidden = !V3 && !hasNear;
+    if (els.hlAddOpen) els.hlAddOpen.hidden = els.hlAddTabs.hidden && !SK.length && !LOCMODE;
     if ((addTab === 'v360' && !V3) || (addTab === 'near' && !hasNear)) setAddTab('hs');
     if (hasNear) {
       const here = isNearNode(), taken = new Set([...(nearLinks() || []).map((l) => l.to)]);
@@ -1162,8 +1202,8 @@
   function bindXAdd() {
     for (const id of ['hlAddTabs', 'hlAddV3', 'hlV3Video', 'hlAddNear', 'hlNearNote', 'hlNearTo', 'hlNearMin', 'hlNearKm', 'hlNearBtn']) els[id] = document.getElementById(id);
     els.hlAddTabs.addEventListener('click', (e) => { const b = e.target.closest('[data-add]'); if (b) setAddTab(b.dataset.add); });
-    els.hlAddV3.addEventListener('submit', (e) => { e.preventDefault(); addV3(); });
-    els.hlAddNear.addEventListener('submit', (e) => { e.preventDefault(); addNear(); });
+    els.hlAddV3.addEventListener('submit', (e) => { e.preventDefault(); addClosing(addV3); });
+    els.hlAddNear.addEventListener('submit', (e) => { e.preventDefault(); addClosing(addNear); });
     if (V3) for (const v of V3.videos) { const o = el('option', '', v.title + (v.ready ? '' : ' (belum siap)')); o.value = v.id; els.hlV3Video.append(o); }
     if (NEAR) { const o0 = el('option', '', '— pilih lokasi —'); o0.value = ''; els.hlNearTo.append(o0); for (const l of NEAR.locations) { const o = el('option', '', l.name + (l.url ? '' : ' (belum ada URL)')); o.value = l.id; els.hlNearTo.append(o); } }
   }

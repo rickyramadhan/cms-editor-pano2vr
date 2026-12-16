@@ -370,7 +370,7 @@
     const p = window.pano, list = [...v360.values()].filter((it) => it.el); if (!p || !list.length || !jkLayer) return;
     const box = document.getElementById('container') || document.body, W = box.clientWidth, H = box.clientHeight; if (!W || !H) return;
     const pan = p.getPan(), tilt = p.getTilt(), vf = p.getVFov();
-    const key = pan + '|' + tilt + '|' + vf + '|' + W + '|' + H + '|' + list.map((it) => it.pan + ',' + it.tilt).join(';');
+    const key = pan + '|' + tilt + '|' + vf + '|' + W + '|' + H + '|' + list.map((it) => it.pan + ',' + it.tilt + ',' + (it.k || 1)).join(';');
     if (key === jkKey) return; jkKey = key;
     if (jkLayer.style.width !== W + 'px' || jkLayer.style.height !== H + 'px') { jkLayer.style.width = W + 'px'; jkLayer.style.height = H + 'px'; }   // induk (#viewport) tingginya 0: ukuran 100% memotong kartu
     const f = jkDir(pan, tilt), pr = pan * Math.PI / 180, r = [Math.cos(pr), 0, Math.sin(pr)];
@@ -384,13 +384,13 @@
       if (Math.abs(x) > 1.5 || Math.abs(y) > 1.6) { it.el.style.visibility = 'hidden'; continue; }
       it.el.style.visibility = it.el.dataset.hsliveHidden === '1' ? 'hidden' : '';
       it.el.style.left = (W / 2) + 'px'; it.el.style.top = (H / 2) + 'px';
-      it.el.style.transform = `perspective(${d}px) translate3d(0px, 0px, ${d}px) rotateZ(${roll}deg) rotateX(${tilt}deg) rotateY(${-pan}deg) rotateY(${it.pan}deg) rotateX(${-it.tilt}deg) translate3d(0px, 0px, ${-JK_D3}px)`;
+      it.el.style.transform = `perspective(${d}px) translate3d(0px, 0px, ${d}px) rotateZ(${roll}deg) rotateX(${tilt}deg) rotateY(${-pan}deg) rotateY(${it.pan}deg) rotateX(${-it.tilt}deg) translate3d(0px, 0px, ${-JK_D3}px)` + ((it.k || 1) !== 1 ? ` scale(${it.k})` : '');
     }
   }
-  function v360Add(key, video, title, thumb, pan, tilt, dur) {
+  function v360Add(key, video, title, thumb, pan, tilt, dur, size) {
     v360Style();
     const id = 'v360:' + key, hs = V360_PREFIX + key;
-    const it = { source: 'v360', id: key, hs, video, label: title || video, pan: Number(pan), tilt: Number(tilt), el: null };
+    const it = { source: 'v360', id: key, hs, video, label: title || video, pan: Number(pan), tilt: Number(tilt), el: null, k: Number(size) > 0 ? Number(size) : 1 };
     const L = isJk() ? jkEnsure() : null;
     if (L) {
       const node = v360Node(title, thumb, dur); node.style.cssText = 'position:absolute;left:0;top:0;width:0;height:0;pointer-events:none;transform-origin:0 0';
@@ -399,7 +399,8 @@
       it.rects = () => E._visibleRects(it.el);
     } else {
       try { P().removeHotspot(hs); } catch (e) { /* belum ada */ }
-      P().addHotspot(hs, pan, tilt, v360Node(title, thumb, dur));
+      const nd = v360Node(title, thumb, dur); if (it.k !== 1) nd.style.scale = String(it.k);   // ukuran per hotspot (size/100), di sekitar titik jangkar
+      P().addHotspot(hs, pan, tilt, nd); it.node = nd;
       use3d(hs, V360_D3);   // jarak 3D runtime Badung (D3 640)
       it.move = (p, t) => { P().updateHotspot(hs, p, t); it.pan = p; it.tilt = t; };
       it.rects = () => { const d = divOf(hs); return d ? E._visibleRects(d) : []; };
@@ -411,9 +412,10 @@
   function v360Set(list) {   // ganti semua ikon Video 360 panorama ini: [{ key, video, title, thumb, pan, tilt, hidden }]
     v360Style();   // lapisan runtime #bdg-v360 disembunyikan juga bila panorama ini (sekarang) tanpa ikon
     for (const it of [...v360.values()]) v360Remove(it.id);
-    for (const s of list || []) { v360Add(s.key, s.video, s.title, s.thumb, s.pan, s.tilt, s.duration); if (s.hidden) v360Hidden(s.key, true); }
+    for (const s of list || []) { v360Add(s.key, s.video, s.title, s.thumb, s.pan, s.tilt, s.duration, s.size); if (s.hidden) v360Hidden(s.key, true); }
   }
+  function v360Size(key, k) { const it = v360.get('v360:' + key); if (!it) return; it.k = Number(k) > 0 ? Number(k) : 1; if (it.el) { jkKey = ''; jkPlace(); } else if (it.node) it.node.style.scale = it.k === 1 ? '' : String(it.k); }
   function v360Hidden(key, on) { const it = v360.get('v360:' + key), d = it && (it.el || divOf(it.hs)); if (d) d.dataset.hsliveHidden = on ? '1' : ''; jkKey = ''; }
 
-  window.__HSLIVE = { version: 3, start, stop, isLayer, isStarted: () => started, aimStart, aimEnd, isAiming: () => aiming, view, altHint, openScene, list, select: (id) => select(id, true), focus, setPos, setTitle, setHidden, setThumb: (id, thumb) => setThumb(divOf(id), thumb), addPreview, removePreview, viewCenter, setDist: use3d, distOf, v360Set, v360Add, v360Remove, v360Hidden, refreshLayers: collectLayers };
+  window.__HSLIVE = { version: 3, start, stop, isLayer, isStarted: () => started, aimStart, aimEnd, isAiming: () => aiming, view, altHint, openScene, list, select: (id) => select(id, true), focus, setPos, setTitle, setHidden, setThumb: (id, thumb) => setThumb(divOf(id), thumb), addPreview, removePreview, viewCenter, setDist: use3d, distOf, v360Set, v360Add, v360Remove, v360Hidden, v360Size, refreshLayers: collectLayers };
 })();

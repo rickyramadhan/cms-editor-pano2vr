@@ -2488,3 +2488,101 @@ body.hl-open .pts-preview { z-index:11610; }
 .memory-banner.pin-banner.is-done { border-color:#a7e3c4;background:#f1fbf5; }
 .memory-banner .pin-banner-chips { display:flex;max-height:none;overflow:visible;padding:0;gap:6px; }
 .memory-banner .pin-banner-chips li { display:inline-block;grid-template-columns:none;padding:2px 8px;border-bottom:0;font-size:11.5px;white-space:nowrap; }
+
+/* Kartu hotspot Panorama Editor lebih lega + kontrol Ukuran besar (14 Des 2026) */
+.hl-item { gap:10px;padding:12px 14px 14px;border-radius:12px; }
+.hl-item header { min-height:28px; }
+.hl-kind { padding:3px 10px;font-size:11.5px; }
+.hl-link { padding:4px 8px;font-size:12.5px; }
+.hl-item label > span { font-size:11.5px; }
+.hl-item input[type="text"], .hl-item select { height:38px;padding:0 11px;font-size:14px;border-radius:9px; }
+.hl-lfield :is(input,select) { height:38px;font-size:14px;border-radius:9px; }
+.hl-lfield span { font-size:11.5px; }
+.hl-v3row img { width:84px;height:52px;border-radius:8px; }
+.hl-pos, .hl-origin { font-size:12px; }
+.hl-meta { gap:8px;margin-top:0;flex-wrap:wrap; }
+.hl-size { display:flex;flex-direction:column;align-items:stretch;gap:8px;padding:10px 12px;border-radius:10px;background:#f6f8fa; }
+.hl-size.is-off { flex-direction:row;align-items:center;background:none;padding:0; }
+.hl-size-top { display:flex;align-items:center;gap:8px; }
+.hl-size-top .hl-size-lab { margin-right:auto;color:#344054;font-size:13px;font-weight:700; }
+.hl-item .hl-size-num { width:84px;height:36px;padding-right:10px;border-radius:9px; }
+.hl-size-num input[type="number"] { height:34px;font-size:15px;font-weight:700; }
+.hl-size-num i { font-size:13px; }
+.hl-size-track { display:flex;align-items:center;gap:10px; }
+.hl-size-step { flex:none;display:grid;place-items:center;width:36px;height:36px;padding:0;border:1px solid var(--ui-line,#d0d5dd);border-radius:9px;background:#fff;color:#344054;font:inherit;font-size:20px;font-weight:600;line-height:1;cursor:pointer;transition:background .12s ease,border-color .12s ease; }
+.hl-size-step:hover:not(:disabled) { border-color:var(--ui-accent,#1d6f5a);background:#eef5f2;color:var(--ui-accent,#1d6f5a); }
+.hl-size-step:disabled { opacity:.4;cursor:not-allowed; }
+.hl-size input[type="range"] { height:32px;-webkit-appearance:none;appearance:none; }
+.hl-size input[type="range"]::-webkit-slider-runnable-track { height:8px;border-radius:999px;background:#dfe3e8; }
+.hl-size input[type="range"]::-webkit-slider-thumb { -webkit-appearance:none;width:22px;height:22px;margin-top:-7px;border:3px solid #fff;border-radius:50%;background:var(--ui-accent,#1d6f5a);box-shadow:0 1px 4px rgba(16,24,40,.3); }
+.hl-size input[type="range"]::-moz-range-track { height:8px;border-radius:999px;background:#dfe3e8; }
+.hl-size input[type="range"]::-moz-range-thumb { width:16px;height:16px;border:3px solid #fff;border-radius:50%;background:var(--ui-accent,#1d6f5a);box-shadow:0 1px 4px rgba(16,24,40,.3); }
+.hl-size .hl-link[hidden] { display:none; }
+/* di bawah pratinjau: kolom Tambah lebih ramping, daftar hotspot lebih lebar */
+@container (min-width: 761px) and (max-width: 1180px) {
+  .hl-modal.is-inline .hl-side { grid-template-columns:minmax(260px,.75fr) minmax(0,1.25fr); }
+  .hl-modal.is-inline .hl-side > .hl-list { max-height:720px; }
+  .hl-modal.is-inline .hl-kinds { grid-template-columns:minmax(0,1fr);gap:6px; }   /* kolom Tambah ramping: ubin jenis satu per baris, teks tidak terpotong */
+  .hl-modal.is-inline .hl-kt-tx small { white-space:normal; }
+}
+
+/* Daftar panorama selalu kolom tegak di kiri pratinjau (bukan baris geser), juga saat editor di bawah 1180px (15 Des 2026) */
+@container (max-width: 1180px) {
+  .hl-modal.is-inline .hl-body { grid-template-columns:220px minmax(0,1fr); }
+  .hl-modal.is-inline .hl-rail { grid-column:1;grid-row:1;contain:size;min-height:0;flex-direction:column;align-items:stretch;gap:8px;padding:12px 10px;border-right:1px solid var(--ui-line,#e3e6eb);border-bottom:0; }
+  .hl-modal.is-inline .hl-rail-head { display:flex; }
+  .hl-modal.is-inline .hl-rail input { flex:none; }
+  .hl-modal.is-inline .hl-rail-list { flex:1;flex-direction:column;overflow-x:hidden;overflow-y:auto;margin:0 -4px;padding:0 4px 4px; }
+  .hl-modal.is-inline .hl-rail-group { margin:6px 4px 2px;writing-mode:horizontal-tb;transform:none; }
+  .hl-modal.is-inline .hl-rail-item { flex:none;width:100%;max-width:none; }
+  .hl-modal.is-inline .hl-stage-col { grid-column:2;grid-row:1; }
+  .hl-modal.is-inline .hl-side { grid-column:1 / -1;grid-row:2; }
+}
+@container (max-width: 760px) {
+  .hl-modal.is-inline .hl-body { grid-template-columns:minmax(0,1fr); }
+  .hl-modal.is-inline .hl-rail { grid-column:1;grid-row:1;contain:none;max-height:260px;border-right:0;border-bottom:1px solid var(--ui-line,#e3e6eb); }
+  .hl-modal.is-inline .hl-stage-col { grid-column:1;grid-row:2; }
+  .hl-modal.is-inline .hl-side { grid-row:3; }
+}
+
+/* Tambah hotspot lewat popup (15 Des 2026): panel kanan = kepala + saringan + daftar hotspot */
+.hl-side-head { flex:none;display:flex;align-items:center;justify-content:space-between;gap:10px;padding:12px 14px;border-bottom:1px solid var(--ui-line,#e3e6eb); }
+.hl-side-head strong { color:#1d2939;font-size:14px; }
+.hl-add-open { display:inline-flex;align-items:center;gap:6px;height:36px;padding:0 14px;font-weight:700; }
+.hl-add-open span { font-size:18px;line-height:1; }
+.hl-add-open[hidden] { display:none; }
+dialog.hl-addpop { width:min(600px,calc(100vw - 32px));max-height:calc(100vh - 48px);overflow:auto;padding:22px 22px 20px;border:0;border-radius:16px;background:#fff;color:#1d2939;box-shadow:0 24px 64px rgba(16,24,40,.28);font-family:inherit; }
+dialog.hl-addpop::backdrop { background:rgba(16,24,40,.45); }
+.hl-addpop-x { position:absolute;top:12px;right:12px;width:34px;height:34px;padding:0;border:0;border-radius:9px;background:none;color:#667085;font-size:24px;line-height:1;cursor:pointer; }
+.hl-addpop-x:hover { background:#f2f4f7;color:#1d2939; }
+.hl-addpop-msg { margin:0 40px 12px 0;padding:9px 12px;border-radius:9px;background:#fef3f2;color:#b42318;font-size:13px;font-weight:600; }
+.hl-addpop-msg[hidden] { display:none; }
+.hl-addpop .hl-addtabs { margin:0 44px 14px 0;padding:3px;gap:3px;border-radius:10px;background:#f2f4f7; }
+.hl-addpop .hl-addtabs button { padding:8px 10px;border:0;border-radius:8px;font-size:13px; }
+.hl-addpop .hl-addtabs button.is-on { background:#fff;box-shadow:0 1px 3px rgba(16,24,40,.12);color:#1d2939; }
+.hl-addpop .hl-addtabs:not([hidden]) + .hl-add, .hl-addpop .hl-addtabs:not([hidden]) ~ .hl-xadd { border-top:0; }
+.hl-addpop .hl-add { gap:14px;padding:0;border:0;background:none; }
+.hl-addpop .hl-add[hidden] { display:none; }
+.hl-addpop .hl-add h4 { display:flex;flex-direction:column;gap:3px;margin:0 44px 0 0;font-size:17px; }
+.hl-addpop .hl-addtabs:not([hidden]) ~ .hl-add h4 { margin-right:0; }
+.hl-addpop .hl-add h4 small { margin:0;font-size:12.5px;font-weight:500;color:#667085; }
+.hl-modal.is-inline .hl-addpop .hl-kinds, .hl-addpop .hl-kinds { grid-template-columns:repeat(3,minmax(0,1fr));gap:8px; }
+.hl-addpop .hl-kt.k-loc { grid-column:auto; }
+.hl-addpop .hl-kt { flex-direction:column;align-items:stretch;gap:8px;padding:8px;text-align:center; }
+.hl-addpop .hl-kt-ill { width:100%;height:64px; }
+.hl-addpop .hl-kt-ill .fr { left:calc(50% - 16px); }
+.hl-addpop .hl-kt-ill .ln { left:calc(50% - 1px); }
+.hl-addpop .hl-kt-tx b { font-size:13.5px; }
+.hl-modal.is-inline .hl-addpop .hl-kt-tx small, .hl-addpop .hl-kt-tx small { white-space:normal; }
+.hl-addpop .hl-add-grid { grid-template-columns:minmax(0,1fr);gap:12px; }
+.hl-addpop .hl-add label > span { font-size:12.5px; }
+.hl-addpop .hl-add input[type="text"], .hl-addpop .hl-add input[type="number"], .hl-addpop .hl-add select { height:40px;font-size:14px; }
+.hl-addpop .hl-add-grid .hl-btn { height:42px;font-size:14px; }
+.hl-addpop .hl-near-grid { grid-template-columns:minmax(0,1fr) 110px 120px; }
+.hl-addpop .hl-near-grid .hl-near-to, .hl-addpop .hl-near-grid .hl-btn { grid-column:1 / -1; }
+@media (max-width:560px) { .hl-addpop .hl-kinds { grid-template-columns:minmax(0,1fr); } }
+/* di bawah pratinjau: daftar hotspot selebar penuh, kartu dua kolom bila muat */
+@container (max-width: 1180px) {
+  .hl-modal.is-inline .hl-side { display:flex;flex-direction:column; }
+  .hl-modal.is-inline .hl-side > .hl-list { max-height:none;display:grid;grid-template-columns:repeat(auto-fill,minmax(400px,1fr));align-items:start;gap:10px; }
+}
