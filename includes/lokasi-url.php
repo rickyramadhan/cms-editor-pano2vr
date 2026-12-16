@@ -80,6 +80,7 @@ function lokasiDbNormalize(array $in): array
             foreach (['pan' => [-180.0, 180.0], 'tilt' => [-90.0, 90.0]] as $field => [$low, $high]) {
                 if (isset($link[$field]) && $link[$field] !== '' && is_numeric($link[$field])) $row[$field] = round(max($low, min($high, (float) $link[$field])), 2);
             }
+            if (isset($link['len']) && $link['len'] !== '' && is_numeric($link['len'])) $row['len'] = max(0, min(400, (int) round((float) $link['len'])));   // panjang garis ke bawah (px); kosong = otomatis
             if (!empty($link['hidden'])) $row['hidden'] = true;
             $out[] = $row;
         }
@@ -135,6 +136,7 @@ function lokasiPanoAttrs(array $links, array $locations): array
         if ($to === '') continue;
         $a = ['to' => $to, 'name' => (string) ($locations[$to]['name'] ?? ''), 'url' => (string) ($locations[$to]['url'] ?? ''), 'min' => (string) (int) ($link['min'] ?? 0), 'km' => trim((string) ($link['km'] ?? ''))];
         foreach (['pan', 'tilt'] as $field) if (isset($link[$field]) && is_numeric($link[$field])) $a[$field] = lokasiNum((float) $link[$field]);
+        if (isset($link['len']) && is_numeric($link['len'])) $a['len'] = (string) max(0, min(400, (int) $link['len']));
         if (!empty($link['hidden'])) $a['hidden'] = '1';
         $out[] = $a;
     }
@@ -183,6 +185,7 @@ function lokasiLinksFromAttrs(array $attrs): array
         if ($to === '') continue;
         $row = ['to' => $to, 'min' => (int) ($a['min'] ?? 0), 'km' => trim((string) ($a['km'] ?? ''))];
         foreach (['pan', 'tilt'] as $field) if (isset($a[$field]) && is_numeric($a[$field])) $row[$field] = round((float) $a[$field], 2);
+        if (isset($a['len']) && is_numeric($a['len'])) $row['len'] = max(0, min(400, (int) $a['len']));
         if (($a['hidden'] ?? '') === '1') $row['hidden'] = true;
         $links[] = $row;
     }

@@ -2386,7 +2386,7 @@ body.hl-open .pts-preview { z-index:11610; }
 .hl-v3row img { width:64px;height:40px;flex:none;border-radius:6px;object-fit:cover;background:#e4e7ec; }
 .hl-v3row img.no-img { visibility:hidden; }
 .hl-v3row .hl-lfield { flex:1; }
-.hl-near-row { display:grid;grid-template-columns:80px 110px;gap:8px; }
+.hl-near-row { display:grid;grid-template-columns:80px 110px 90px;gap:8px; }
 .hl-lfield { display:flex;flex-direction:column;gap:3px;min-width:0; }
 .hl-lfield span { color:#667085;font-size:11px;font-weight:600; }
 .hl-lfield :is(input,select) { height:30px;min-width:0;padding:0 8px;border:1px solid #d0d5dd;border-radius:7px;background:#fff;font:inherit;font-size:12.5px; }

@@ -1,7 +1,7 @@
 <?php
 /**
  * Simpan hotspot "lokasi terdekat" SATU lokasi dari Panorama Editor › Editor Panorama.
- * POST JSON { csrf, slug, links: [{ to, min, km, pan, tilt, hidden? }] }.
+ * POST JSON { csrf, slug, links: [{ to, min, km, pan, tilt, len?, hidden? }] }  (len = panjang garis ke bawah kartu, px).
  * Hanya daftar links[slug] yang diganti; Daftar URL (lokasi, judul, alamat) dan hotspot lokasi lain dibaca ulang dari penyimpanan saat ini,
  * jadi tidak menimpa perubahan dari sub-tab URL Lokasi. Penulisan sama dengan lokasi-url-save.php (lokasiStoreWrite: pano.xml <gvnearby> + cadangan).
  */

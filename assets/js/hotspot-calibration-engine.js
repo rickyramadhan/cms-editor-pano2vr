@@ -127,8 +127,8 @@
   }
   function nearRects(name) {
     const out = [];
-    for (const a of document.querySelectorAll('#bdg-locs .bdg-loc, .bdg-loc-root .bdg-loc')) {   // lapisan lama atau hotspot pemutar asli (nearby-locs.js)
-      if ((a.querySelector('.bdg-loc__t b')?.textContent || '').trim() !== name) continue;
+    for (const a of document.querySelectorAll('#bdg-locs .bdg-loc, .bdg-loc-root .bdg-loc, .smt-pin.kb-lok')) {   // lapisan lama, hotspot pemutar asli (nearby-locs.js), atau pin Smart Kit Kotabaru (lokasi.js)
+      if ((a.querySelector('.bdg-loc__t b, .kb-lok__tx b')?.textContent || '').trim() !== name) continue;
       out.push(...visibleRects(a));
     }
     return out;
@@ -352,7 +352,7 @@
     if (navBlocked) return; navBlocked = true;
     document.addEventListener('click', (e) => {   // hotspot lokasi terdekat dan logo Beranda (#logoHome di Shadow DOM shell: lewat composedPath) membuka tur/peta lain
       const path = e.composedPath ? e.composedPath() : [];
-      if (path.some((n) => n && n.matches && (n.matches('#bdg-locs a, .bdg-loc-root a') || n.id === 'logoHome'))) { e.preventDefault(); e.stopPropagation(); }
+      if (path.some((n) => n && n.matches && (n.matches('#bdg-locs a, .bdg-loc-root a, .kb-lok') || n.id === 'logoHome'))) { e.preventDefault(); e.stopPropagation(); }
     }, true);
   }
 

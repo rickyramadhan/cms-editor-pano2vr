@@ -54,7 +54,7 @@
       return [...root.querySelectorAll('.oi-plate, .tour-svg-dot, .tour-svg-path, .oi-pulse'), ...(document.getElementById('btn-' + it.id) ? [document.getElementById('btn-' + it.id)] : [])];
     }
     if (it.source === 'v360') { const d = it.el || divOf(it.hs); return d ? [d] : []; }
-    return [...document.querySelectorAll('#bdg-locs .bdg-loc, .bdg-loc-root .bdg-loc')].filter((a) => (a.querySelector('.bdg-loc__t b')?.textContent || '').trim() === it.label);
+    return [...document.querySelectorAll('#bdg-locs .bdg-loc, .bdg-loc-root .bdg-loc, .smt-pin.kb-lok')].filter((a) => (a.querySelector('.bdg-loc__t b, .kb-lok__tx b')?.textContent || '').trim() === it.label);   // Badung (.bdg-loc) / Kotabaru (kotabaru-ui js/lokasi.js, .kb-lok)
   }
   const idFromPath = (path) => {
     for (const id of ids()) { const d = divOf(id); if (d && path.includes(d)) return id; }

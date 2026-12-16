@@ -590,7 +590,7 @@
   }
 
   /* ---------- daftar hotspot ---------- */
-  const changed = (it) => it.isNew || it.deleted || it.cur.title !== it.orig.title || it.cur.url !== it.orig.url || Math.abs(it.cur.pan - it.orig.pan) > 0.0005 || Math.abs(it.cur.tilt - it.orig.tilt) > 0.0005 || it.cur.size !== it.orig.size || (it.cur.target || '') !== (it.orig.target || '') || String(it.cur.video || '') !== String(it.orig.video || '') || String(it.cur.min ?? '') !== String(it.orig.min ?? '') || String(it.cur.km ?? '') !== String(it.orig.km ?? '');
+  const changed = (it) => it.isNew || it.deleted || it.cur.title !== it.orig.title || it.cur.url !== it.orig.url || Math.abs(it.cur.pan - it.orig.pan) > 0.0005 || Math.abs(it.cur.tilt - it.orig.tilt) > 0.0005 || it.cur.size !== it.orig.size || (it.cur.target || '') !== (it.orig.target || '') || String(it.cur.video || '') !== String(it.orig.video || '') || String(it.cur.min ?? '') !== String(it.orig.min ?? '') || String(it.cur.km ?? '') !== String(it.orig.km ?? '') || String(it.cur.len ?? '') !== String(it.orig.len ?? '');
   const statusOf = (it) => (it.deleted ? ['Dihapus', 'is-del'] : it.isNew ? ['Baru', 'is-new'] : changed(it) ? ['Diubah', 'is-mod'] : ['', '']);
   function posText(it) { return 'pan ' + num(it.cur.pan) + '° · tilt ' + num(it.cur.tilt) + '°'; }
 
@@ -613,9 +613,9 @@
     } else a.append(el('strong', 'hl-layer-title', it.cur.title || it.rawId));
     if (it.kind === 'near') {
       const row = el('div', 'hl-near-row');
-      for (const [f, label, type, ph] of [['min', 'Menit', 'number', '15'], ['km', 'Jarak', 'text', '2.5 km']]) {
+      for (const [f, label, type, ph] of [['min', 'Menit', 'number', '15'], ['km', 'Jarak', 'text', '2.5 km'], ['len', 'Garis (px)', 'number', 'otomatis']]) {   // Garis = panjang garis ke bawah kartu; kosong = otomatis (skin tur)
         const lab = el('label', 'hl-lfield'); lab.append(el('span', '', label)); const inp = el('input'); inp.type = type; inp.dataset.lfield = f; inp.placeholder = ph; inp.disabled = it.deleted;
-        if (type === 'number') { inp.min = '0'; inp.max = '999'; } else inp.maxLength = 12;
+        if (f === 'len') { inp.min = '0'; inp.max = '400'; inp.step = '2'; lab.title = 'Panjang garis dari kartu ke titik (piksel). Kosongkan untuk panjang otomatis.'; } else if (type === 'number') { inp.min = '0'; inp.max = '999'; } else inp.maxLength = 12;
         inp.value = it.cur[f] == null ? '' : String(it.cur[f]); lab.append(inp); row.append(lab);
       }
       a.append(row);
@@ -1065,6 +1065,7 @@
   function nearSync(it) {   // keadaan kartu -> daftar runtime (pratinjau): menit, jarak, terhapus
     const lk = (nearLinks() || []).find((l) => l.to === it.rawId); if (!lk) return;
     lk.min = Math.max(0, Math.min(999, parseInt(it.cur.min, 10) || 0)); lk.km = String(it.cur.km || '');
+    if (it.cur.len === '' || it.cur.len == null) delete lk.len; else lk.len = it.cur.len;
     if (it.deleted) { if (lk.__url == null) lk.__url = lk.url; lk.url = ''; } else if (lk.__url != null) { lk.url = lk.__url; delete lk.__url; }
   }
   function v3Push() {   // pasang ikon Video 360 panorama ini sesuai keadaan editor
@@ -1077,7 +1078,7 @@
     if (NEAR) for (const it of items.values()) {
       if (it.kind !== 'near') continue;
       const lk = (NEAR.links || []).find((l) => l.to === it.rawId) || {};
-      it.orig.min = lk.min ?? 0; it.orig.km = lk.km ?? ''; it.cur.min = it.orig.min; it.cur.km = it.orig.km;
+      it.orig.min = lk.min ?? 0; it.orig.km = lk.km ?? ''; it.orig.len = lk.len ?? ''; it.cur.min = it.orig.min; it.cur.km = it.orig.km; it.cur.len = it.orig.len;
     }
     if (!V3) return;
     v3Spots().forEach((sp, i) => {
@@ -1090,7 +1091,7 @@
   }
   function layerField(it, field, value) {
     if (field === 'video') { it.cur.video = value; it.cur.title = v3Title(value); v3Push(); const c = cardOf(it.id); if (c) c.replaceWith(makeCard(it)); }
-    else { it.cur[field] = field === 'min' ? (value === '' ? '' : Math.max(0, Math.min(999, parseInt(value, 10) || 0))) : value.trim(); nearSync(it); nearRebuild(); }
+    else { it.cur[field] = field === 'min' ? (value === '' ? '' : Math.max(0, Math.min(999, parseInt(value, 10) || 0))) : field === 'len' ? (value === '' ? '' : Math.max(0, Math.min(400, parseInt(value, 10) || 0))) : value.trim(); nearSync(it); nearRebuild(); }
     patchCard(it); refreshDirty();
   }
   function layerDelete(it) {
@@ -1138,7 +1139,7 @@
     const c = centerFree(), min = Math.max(0, Math.min(999, parseInt(els.hlNearMin.value, 10) || 0));
     NL.push({ to, name: nearName(to), url: loc.url, min, km, pan: c.pan, tilt: c.tilt });
     nearRebuild();
-    const id = 'near:' + to, o = { title: nearName(to), url: '', pan: c.pan, tilt: c.tilt, size: 100, target: '', min, km };
+    const id = 'near:' + to, o = { title: nearName(to), url: '', pan: c.pan, tilt: c.tilt, size: 100, target: '', min, km, len: '' };
     items.set(id, { id, kind: 'near', skin: '', layer: true, rawId: to, slug: NEAR.slug, origin: '', isNew: true, deleted: false, base: 0, orig: { ...o }, cur: { ...o } });
     order.push(id);
     if (layerFilter !== 'all' && layerFilter !== 'near') layerFilter = 'all';
@@ -1153,9 +1154,11 @@
       const it = items.get('near:' + l.to);
       if (!it) { out.push(l); continue; }
       if (it.deleted) continue;
-      out.push({ ...l, pan: Math.round(normPan(it.cur.pan) * 100) / 100, tilt: Math.round(it.cur.tilt * 100) / 100, min: parseInt(it.cur.min, 10) || 0, km: String(it.cur.km || '') });
+      const row = { ...l, pan: Math.round(normPan(it.cur.pan) * 100) / 100, tilt: Math.round(it.cur.tilt * 100) / 100, min: parseInt(it.cur.min, 10) || 0, km: String(it.cur.km || '') };
+      if (it.cur.len === '' || it.cur.len == null) delete row.len; else row.len = it.cur.len;
+      out.push(row);
     }
-    for (const it of items.values()) if (it.kind === 'near' && it.isNew && !it.deleted) out.push({ to: it.rawId, pan: Math.round(normPan(it.cur.pan) * 100) / 100, tilt: Math.round(it.cur.tilt * 100) / 100, min: parseInt(it.cur.min, 10) || 0, km: String(it.cur.km || '') });
+    for (const it of items.values()) if (it.kind === 'near' && it.isNew && !it.deleted) out.push({ to: it.rawId, pan: Math.round(normPan(it.cur.pan) * 100) / 100, tilt: Math.round(it.cur.tilt * 100) / 100, min: parseInt(it.cur.min, 10) || 0, km: String(it.cur.km || ''), ...(it.cur.len === '' || it.cur.len == null ? {} : { len: it.cur.len }) });
     return out;
   }
   function v3Payload() {   // null = tidak ada perubahan Video 360

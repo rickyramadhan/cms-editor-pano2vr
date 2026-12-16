@@ -403,7 +403,10 @@
     const checkOf = (id, loc) => { const issues = []; if (!String(loc.url || '').trim()) issues.push('URL kosong: hotspot menuju lokasi ini tidak muncul di tur'); else if (lastSegment(loc.url) !== id) issues.push('Ujung alamat (' + lastSegment(loc.url) + ') berbeda dari ID lokasi / nama folder tur (' + id + ')'); return issues; };
     function renderRows() {
         rowsBox.replaceChildren(); const needle = search.value.trim().toLowerCase(); let n = 0;
-        for (const [id, loc] of Object.entries(db.locations)) {
+        // Panorama Editor › URL Lokasi: hanya lokasi terdekat milik lokasi yang dibuka (tujuan hotspotnya, urut seperti hotspot) + lokasi baru yang belum disimpan
+        const near = LIST_ONLY ? myLinks().map((l) => l.to) : null;
+        const entries = near ? [...near.filter((id) => id in db.locations).map((id) => [id, db.locations[id]]), ...Object.entries(db.locations).filter(([id]) => fresh.has(id) && !near.includes(id))] : Object.entries(db.locations);
+        for (const [id, loc] of entries) {
             n++; const issues = checkOf(id, loc), local = tours.has(id);
             if (filter === 'local' && !local) continue; if (filter === 'check' && !issues.length) continue;
             if (needle && !(loc.name + ' ' + loc.url + ' ' + id).toLowerCase().includes(needle)) continue;
@@ -420,7 +423,8 @@
             row.append(chips); rowsBox.append(row);
         }
         const total = $('#lkuTabUrl b'); if (total) total.textContent = String(Object.keys(db.locations).length);
-        if (!rowsBox.children.length) rowsBox.append(el('p', 'lku-none', 'Tidak ada lokasi yang cocok.'));
+        const shown = document.querySelector('[data-pano-editor-tab="url"] span'); if (near && shown) shown.textContent = String(entries.length);
+        if (!rowsBox.children.length) rowsBox.append(el('p', 'lku-none', near && !needle && filter === 'all' ? 'Lokasi ini belum punya hotspot lokasi terdekat. Tambahkan di sub-tab Editor Panorama.' : 'Tidak ada lokasi yang cocok.'));
     }
     rowsBox.addEventListener('input', (event) => {
         const input = event.target.closest('input[data-f]'); if (!input) return;
