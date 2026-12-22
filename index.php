@@ -9,6 +9,7 @@ require_once __DIR__ . '/includes/pano-memory.php';   // memori perubahan pano.x
 require_once __DIR__ . '/includes/oi-konten.php';   // Daftar Konten Object Info + oiCleanInfoId (Info ID = bagian alamat webview/objinfo/<info-id>)
 require_once __DIR__ . '/includes/oi-restore.php';   // Load Objek Info: pulihkan pin Object Informasi yang hilang dari pano.xml (memori, cadangan, pin Smart Kit)
 require_once __DIR__ . '/includes/hotspot-load.php';   // Load Hotspot: panggil kembali posisi hotspot yang pernah digeser lewat CMS setelah export ulang Pano2VR
+require_once __DIR__ . '/includes/oi-kit.php';   // Object Informasi berupa pin Smart Kit (pins.js, mis. Karawang) + cocokkan dengan spreadsheet acuan (data/oi-acuan)
 require_once __DIR__ . '/project-manager.php';
 require_once __DIR__ . '/skin-templates.php';
 
@@ -713,6 +714,7 @@ function cachedTourCompletion(string $root, string $id, array $tour, array $loca
         $stat($tourDir . '/video/mobile.webm'), $stat($tourDir . '/video/mobile.mp4'), $stat($tourDir . '/video/desktop.webm'), $stat($tourDir . '/video/desktop.mp4'),
         $stat($assetsBaseRoot . '/audio/' . $id), md5(json_encode([$location, $objects, cmsLanguages(), $tour, projectUrl(), (string) ($activeProject['deploy_url'] ?? '')], JSON_UNESCAPED_UNICODE) ?: ''),
         (string) @filemtime(__FILE__), (string) @filemtime(__DIR__ . '/includes/pano-audit.php'),
+        oiKitSignature($tourDir, (string) ($activeProject['id'] ?? '')),   // pin info Smart Kit, _region.json/content.json, spreadsheet acuan
     ];
     foreach (['ID', 'EN', 'CN', 'AR'] as $language) $parts[] = is_file($assetsBaseRoot . '/audio/' . $id . '/' . $language . '.mp3') ? '1' : '0';
     $key = md5(implode('|', $parts));
@@ -840,6 +842,14 @@ function analyzeTourCompletion(string $root, string $id, array $tour, array $loc
         }
     }
 
+    // Object Informasi berupa pin Smart Kit (mis. Karawang: kartu teks dari pins.js), dinilai bila lokasi tidak punya WebElement:
+    // tiap pin dicek panorama, posisi, teks Indonesia, terjemahan tiap bahasa, dan dicocokkan dengan spreadsheet acuan (includes/oi-kit.php).
+    $kitObjects = 0;
+    if ($webElements === []) {
+        $kitStatus = oiKitCompletion($tourDirectory, $id, $panoramas, cmsLanguages(), oiKitAcuan((string) ($activeProject['id'] ?? '')));
+        if ($kitStatus !== null) { $objectScore = $kitStatus['score']; array_push($missing, ...$kitStatus['missing']); $kitObjects = $kitStatus['count']; }
+    }
+
     // Drone: hanya dinilai bila lokasi memang memakainya (ada hotspot drone di tur, atau fitur drone dinyalakan)
     $droneStatus = locationDroneStatus($location, $panoramas, tourDroneHotspotCount($root, $tour));
     $droneScore = $droneStatus['score'] ?? null;
@@ -860,7 +870,7 @@ function analyzeTourCompletion(string $root, string $id, array $tour, array $loc
         'hints' => $hints,
         'drone' => $droneStatus,
         'panoramas' => count($panoramas),
-        'objects' => count($webElements),
+        'objects' => count($webElements) + $kitObjects,
         'category' => $category,
         'local_url' => projectUrl(trim($tour['path'], '/') . '/'),
         'deploy_url' => rtrim((string) ($activeProject['deploy_url'] ?? ''), '/') . '/' . $id,
@@ -1776,6 +1786,8 @@ if (in_array($activeTab, ['dashboard', 'inventaris'], true)) {
       ];
     }
     $tourDir = $projectRoot . '/' . str_replace('/', DIRECTORY_SEPARATOR, (string) $tour['path']);
+    // Object Informasi berupa pin info Smart Kit (lokasi tanpa record oi-database, mis. Karawang)
+    if (empty($oiDatabase[$id])) foreach (oiKitInventoryRows($tourDir, $id, readPanoramaNodes($projectRoot, $tour), $inventoryTourUrl, humanizeLocationId($id), oiKitAcuan((string) ($activeProject['id'] ?? ''))) as $kitRow) $inventoryObjects[] = $kitRow;
     $panoFile = $tourDir . '/pano.xml';
     if (!is_file($panoFile)) continue;
     // Video 360 = panorama yang punya <video><source url="videos/....webm"/> di pano.xml (hasil urai di-cache per pano.xml; 'exists' dicek ulang tiap kali).

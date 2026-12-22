@@ -42,6 +42,7 @@
       : filter === 'lengkap' ? act && st === 'lengkap'
       : filter === 'perlu' ? act && st === 'sebagian'
       : filter === 'pemeliharaan' ? act && st === 'kosong'
+      : filter === 'belum' ? st === 'belum'
       : filter === 'nonaktif' ? !act : true;
     return ok && (!q || (el.dataset.q || '').includes(q));
   };
@@ -57,6 +58,9 @@
   }));
   search?.addEventListener('input', () => { q = search.value.trim().toLowerCase(); apply(); });
 
-  // selalu mulai di Editor; tautan dengan #oi-konten langsung membuka Daftar Konten
-  if (location.hash === '#oi-konten') show('konten');
+  // tombol "Daftar Konten" di pemberitahuan Editor (lokasi berpin Smart Kit)
+  document.querySelectorAll('[data-oi-goto]').forEach((b) => b.addEventListener('click', () => show(b.dataset.oiGoto)));
+
+  // mulai di Editor; tautan dengan #oi-konten, atau lokasi yang Object Informasinya pin Smart Kit (data-default), langsung membuka Daftar Konten
+  if (location.hash === '#oi-konten' || konten.dataset.default === 'konten') show('konten');
 })();

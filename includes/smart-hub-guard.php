@@ -10,6 +10,8 @@ declare(strict_types=1);
  *  - Update terakhir dicatat di data/smart-hub/<project>/updates.json saat Update Skin + Smart Kit selesai; sebelum ada catatan,
  *    dari log audit (event smartkit.update_skin_kit).
  *  - Langkah "Jaga konten" (shgProtect) hanya MENAMBAH yang hilang, tidak pernah menghapus, selalu dengan cadangan, lalu melaporkan validasinya.
+ *    Satu pengecualian: wilayah tanpa musik latar (_region.json › REGION.features.bgMusic === false) membuang suara latar Pano2VR
+ *    (<sound id="background">) yang dibawa lagi oleh export ulang (shgProtectBgMusic).
  *    Pin Objek Info hanya dipulihkan otomatis dari memori CMS bila lolos validasi (panorama sama); sisanya ditandai "perlu validasi".
  */
 
@@ -296,6 +298,52 @@ function shgProtectNearby(array $project, string $id, array &$warn): string
 }
 
 /**
+ * Musik latar: wilayah yang menyatakan tanpa musik latar (Smart Kit packs/<wilayah>/_region.json › REGION.features.bgMusic === false)
+ * membuang suara latar Pano2VR dari pano.xml: elemen <sound> ber-id "background" atau ber-url skin_snd_background.* yang dibawa lagi
+ * oleh export ulang dari proyek .p2vr. Suara VO per bahasa (ID/EN/ZH/AR) tidak disentuh. Wilayah tanpa tanda ini tidak diproses.
+ * Satu-satunya bagian Jaga konten yang MENGHAPUS: hanya elemen itu, teks pano.xml lain dibiarkan apa adanya, selalu dengan cadangan.
+ */
+function shgBgMusicOff(array $st): bool
+{
+    $file = rtrim((string) ($st['path'] ?? ''), '/') . '/packs/' . (string) ($st['wilayah'] ?? '') . '/_region.json';
+    if (($st['wilayah'] ?? '') === '' || !is_file($file)) return false;
+    $region = json_decode((string) @file_get_contents($file), true);
+    return is_array($region) && (($region['REGION']['features']['bgMusic'] ?? null) === false);
+}
+
+/** Buang elemen suara latar dari teks pano.xml. Mengembalikan [teks baru, jumlah dibuang]. */
+function shgStripBgMusic(string $xml): array
+{
+    $removed = 0;
+    $out = preg_replace_callback('~[ \t]*<sound\b((?:[^>"]|"[^"]*")*)/>[ \t]*(?:\r?\n)?~', static function (array $m) use (&$removed): string {
+        preg_match_all('~([\w:-]+)="([^"]*)"~', $m[1], $a, PREG_SET_ORDER);
+        $attr = []; foreach ($a as $x) $attr[strtolower($x[1])] = $x[2];
+        $bg = strcasecmp($attr['id'] ?? '', 'background') === 0 || preg_match('~(^|/)skin_snd_background\.[a-z0-9]+$~i', $attr['url'] ?? '');
+        if (!$bg) return $m[0];
+        $removed++;
+        return '';
+    }, $xml);
+    if (!is_string($out)) throw new RuntimeException('pano.xml gagal dibaca (pola suara).');
+    return [$out, $removed];
+}
+
+function shgProtectBgMusic(array $st, array $tour, array &$warn): string
+{
+    if (!shgBgMusicOff($st)) return '';
+    $file = rtrim(str_replace('\\', '/', (string) $tour['dir']), '/') . '/pano.xml';
+    if (!is_file($file)) return '② Musik latar: pano.xml tidak ada.';
+    $xml = (string) file_get_contents($file);
+    [$clean, $removed] = shgStripBgMusic($xml);
+    if ($removed === 0) return '② Musik latar: tidak ada (wilayah ini tanpa musik latar).';
+    $doc = new DOMDocument();
+    if (!@$doc->loadXML($clean)) throw new RuntimeException('hasil pembersihan bukan XML valid; pano.xml tidak diubah.');
+    $backup = cmsBackupEnsure(dirname($file), 'media') . '/pano-before-smarthub-bgmusic-' . date('Ymd-His') . '.xml';
+    if (!@copy($file, $backup)) throw new RuntimeException('Cadangan pano.xml gagal dibuat.');
+    if (file_put_contents($file, $clean, LOCK_EX) === false) throw new RuntimeException('pano.xml gagal disimpan.');
+    return '② Musik latar: ' . $removed . ' suara latar dari export Pano2VR dihapus dari pano.xml (wilayah ini tanpa musik latar).';
+}
+
+/**
  * Langkah "Jaga konten" Update Skin + Smart Kit (setelah Skin, sebelum paket dibangun agar paket membaca pano.xml yang sudah lengkap).
  * Tiap bagian berdiri sendiri: gagal di satu bagian dilaporkan, bagian lain tetap jalan.
  */
@@ -311,6 +359,7 @@ function shgProtect(array $project, array $st, string $id, array $tour): array
         'Video intro & VO' => static fn(array &$w): array => shgProtectLoaders($project, $id, $tour, $w),
         'Objek Info' => static fn(array &$w): array => [shgProtectObjectInfo($project, $st, $id, $tour, $w)],
         'URL Lokasi' => static fn(array &$w): array => [shgProtectNearby($project, $id, $w)],
+        'Musik latar' => static fn(array &$w): array => array_filter([shgProtectBgMusic($st, $tour, $w)], static fn(string $l): bool => $l !== ''),
     ];
     foreach ($parts as $name => $run) {
         try { array_push($lines, ...$run($warn)); }

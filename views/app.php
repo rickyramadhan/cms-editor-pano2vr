@@ -399,7 +399,7 @@
                 <div class="grid two">
                     <div class="loc-sub loc-id">
                         <div class="loc-sub-head"><div><strong>ID lokasi</strong><small>Nama unik lokasi (huruf, angka, - dan _). Dipakai sebagai nama folder dan alamat tur.</small></div></div>
-                        <label class="loc-id-field"><span class="sr-only">ID lokasi</span><input required name="id_lokasi" pattern="[A-Za-z0-9_-]+" value="<?= e($selected['id_lokasi']) ?>" placeholder="contoh: monumennasional"<?= isset($detectedTours[$selectedId]) ? ' data-tour-folder="' . e($selectedId) . '"' : '' ?>></label>
+                        <label class="loc-id-field"><span class="sr-only">ID lokasi</span><input required name="id_lokasi" pattern="[A-Za-z0-9_-]+" value="<?= e((string) ($selected['id_lokasi'] ?? $selectedId)) ?>" placeholder="contoh: monumennasional"<?= isset($detectedTours[$selectedId]) ? ' data-tour-folder="' . e($selectedId) . '"' : '' ?>></label>
                         <?php if (isset($detectedTours[$selectedId])): ?>
                             <p class="loc-id-warning" id="locIdWarning" role="status" hidden>Saat disimpan, ID diganti dari <code><?= e($selectedId) ?></code> ke <code data-new-id></code>. Folder tur, proyek Pano2VR, Voice Over, Object Informasi, URL Lokasi, Smart Kit, dan data CMS lain ikut dipindah, dan alamat tur berubah menjadi <code>/<span data-new-id></span>/</code>. Tutup dulu Pano2VR atau program lain yang membuka folder tur ini.</p>
                             <script>
@@ -428,7 +428,7 @@
                             <button type="button" class="drone-thumb" id="droneThumb" aria-label="Lihat pratinjau panorama drone" title="Klik untuk pratinjau" disabled><img alt="" hidden><span class="drone-thumb-zoom" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M15 3h6v6M9 21H3v-6M21 3l-7 7M3 21l7-7"/></svg></span><span class="drone-thumb-empty"><svg viewBox="0 0 24 24"><path d="M8 8l8 8M16 8l-8 8"/><circle cx="6" cy="6" r="2.6"/><circle cx="18" cy="6" r="2.6"/><circle cx="6" cy="18" r="2.6"/><circle cx="18" cy="18" r="2.6"/><rect x="9.5" y="9.5" width="5" height="5" rx="1.4"/></svg></span></button>
                             <div class="drone-info">
                                 <b id="droneTitle">Belum ada panorama drone</b>
-                                <div class="drone-node"><span>Node</span><input id="droneInput" name="drone" value="<?= e($selected['drone']) ?>" placeholder="Node ID / Custom Node ID" aria-label="Node ID atau Custom Node ID panorama drone"></div>
+                                <div class="drone-node"><span>Node</span><input id="droneInput" name="drone" value="<?= e((string) ($selected['drone'] ?? '')) ?>" placeholder="Node ID / Custom Node ID" aria-label="Node ID atau Custom Node ID panorama drone"></div>
                                 <div class="drone-chips" id="droneChips"></div>
                             </div>
                             <div class="drone-actions">
@@ -574,7 +574,7 @@
                       <div class="panorama-dialog" role="dialog" aria-modal="true" aria-labelledby="panoramaTitle">
                         <div class="panorama-heading"><div><strong id="panoramaTitle">Pilih panorama drone</strong><small>Custom node ID diprioritaskan; jika kosong akan memakai node ID.</small></div><div class="panorama-actions"><span><?= count($selectedPanoramas) ?> panorama</span><button type="button" data-close-panorama aria-label="Tutup">×</button></div></div>
                         <div class="panorama-grid" id="panoramaGrid">
-                            <?php foreach ($selectedPanoramas as $panorama): $isSelected = (string) $selected['drone'] === $panorama['value']; ?>
+                            <?php foreach ($selectedPanoramas as $panorama): $isSelected = (string) ($selected['drone'] ?? '') === $panorama['value']; ?>
                                 <button type="button" class="panorama-option <?= $isSelected ? 'selected' : '' ?>" data-node-value="<?= e($panorama['value']) ?>" data-node-id="<?= e($panorama['nodeId']) ?>">
                                     <span class="panorama-image">
                                         <?php if ($panorama['thumbnail'] !== ''): ?><img src="<?= e($panorama['thumbnail']) ?>" alt="<?= e($panorama['nodeId']) ?>" loading="lazy"><?php else: ?><em>Tanpa thumbnail</em><?php endif; ?>
@@ -835,19 +835,25 @@
         </form>
         <form method="post" id="projectTemplateForm"><input type="hidden" name="csrf" value="<?= e($_SESSION['cms_csrf']) ?>"><input type="hidden" name="project_action" value="set_template"></form>
     <?php elseif ($activeTab === 'object'): ?>
-        <?php $oiStudio = isset($detectedTours[$selectedId]) && $selectedPanoramas !== []; ?>
-        <section class="card section object-editor<?= $oiStudio ? ' oi-studio' : '' ?>">
-            <div class="section-heading"><div><span class="step">OI</span><h2>Object Informasi</h2><?php if ($oiStudio): ?><div class="oi-stats" id="objectCount" aria-live="polite"></div><?php endif; ?></div><div class="object-head-actions"><label class="oi-safe-toggle" id="oiSafeToggle" title="Tandai jika Object Informasi lokasi ini sudah dicek dan aman. Tanda merah di tab dan daftar Lokasi hilang."><span class="toggle-control"><input type="checkbox" id="oiSafeInput" aria-label="Tandai Object Informasi aman"<?= oiSafeIs((string) $selectedId) ? ' checked' : '' ?>><i aria-hidden="true"></i></span><span class="oi-safe-label">OI aman</span></label><?php if ($oiStudio): ?><button type="button" class="oi-load-btn" id="oiLoadBtn" title="Muat pin Objek Info yang hilang dari pano.xml (mis. setelah tur di-export ulang dari Pano2VR). Posisinya diambil dari memori CMS, cadangan pano.xml, atau pin Smart Kit."><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 4v10"/><path d="m7.5 10 4.5 4.5 4.5-4.5"/><path d="M5 19h14"/></svg><span class="oi-load-label">Load Objek Info</span><b class="oi-load-count" hidden></b></button><?php endif; ?><button type="button" class="save object-save" id="saveObjects" title="Simpan semua perubahan (Ctrl+S). Perubahan juga disimpan otomatis saat berpindah object."><span class="oi-save-label">Simpan</span><kbd>Ctrl+S</kbd></button></div></div>
+        <?php $oiStudio = isset($detectedTours[$selectedId]) && $selectedPanoramas !== [];
+            // Object Informasi berupa pin Smart Kit (mis. Karawang) dinilai dari pins.js + spreadsheet acuan; hanya untuk lokasi tanpa record oi-database (WebElement)
+            $oiKit = isset($detectedTours[$selectedId]) && empty($oiDatabase[$selectedId] ?? []) ? oiKitReport($projectRoot . '/' . str_replace('/', DIRECTORY_SEPARATOR, (string) $detectedTours[$selectedId]['path']), (string) $selectedId, $selectedPanoramas, cmsLanguages(), oiKitAcuan((string) ($activeProject['id'] ?? ''))) : null;
+            $oiKitMode = $oiKit !== null; ?>
+        <section class="card section object-editor<?= $oiStudio ? ' oi-studio' : '' ?><?= $oiKitMode ? ' oi-kit-mode' : '' ?>">
+            <div class="section-heading"><div><span class="step">OI</span><h2>Object Informasi</h2><?php if ($oiKitMode): ?><span class="oi-kit-pill" title="Pin info Smart Kit di <?= e($oiKit['packFile']) ?>"><?= (int) $oiKit['pins'] ?> pin Smart Kit<?php if ($oiKit['acuan'] !== null): ?> · <?= (int) $oiKit['acuan']['ada'] ?>/<?= (int) $oiKit['acuan']['total'] ?> spreadsheet<?php endif; ?></span><?php endif; ?><?php if ($oiStudio): ?><div class="oi-stats" id="objectCount" aria-live="polite"></div><?php endif; ?></div><div class="object-head-actions"><label class="oi-safe-toggle" id="oiSafeToggle" title="Tandai jika Object Informasi lokasi ini sudah dicek dan aman. Tanda merah di tab dan daftar Lokasi hilang."><span class="toggle-control"><input type="checkbox" id="oiSafeInput" aria-label="Tandai Object Informasi aman"<?= oiSafeIs((string) $selectedId) ? ' checked' : '' ?>><i aria-hidden="true"></i></span><span class="oi-safe-label">OI aman</span></label><?php if ($oiStudio): ?><button type="button" class="oi-load-btn" id="oiLoadBtn" title="Muat pin Objek Info yang hilang dari pano.xml (mis. setelah tur di-export ulang dari Pano2VR). Posisinya diambil dari memori CMS, cadangan pano.xml, atau pin Smart Kit."><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 4v10"/><path d="m7.5 10 4.5 4.5 4.5-4.5"/><path d="M5 19h14"/></svg><span class="oi-load-label">Load Objek Info</span><b class="oi-load-count" hidden></b></button><?php endif; ?><button type="button" class="save object-save" id="saveObjects" title="Simpan semua perubahan (Ctrl+S). Perubahan juga disimpan otomatis saat berpindah object."><span class="oi-save-label">Simpan</span><kbd>Ctrl+S</kbd></button></div></div>
             <?php
             require_once __DIR__ . '/../includes/oi-konten.php';
             $oiLangs = cmsLanguages();
-            $oiKonten = oiKontenReport(is_array($oiDatabase[$selectedId] ?? null) ? $oiDatabase[$selectedId] : [], $selectedPanoramas, $oiLangs, $projectRoot . '/webview');
+            $oiKonten = oiKitMergeKonten(oiKontenReport(is_array($oiDatabase[$selectedId] ?? null) ? $oiDatabase[$selectedId] : [], $selectedPanoramas, $oiLangs, $projectRoot . '/webview'), $oiKit);
             ?>
             <div class="oi-subtabs" role="tablist" aria-label="Bagian Object Informasi">
                 <button type="button" role="tab" id="oiTabEditor" class="is-on" aria-selected="true" aria-controls="oiPaneEditor" data-oi-pane="editor">Editor</button>
                 <button type="button" role="tab" id="oiTabKonten" aria-selected="false" aria-controls="oiPaneKonten" data-oi-pane="konten">Daftar Konten<b><?= (int) $oiKonten['summary']['total'] ?></b></button>
             </div>
             <div id="oiPaneEditor" role="tabpanel" aria-labelledby="oiTabEditor">
+            <?php if ($oiKitMode): ?>
+            <div class="skin-notice oi-kit-notice"><strong>Object Informasi lokasi ini memakai pin Smart Kit</strong><span><?= (int) $oiKit['pins'] ?> pin info di <code><?= e($oiKit['packFile'] !== '' ? $oiKit['packFile'] : 'pins.json') ?></code> (kartu teks, terjemahan di tiap pin), bukan WebElement. Validasi mana yang sudah ada dan belum ada di <button type="button" class="oi-kit-link" data-oi-goto="konten">Daftar Konten</button>. Editor di bawah hanya untuk Objek Info WebElement; jangan dipakai di lokasi ini supaya tidak dobel.</span></div>
+            <?php endif; ?>
             <?php if ($oiStudio): ?>
             <div class="object-panorama-editor">
                 <div class="object-panorama-toolbar">

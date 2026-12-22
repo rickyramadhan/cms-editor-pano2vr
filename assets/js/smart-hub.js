@@ -264,7 +264,7 @@
   const JOBS = {
     update_skin_kit: { title: 'Update Skin + Smart Kit', done: 'diperbarui (skin + Smart Kit)', steps: [
       { k: 'skin', label: '① Template skin', what: 'Menerapkan skin.js dan merapikan index.html', ms: 1500 },
-      { k: 'guard', label: '② Jaga konten', what: 'Memeriksa dan memulihkan video intro, VO, pin Objek Info (tervalidasi) dan URL Lokasi yang hilang karena export ulang Pano2VR', ms: 1500 },
+      { k: 'guard', label: '② Jaga konten', what: 'Memeriksa dan memulihkan video intro, VO, pin Objek Info (tervalidasi) dan URL Lokasi yang hilang karena export ulang Pano2VR, serta membuang musik latar bila wilayah tanpa musik latar', ms: 1500 },
       { k: 'kit', label: '③ Paket Smart Kit', what: 'Membangun paket (scene, thumbnail, konten) dan menerapkan HUD. Langkah terlama', ms: 9000 },
       { k: 'copy', label: '④ Salinan tur', what: 'Menyalin hasil ke smart-kit di folder proyek', ms: 1500, dep: 'kit' }] },
     activate: { title: 'Aktifkan Smart Kit', done: 'diaktifkan', steps: [
