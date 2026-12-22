@@ -28,7 +28,7 @@ try {
         $registry = json_decode((string) file_get_contents(activeProjectAssetsRoot() . '/languages.json'), true, 32, JSON_THROW_ON_ERROR);
         $audioCode = (string) ($registry[$language]['audio'] ?? '');
         if ($locationId === '' || $audioCode === '') cmsJsonResponse(['success' => false, 'message' => 'Data lokasi atau bahasa tidak valid.'], 422);
-        if (!in_array($language, ['id', 'en', 'zh', 'ar'], true)) cmsJsonResponse(['success' => false, 'message' => 'Bahasa ini belum didukung RTX (OmniVoice). Pakai ElevenLabs.'], 422);
+        if (!in_array($language, ['id', 'en', 'zh', 'ar', 'ru', 'ja'], true)) cmsJsonResponse(['success' => false, 'message' => 'Bahasa ini belum didukung RTX (OmniVoice). Pakai ElevenLabs.'], 422);
         $databaseContent = (string) file_get_contents(activeProjectAssetsRoot() . '/global-database.js');
         if (!preg_match('/window\.GLOBAL_DATABASE\s*=\s*(\{.*?\});/s', $databaseContent, $m)) cmsJsonResponse(['success' => false, 'message' => 'Database lokasi tidak dapat dibaca.'], 500);
         $database = json_decode($m[1], true, 512, JSON_THROW_ON_ERROR);

@@ -1834,7 +1834,9 @@ if (objectList) {
             id: 'Klik untuk Informasi </br>' + name,
             en: 'Click for Information on </br>' + local('en'),
             zh: '点击了解</br>' + local('zh') + '的信息',
-            ar: 'انقر للحصول على معلومات عن </br>' + local('ar')
+            ar: 'انقر للحصول على معلومات عن </br>' + local('ar'),
+            ru: 'Нажмите, чтобы узнать о месте </br>' + local('ru'),
+            ja: local('ja') + 'の</br>情報を見る'
         } : {};
     };
     const objectTranslateTargets = cmsPageData.otherTranslateTargets;

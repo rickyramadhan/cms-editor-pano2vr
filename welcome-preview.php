@@ -79,11 +79,13 @@ $strings = [
     'en' => ['k' => 'Welcome to', 'go' => 'Start exploring', 'hint' => 'Tap outside the card to close'],
     'zh' => ['k' => '欢迎来到', 'go' => '开始探索', 'hint' => '点击卡片外部即可关闭'],
     'ar' => ['k' => 'مرحبًا بكم في', 'go' => 'ابدأ الاستكشاف', 'hint' => 'اضغط خارج البطاقة للإغلاق', 'rtl' => true],
+    'ru' => ['k' => 'Добро пожаловать в', 'go' => 'Начать осмотр', 'hint' => 'Нажмите вне карточки, чтобы закрыть'],
+    'ja' => ['k' => 'ようこそ', 'go' => '探検をはじめる', 'hint' => 'カードの外をタップすると閉じます'],
 ];
 if ($kitReady && is_file($kit . '/welcome.js')) {
     $welcomeSource = (string) file_get_contents($kit . '/welcome.js');
     if (preg_match('/const T = (\{.*?\n\});/s', $welcomeSource, $block)) {
-        $json = preg_replace(["/'/", '/(?<=[{,\s])(id|en|zh|ar|k|go|hint|rtl)\s*:/', '/,(\s*[}\]])/'], ['"', '"$1":', '$1'], $block[1]);
+        $json = preg_replace(["/'/", '/(?<=[{,\s])(id|en|zh|ar|ru|ja|k|go|hint|rtl)\s*:/', '/,(\s*[}\]])/'], ['"', '"$1":', '$1'], $block[1]);
         $parsed = json_decode((string) $json, true);
         if (is_array($parsed) && isset($parsed['id']['k'], $parsed['en']['k'])) $strings = array_replace($strings, $parsed);
     }

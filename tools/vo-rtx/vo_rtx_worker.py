@@ -47,15 +47,15 @@ except Exception:
 
 IDLE_EXIT = float(RUNTIME.get('idle_exit', 180))     # detik menganggur sebelum model dilepas dari GPU
 SR = 24000
-OMNI_LANG = {'id': 'id', 'en': 'en', 'zh': 'zh', 'ar': 'arb'}   # OmniVoice: Arab baku = arb
-WHISPER_LANG = {'id': 'indonesian', 'en': 'english', 'zh': 'chinese', 'ar': 'arabic'}
+OMNI_LANG = {'id': 'id', 'en': 'en', 'zh': 'zh', 'ar': 'arb', 'ru': 'ru', 'ja': 'ja'}   # OmniVoice: Arab baku = arb
+WHISPER_LANG = {'id': 'indonesian', 'en': 'english', 'zh': 'chinese', 'ar': 'arabic', 'ru': 'russian', 'ja': 'japanese'}
 TARGET_RMS = float(RUNTIME.get('target_rms', 0.25))  # setara VO ElevenLabs yang sudah ada (~ -12 dBFS saat bicara)
 CEILING = 0.95
 # Tempo bicara (9 Des 2026): VO RTX terdengar terburu-buru (ID ±6,2 suku kata/dtk, EN ±200 kata/mnt) karena OmniVoice meniru tempo rekaman
 # narator. Kini durasi tiap kelompok dihitung dari target tempo per bahasa. Nilai: (target, batas bawah, batas atas) dalam pace_units per detik
 # audio jadi (jeda antarkalimat ikut dihitung, sama dengan cara VO lama diukur). VO ElevenLabs ZH/AR yang terdengar santai ada di ±4,0–4,2.
 # Bisa diubah per komputer lewat config.json › "pace": {"id": [5.2, 4.8, 5.6]} atau {"id": 5.0}.
-PACE = {'id': (5.2, 4.8, 5.6), 'en': (4.2, 3.9, 4.6), 'zh': (4.1, 3.8, 4.4), 'ar': (4.0, 3.7, 4.3)}
+PACE = {'id': (5.2, 4.8, 5.6), 'en': (4.2, 3.9, 4.6), 'zh': (4.1, 3.8, 4.4), 'ar': (4.0, 3.7, 4.3), 'ru': (4.6, 4.2, 5.0), 'ja': (5.5, 5.0, 6.0)}
 for _lang, _v in (RUNTIME.get('pace') or {}).items():
     try:
         _v = [float(x) for x in _v] if isinstance(_v, (list, tuple)) else [float(_v)]
@@ -213,7 +213,7 @@ def spoken_text(text, lang):
 def split_text(text, lang):
     """Potong per kalimat menjadi kelompok ±20 detik bicara (satu panggilan GPU per kelompok); kalimat yang terlalu panjang dipotong di koma.
     Satu panggilan selalu 32 langkah dekode berapa pun panjangnya, jadi kelompok besar lebih cepat; batasnya VRAM 4 GB."""
-    limit = {'zh': 100, 'ar': 260}.get(lang, 330)
+    limit = {'zh': 100, 'ja': 110, 'ar': 260}.get(lang, 330)
     sentences = [s for s in re.split(r'(?<=[.!?。！？])\s*', text) if s.strip()]
     parts = []
     for s in sentences:
@@ -235,7 +235,7 @@ def split_text(text, lang):
     if cur:
         groups.append(cur)
     # Kalimat tanpa tanda baca akhir (mis. naskah Pantai Canggu ID) kadang membuat OmniVoice mengembalikan audio kosong: selalu akhiri dengan titik.
-    end = '。' if lang == 'zh' else '.'
+    end = '。' if lang in ('zh', 'ja') else '.'
     groups = [g if re.search(r'[.!?。！？…]\s*["\'”’)\]]*\s*$', g) else g.rstrip(',;:，、 ') + end for g in groups]
     return groups or [text]
 
@@ -244,6 +244,10 @@ def pace_units(text, lang):
     """Satuan tempo bicara: suku kata (ID/EN, dari kelompok vokal), aksara Han (ZH), suku kata kasar Arab tanpa harakat (±2,2 huruf)."""
     if lang == 'zh':
         return len(re.findall(r'[\u4e00-\u9fff]', text))
+    if lang == 'ja':
+        return len(re.findall(r'[\u3040-\u30ff\u4e00-\u9fff]', text))
+    if lang == 'ru':
+        return len(re.findall(r'[аеёиоуыэюя]', text.lower()))
     if lang == 'ar':
         return sum(max(1, round(len(w) / 2.2)) for w in re.findall(r'[\u0600-\u06FF]+', text))
     t = text.lower()
@@ -288,7 +292,7 @@ def similarity(a, b, lang):
             s = re.sub(r'[ً-ْـ]', '', s)
             s = re.sub('[أإآ]', 'ا', s).replace('ى', 'ي').replace('ة', 'ه').replace('ؤ', 'و').replace('ئ', 'ي')
         s = re.sub(r'[^\w ]+', ' ', spell(s).lower().replace('-', ' '))
-        return [c for c in s if not c.isspace()] if lang in ('zh', 'ar') else s.split()
+        return [c for c in s if not c.isspace()] if lang in ('zh', 'ar', 'ja') else s.split()
     x, y = norm(a), norm(b)
     d = list(range(len(y) + 1))
     for i in range(1, len(x) + 1):

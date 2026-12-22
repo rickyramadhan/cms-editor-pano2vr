@@ -13,7 +13,7 @@
     const el = (tag, cls, text) => { const node = document.createElement(tag); if (cls) node.className = cls; if (text != null) node.textContent = text; return node; };
     const toast = (message, kind = 'success') => { try { (window.cmsToast?.[kind] || window.cmsToast)?.(message); } catch (e) { /* toast opsional */ } };
     const asMap = (value) => JSON.parse(JSON.stringify(value && typeof value === 'object' && !Array.isArray(value) ? value : {}));   // PHP mengirim peta kosong sebagai []
-    const LANGS = [['id', 'Indonesia'], ['en', 'English'], ['zh', '中文'], ['ar', 'العربية']];
+    const LANGS = [['id', 'Indonesia'], ['en', 'English'], ['zh', '中文'], ['ar', 'العربية'], ['ru', 'Русский'], ['ja', '日本語']];
     const normPan = (value) => Math.round((((value + 180) % 360 + 360) % 360 - 180) * 100) / 100;
     const clampTilt = (value) => Math.round(Math.max(-90, Math.min(90, value)) * 100) / 100;
     const fmtTime = (s) => { s = Math.round(Number(s) || 0); return s > 0 ? Math.floor(s / 60) + ':' + String(s % 60).padStart(2, '0') : ''; };

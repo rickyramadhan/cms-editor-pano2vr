@@ -14,7 +14,7 @@ const V360_ID_RE = '/^[a-z0-9](?:[a-z0-9_-]{0,62}[a-z0-9])?$/i';
 const V360_NODE_RE = '/^[A-Za-z0-9_-]{1,64}$/';
 const V360_TOUR_RE = '/^[A-Za-z0-9][A-Za-z0-9_.-]{0,95}$/';
 const V360_THUMB_RE = '/^thumb\.(webp|jpg|jpeg|png)(\?v=\d{1,12})?$/';
-const V360_LANGS = ['id', 'en', 'zh', 'ar'];
+const V360_LANGS = ['id', 'en', 'zh', 'ar', 'ru', 'ja'];
 const V360_NOTE = 'Hotspot Video 360 di panorama tur. DIKELOLA CMS (tab Video 360 › Hotspot di Panorama). Digambar front-end Smart Kit badung-ui (frontends/badung-ui/js/video360-spots.js), BUKAN di pano.xml, jadi tidak hilang saat export ulang Pano2VR. spots.<folder tur>[] = { node: id panorama, video: id folder di assets/360/videos, pan/tilt: sudut Pano2VR (pan positif = ke kiri) tempat titik hotspot, size: ukuran dalam persen (opsional, bawaan 100) }. videos.<id> = { duration: detik, title: judul per bahasa (id/en/zh/ar), thumb: berkas thumbnail di folder video (bawaan thumb.webp), nadir: besar tutup bulat di titik bawah video untuk menutupi perekam, derajat dari nadir (0 = tanpa tutup, tidak diisi = 25) }. Diputar lewat window.GV360 (assets/360/player).';
 
 function v360HsFile(string $assetsBaseRoot): string { return rtrim($assetsBaseRoot, '/\\') . '/360/hotspots.json'; }
