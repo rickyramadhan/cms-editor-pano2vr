@@ -14,3 +14,8 @@ graphify-out/
 
 # paket deploy buatan lokal (berisi kunci)
 dist/
+
+# file lokal (dokumen klien, rencana internal, hasil ekspor): repo ini publik
+_lokal/
+exports/
+__pycache__/
