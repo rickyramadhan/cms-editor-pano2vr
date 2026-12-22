@@ -5,10 +5,10 @@ declare(strict_types=1);
  * (panorama darat, drone, Video 360, video teaser), temuan otomatis, dan catatan review yang disimpan di
  * <CMS_DATA_DIR>/reviews/<project>.json. Hanya membaca folder tur; tidak mengubah file tur.
  */
-require_once __DIR__ . '/bootstrap.php';
-require_once __DIR__ . '/pano-audit.php';
+if (!function_exists('cmsDataDir')) require_once __DIR__ . '/bootstrap.php';   // Portal punya auth/bootstrap sendiri
+if (!function_exists('parseXmlAttributes')) require_once __DIR__ . '/pano-audit.php';
 
-const RV_ITEM_PATTERN = '/^(loc|teaser|drone|pano:[A-Za-z0-9_-]{1,80}|v360:[A-Za-z0-9_.@-]{1,120})$/';
+const RV_ITEM_PATTERN = '/^(loc|teaser|drone|pano:[A-Za-z0-9_-]{1,80}|v360:[A-Za-z0-9_.@-]{1,120}|txt:[a-f0-9]{12})$/';
 
 function rvH(mixed $v): string { return htmlspecialchars((string) $v, ENT_QUOTES, 'UTF-8'); }
 
@@ -396,11 +396,16 @@ function rvLoad(string $projectId): array
     return is_array($d['locations'] ?? null) ? $d['locations'] : [];
 }
 
-/** Simpan satu item review (status ''|ok|fix + catatan). Status kosong + catatan kosong = hapus. */
-function rvSave(string $projectId, string $slug, string $item, string $label, string $status, string $note, string $by): ?array
+/**
+ * Simpan satu item review (status ''|ok|fix|hapus|na + catatan). Status kosong + catatan kosong = hapus.
+ * $extra dipakai persetujuan konten: text (usulan), source, field, lang, hash. Tidak mengubah item lama.
+ * shortcut: backend Google Sheets hanya menyimpan status/catatan, jadi teks usulan hilang di mode itu.
+ *          Halaman persetujuan konten menolak mode Sheets; naikkan versi tools/review-sheets-webapp.gs bila perlu.
+ */
+function rvSave(string $projectId, string $slug, string $item, string $label, string $status, string $note, string $by, array $extra = []): ?array
 {
     if (!preg_match(RV_ITEM_PATTERN, $item)) throw new RuntimeException('Item review tidak valid.');
-    if (!in_array($status, ['', 'ok', 'fix'], true)) throw new RuntimeException('Status review tidak valid.');
+    if (!in_array($status, ['', 'ok', 'fix', 'hapus', 'na'], true)) throw new RuntimeException('Status review tidak valid.');
     $note = trim(mb_substr($note, 0, 1000));
     if (rvSheetUrl() !== '') {
         $res = rvSheetCall([
@@ -416,14 +421,13 @@ function rvSave(string $projectId, string $slug, string $item, string $label, st
     if (!$h || !flock($h, LOCK_EX)) throw new RuntimeException('Data review tidak dapat dikunci.');
     try {
         $raw = (string) stream_get_contents($h);
-        if (str_starts_with($raw, '<?php') && ($nl = strpos($raw, "
-")) !== false) $raw = substr($raw, $nl + 1);
+        if (str_starts_with($raw, '<?php') && ($nl = strpos($raw, "\n")) !== false) $raw = substr($raw, $nl + 1);
         $all = json_decode($raw, true);
         if (!is_array($all)) $all = rvJsonRead(dirname($file) . '/' . cmsCleanKey($projectId) . '.json');   // migrasi dari nama lama
         $all = is_array($all) ? $all : ['locations' => []];
         $entry = null;
         if ($status === '' && $note === '') unset($all['locations'][$slug][$item]);
-        else $entry = $all['locations'][$slug][$item] = ['status' => $status, 'note' => $note, 'label' => mb_substr($label, 0, 200), 'by' => $by, 'at' => date(DATE_ATOM)];
+        else $entry = $all['locations'][$slug][$item] = ['status' => $status, 'note' => $note, 'label' => mb_substr($label, 0, 200), 'by' => $by, 'at' => date(DATE_ATOM)] + $extra;
         if (empty($all['locations'][$slug])) unset($all['locations'][$slug]);
         ftruncate($h, 0); rewind($h);
         fwrite($h, RV_GUARD . json_encode($all, JSON_PRETTY_PRINT | JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES));
@@ -434,8 +438,11 @@ function rvSave(string $projectId, string $slug, string $item, string $label, st
 
 function rvCounts(array $items): array
 {
-    $c = ['ok' => 0, 'fix' => 0];
-    foreach ($items as $i) { if (($i['status'] ?? '') === 'ok') $c['ok']++; elseif (($i['status'] ?? '') === 'fix') $c['fix']++; }
+    $c = ['ok' => 0, 'fix' => 0, 'hapus' => 0, 'na' => 0];
+    foreach ($items as $i) {
+        $s = (string) ($i['status'] ?? '');
+        if (isset($c[$s])) $c[$s]++;
+    }
     return $c;
 }
 

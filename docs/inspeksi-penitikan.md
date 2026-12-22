@@ -162,3 +162,8 @@ Inspektur AI harus **kritis**: tidak ada usulan yang diterapkan hanya karena ang
 - Penyebab: `syncAir3d` (shell.html) mengunci "sudah dihitung" sebelum hotspot scene baru ada, sehingga hotspot yang muncul belakangan tidak pernah diukur dan tetap berukuran ekspor.
 - Aturan: kunci hanya disimpan bila semua hotspot yang ada sudah dihitung, dan jumlah hotspot ikut masuk kunci. Cek di konsol: `window.BDG_SIZE_VER` harus `'13des-2'` (bila `undefined` halaman masih memakai shell lama dari cache).
 
+### 9.8 Model Claude untuk AI Hotspot (ditetapkan user 13 Des 2026)
+- **Sonnet**: inspeksi, `tools/hotspot-inspect/apply.php`, cadangan, cek jarak 20° dengan parser XML. Mekanis.
+- **Opus**: sesudahnya, tinjau gambar hanya untuk hotspot yang ditandai (galat arah, usulan tambah, pasangan berdekatan, lokasi skor rendah) lalu betulkan yang keliru.
+- Urutan lengkap bersama tur cerita dan RTX ada di `smart-kit/docs/PLAYBOOK-CERITA.md` bagian 4.1.
+
