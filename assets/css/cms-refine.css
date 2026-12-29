@@ -1784,6 +1784,7 @@ body.hl-open { overflow:hidden; }
 .hl-fields { display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:8px; }
 .hl-kind { flex:none;white-space:nowrap;padding:2px 8px;border-radius:999px;font-size:10.5px;font-weight:700;color:#475467;background:#f1f3f6; }
 .hl-kind.k-land { color:#1f6b4a;background:#e3f3ea; }
+.hl-kind.k-door { color:#8a2f4d;background:#fbe6ed; }
 .hl-kind.k-air { color:#1d4e89;background:#e3edfa; }
 .hl-kind.k-dg { color:#7a4a14;background:#fbeedd; }
 .hl-origin { display:inline-flex;align-items:center;gap:5px;flex:none;color:#344054;font-size:11px;font-weight:700;white-space:nowrap; }   /* asal penitikan hotspot */
@@ -1858,7 +1859,9 @@ body.hl-open { overflow:hidden; }
 .hl-add.is-kinds .hl-add-target { grid-column:1 / -1; }
 .hl-kinds { display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px; }
 .hl-kinds[hidden] { display:none; }
-.hl-kt.k-loc { grid-column:1 / -1; }   /* ubin "Lokasi lain" (hotspot pindah tur) selebar baris */
+.hl-kt:last-child:nth-child(odd) { grid-column:1 / -1; }   /* ubin ganjil terakhir selebar baris */
+.hl-airnote { margin:0;padding:9px 11px;border-radius:8px;background:#f2f4f7;color:#475467;font-size:12px;line-height:1.5; }
+.hl-airnote[hidden] { display:none; }
 .hl-kt { display:flex;align-items:center;gap:10px;min-width:0;padding:6px 10px 6px 6px;border:1.5px solid var(--ui-line,#d0d5dd);border-radius:10px;background:#fff;color:#344054;font:inherit;text-align:left;cursor:pointer;transition:border-color .15s ease,box-shadow .15s ease,background-color .15s ease; }
 .hl-kt:hover:not(:disabled) { border-color:#98a2b3; }
 .hl-kt[aria-checked="true"] { border-color:var(--ui-accent,#1d6f5a);background:#f3faf7;box-shadow:0 0 0 3px rgba(29,111,90,.14); }
@@ -1878,6 +1881,14 @@ body.hl-open { overflow:hidden; }
 .hl-kt-ill .cn { inset:2px;background:linear-gradient(#fff,#fff) left top / 7px 2px no-repeat,linear-gradient(#fff,#fff) left top / 2px 6px no-repeat,linear-gradient(#fff,#fff) right top / 7px 2px no-repeat,linear-gradient(#fff,#fff) right top / 2px 6px no-repeat,linear-gradient(#fff,#fff) left bottom / 7px 2px no-repeat,linear-gradient(#fff,#fff) left bottom / 2px 6px no-repeat,linear-gradient(#fff,#fff) right bottom / 7px 2px no-repeat,linear-gradient(#fff,#fff) right bottom / 2px 6px no-repeat; }   /* siku di keempat sudut */
 .hl-kt-ill .cv { left:24px;top:33px;width:8px;height:8px;border-right:2.5px solid #fff;border-bottom:2.5px solid #fff;transform:rotate(45deg); }
 .hl-kt.k-dg .hl-kt-ill .fr { border-radius:3px; }
+/* Badung: pin tetesan berfoto + titik di tanah, sama dengan hotspot drone ke darat di tur (css/badung-v2.css) */
+.hl-kt-ill .pn { left:15px;top:5px;width:26px;height:26px;border:2px solid #fff;border-radius:50% 50% 50% 0;overflow:hidden;transform:rotate(-45deg);box-shadow:-2px 2px 5px rgba(0,0,0,.35); }
+.hl-kt-ill .pn .ph { transform:rotate(45deg) scale(1.5); }
+/* pintu (tur Badung): pin berisi foto tujuan + ikon pintu dengan panah masuk */
+.hl-kt-ill .dp { left:8px;top:3px;width:40px;height:46px;filter:drop-shadow(0 2px 4px rgba(0,0,0,.35)); }
+.hl-kt-ill .dp .ph { box-shadow:inset 0 0 0 60px rgba(16,13,22,.36);-webkit-mask:url(../img/hs-pintu-isi.svg) center / 100% 100% no-repeat;mask:url(../img/hs-pintu-isi.svg) center / 100% 100% no-repeat; }
+.hl-kt-ill .dp::after { content:"";position:absolute;inset:0;background:url(../img/hs-pintu.svg) center / 100% 100% no-repeat; }
+.hl-kt-ill .pt { left:25px;top:41px;width:6px;height:6px;border-radius:50%;background:#fff;box-shadow:0 0 0 3px rgba(255,255,255,.35); }
 /* Bentuk mini prototipe Karawang (?versi=2): darat (bingkai + gantungan kiri-kanan + tiang + titik lantai), drone (bulat + lencana belah ketupat kanan), udara ke darat (kartu + rel putus + chevron + cincin) */
 .hl-kinds.is-kr .hl-kt.k-land .hl-kt-ill .fr { left:11px;top:5px;width:34px;height:21px;border-radius:6px;border-width:1.5px; }
 .hl-kinds.is-kr .hl-kt.k-land .hl-kt-ill .or { top:10px;width:3px;height:11px;border-radius:2px;background:radial-gradient(circle at 50% 15%,#fff 1.2px,transparent 1.3px),radial-gradient(circle at 50% 50%,#fff 1.4px,transparent 1.5px),radial-gradient(circle at 50% 85%,#fff 1.2px,transparent 1.3px); }
@@ -2525,3 +2536,22 @@ body.hl-open .pts-preview { z-index:11610; }
 .okc-thumb.is-text { height:72px;border:1px dashed var(--ui-line);background:transparent;line-height:1.35; }
 .okc-item.is-belum .okc-thumb.is-text { border-color:#f2c7c2;color:#9a2a22; }
 .okc-meta code { font-size:11.5px; }
+
+/* Video 360: semua lokasi vs lokasi baru (project yang punya new-locations.json, mis. Jakarta) */
+.dashboard-summary small.v360-split { display:flex;flex-wrap:wrap;gap:4px 6px;margin:4px 0 5px; }
+.dashboard-summary small.v360-split span { display:inline-flex;align-items:center;gap:5px;padding:2px 8px;border-radius:999px;color:#475467;background:#f1f3f6;font-size:11px;font-weight:600;white-space:nowrap; }
+.dashboard-summary small.v360-split b { color:#1f2937;font-size:12px;font-variant-numeric:tabular-nums; }
+.dashboard-summary small.v360-split .on { color:#5b32ad;background:#efe8fb; }
+.dashboard-summary small.v360-split .on b { color:#5b32ad; }
+.v360-scope { display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,220px),280px));gap:10px;margin:0 0 6px; }
+.v360-scope a { display:flex;align-items:center;gap:14px;padding:12px 16px;border:1px solid var(--ui-line,#e6e8ed);border-radius:14px;color:#334155;background:#fff;text-decoration:none;transition:border-color .15s ease,background .15s ease; }
+.v360-scope a:hover { border-color:#b9a3e3; }
+.v360-scope a:focus-visible { outline:2px solid #6d3fc7;outline-offset:2px; }
+.v360-scope strong { min-width:1.4em;color:#1f2937;font-size:26px;font-weight:700;line-height:1;font-variant-numeric:tabular-nums; }
+.v360-scope span { font-size:13.5px;font-weight:650;line-height:1.3; }
+.v360-scope small { display:block;color:#6b7686;font-size:11.5px;font-weight:500; }
+.v360-scope a.active { border-color:#6d3fc7;background:#f6f2fd; }
+.v360-scope a.active strong, .v360-scope a.active span { color:#5b32ad; }
+.v360-block { display:flex;align-items:baseline;gap:10px;margin:20px 0 10px;color:#1f2937;font-size:15px;font-weight:700; }
+.v360-block span { color:#6b7686;font-size:12.5px;font-weight:550; }
+.v3h-listnote { margin:0 0 14px;padding:10px 14px;border-radius:10px;color:#41306b;background:#f6f2fd; }

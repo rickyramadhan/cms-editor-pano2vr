@@ -4,6 +4,7 @@ declare(strict_types=1);
  * video360-converter.php — Konversi Video 360 ke paket MP4 multi-kualitas:
  *   - 720p  (video_720p.mp4) : 1440x720, H.264 High, default Auto (720p)
  *   - 1080p (video.mp4)      : 2160x1080, H.264 High
+ *   - 2K    (video_2k.mp4)   : 2880x1440, H.264 High Level 5.1 (hanya project di V360_PROJECT_TIERS, mis. Jakarta)
  *   - 4K    (video_4k.mp4)   : 3840x1920, H.264 High Level 5.1 (bila sumber >= 4K)
  *   - 8K    (video_8k.mp4)   : 7680x3840, HEVC hvc1 (bila sumber >= 8K)
  *
@@ -15,6 +16,16 @@ declare(strict_types=1);
 require_once __DIR__ . '/video-optimizer.php';
 
 const V360_SOURCE_EXTS = ['mp4', 'mov', 'mkv', 'webm', 'm4v'];
+/** Pilihan kualitas per project (nama folder project); project lain memakai V360_DEFAULT_TIERS. */
+const V360_DEFAULT_TIERS = ['720p', '1080p', '4K', '8K'];
+const V360_PROJECT_TIERS = ['jakarta' => ['720p', '1080p', '2K', '4K']];
+
+/** Kualitas yang dibuat untuk folder video <project>/assets/360/videos/<id>. */
+function v360TierLabels(string $videoDir): array
+{
+    $project = strtolower(basename(dirname(str_replace('\\', '/', rtrim($videoDir, '/\\')), 4)));
+    return V360_PROJECT_TIERS[$project] ?? V360_DEFAULT_TIERS;
+}
 
 /** Deteksi apakah FFmpeg mendukung encoder NVENC tertentu. */
 function v360HasNvenc(array $bin, string $encoder): bool
@@ -91,9 +102,11 @@ function v360DetectFormat(string $videoDir): array
 function v360FindSource(string $videoDir): string
 {
     if (!is_dir($videoDir)) return '';
-    $generated = ['video.mp4', 'video_720p.mp4', 'video_1080p.mp4', 'video_4k.mp4', 'video_8k.mp4', 'video.webm'];
+    $generated = ['video.mp4', 'video_720p.mp4', 'video_1080p.mp4', 'video_2k.mp4', 'video_4k.mp4', 'video_8k.mp4', 'video.webm'];
     $candidates = [];
     $fallback = '';
+    $rank = ['video_8k.mp4' => 4, 'video_4k.mp4' => 3, 'video_2k.mp4' => 2, 'video.mp4' => 1];   // tanpa berkas sumber: pakai hasil dengan resolusi tertinggi
+    $best = 0;
     foreach (new DirectoryIterator($videoDir) as $entry) {
         if ($entry->isDot() || !$entry->isFile()) continue;
         $name = $entry->getFilename();
@@ -102,7 +115,7 @@ function v360FindSource(string $videoDir): string
         $ext = strtolower(pathinfo($name, PATHINFO_EXTENSION));
         if (!in_array($ext, V360_SOURCE_EXTS, true)) continue;
         if (in_array($lower, $generated, true)) {
-            if ($lower === 'video_8k.mp4' || ($fallback === '' && $lower === 'video.mp4')) $fallback = $entry->getPathname();
+            if (($rank[$lower] ?? 0) > $best) { $best = $rank[$lower]; $fallback = $entry->getPathname(); }
             continue;
         }
         $candidates[] = ['path' => $entry->getPathname(), 'mtime' => $entry->getMTime(), 'size' => $entry->getSize()];
@@ -153,8 +166,13 @@ function v360ConvertToMp4(array $bin, string $videoDir, ?callable $report = null
         ],
         [
             'label' => '1080p', 'file' => 'video.mp4',
-            'w' => 2160, 'h' => 1080, 'codec' => 'h264', 'level' => '4.2',
+            'w' => 2160, 'h' => 1080, 'codec' => 'h264', 'level' => '5.0',   // 2160x1080 melebihi batas ukuran bingkai level 4.2: NVENC menolaknya (Invalid Level)
             'cq' => '21', 'crf' => '20', 'maxrate' => '12000k', 'bufsize' => '24000k',
+        ],
+        [
+            'label' => '2K', 'file' => 'video_2k.mp4',
+            'w' => 2880, 'h' => 1440, 'codec' => 'h264', 'level' => '5.1',
+            'cq' => '22', 'crf' => '21', 'maxrate' => '16000k', 'bufsize' => '32000k',
         ],
         [
             'label' => '4K', 'file' => 'video_4k.mp4',
@@ -169,7 +187,9 @@ function v360ConvertToMp4(array $bin, string $videoDir, ?callable $report = null
     ];
 
     $tiers = [];
+    $wanted = v360TierLabels($videoDir);
     foreach ($allTiers as $t) {
+        if (!in_array($t['label'], $wanted, true)) continue;
         if ($srcW >= $t['w'] && $srcH >= $t['h']) $tiers[] = $t;
     }
     if ($tiers === []) {
@@ -418,7 +438,7 @@ function v360ConvertQueue(string $dataDir, string $ffmpegDir, string $videoDir, 
         'state' => 'running',
         'video_id' => $videoId,
         'pct' => 1,
-        'message' => 'Menyiapkan konversi MP4 (720p, 1080p, 4K, 8K)…',
+        'message' => 'Menyiapkan konversi MP4 (' . implode(', ', v360TierLabels($videoDir)) . ')…',
         'started' => time(),
         'updated' => time(),
         'error' => '',

@@ -320,6 +320,7 @@ function readPanoramaNodesUncached(string $root, array $tour): array
             'customNodeId' => $customNodeId,
             'value' => $customNodeId !== '' ? $customNodeId : $nodeId,
             'title' => trim((string) ($attributes['title'] ?? '')),
+            'airMark' => ($attributes['cmsair'] ?? '') === '1',   // ditandai drone dari Editor Panorama (includes/hotspot-editor.php › heMarkAir)
             'latitude' => trim((string) ($attributes['latitude'] ?? '')),
             'longitude' => trim((string) ($attributes['longitude'] ?? '')),
             'thumbnail' => $thumbnail,
@@ -1296,6 +1297,7 @@ if ($newLocationIds !== []) {
     if (isset($_GET['scope']) && in_array($_GET['scope'], ['baru', 'semua'], true)) $_SESSION['cms_loc_scope'][(string) ($activeProject['id'] ?? '')] = $_GET['scope'];
     $locationScope = (string) ($_SESSION['cms_loc_scope'][(string) ($activeProject['id'] ?? '')] ?? 'semua');
     $totalToursAll = count($detectedTours);
+    $allTourIds = array_map('strval', array_keys($detectedTours));   // semua lokasi sebelum disaring, untuk hitungan Video 360 "semua / lokasi baru"
     if ($locationScope === 'baru') $detectedTours = array_intersect_key($detectedTours, array_flip($newLocationIds));
 }
 $selectedId = cleanKey((string) ($_GET['lokasi'] ?? array_key_first($detectedTours) ?? array_key_first($database) ?? ''));
@@ -1491,7 +1493,7 @@ if ($activeTab === 'kalibrasi' && $kalSub === 'layout' && isset($detectedTours[$
                     $links[] = $lk + $meta;
                 }
                 $titleStr = (string) ($nd['title'] ?? '');
-                $isAir = (bool) $nd['air'] || (bool) preg_match('/^(drone|udara|panorama\s+udara)\b/iu', $titleStr);
+                $isAir = (bool) $nd['air'] || (bool) preg_match('/^((drone|udara)(?![a-z])|panorama\s+udara\b)/iu', $titleStr);
                 $hlayNodes[$nid] = [
                     'id' => $nid,
                     'title' => $titleStr,
@@ -1552,19 +1554,21 @@ if ($auditResult !== null && $selectedPanoramas !== []) {
         if (strtolower(trim((string) ($hlHotspot['skinId'] ?? ''))) !== 'drone_icon_project') continue;
         if (preg_match('/^\{([^}]+)\}$/', trim((string) $hlHotspot['url']), $hlMatch)) $hlAir[$hlMatch[1]] = true;
     }
+    $hlFrontend = is_dir(rtrim($projectRoot, '/\\') . '/smart-kit/frontends/karawang-ui') ? 'karawang-ui'
+        : (is_dir(rtrim($projectRoot, '/\\') . '/smart-kit/frontends/badung-ui') ? 'badung-ui' : '');
     $hlDroneRef = trim((string) (is_array($database[$auditId] ?? null) ? ($database[$auditId]['drone'] ?? '') : ''));
-    $hlIsAir = static fn(array $p): bool => isset($hlAir[$p['nodeId']]) || isset($hlAir[$p['value']]) || preg_match('/^\s*(drone|udara)\b/iu', (string) $p['title']) === 1
-        || ($hlDroneRef !== '' && ($hlDroneRef === $p['nodeId'] || $hlDroneRef === $p['value']));
+    $hlKnownAir = static fn(array $p): bool => isset($hlAir[$p['nodeId']]) || isset($hlAir[$p['value']]) || preg_match('/^\s*(drone|udara)(?![a-z])/iu', (string) $p['title']) === 1
+        || ($hlDroneRef !== '' && ($hlDroneRef === $p['nodeId'] || $hlDroneRef === $p['value']))
+        || ($hlFrontend === 'badung-ui' && preg_match('/^\s*(drone|udara)(?![a-z])/iu', (string) ($smartSceneNames[(string) $p['nodeId']] ?? '')) === 1);   // tur Badung mengenali drone juga dari nama scene Smart Kit ("Udara: …")
+    $hlIsAir = static fn(array $p): bool => !empty($p['airMark']) || $hlKnownAir($p);
     $hlCount = [];   // jumlah hotspot per panorama untuk pemilih panorama di kepala editor (diperbarui dari tur setelah panorama dimuat)
     foreach ($auditResult['hotspots'] as $hlHotspot) { $hlKey = (string) ($hlHotspot['nodeId'] ?? ''); $hlCount[$hlKey] = ($hlCount[$hlKey] ?? 0) + 1; }
     $hlSkinJs = (string) @file_get_contents(rtrim($projectRoot, '/\\') . '/' . trim((string) $detectedTours[$auditId]['path'], '/') . '/skin.js');
-    foreach (['hotspot_darat_project', 'drone_icon_project'] as $hlBuiltinSkin) {
+    foreach (['hotspot_darat_project', 'drone_icon_project', ...($hlFrontend === 'badung-ui' ? ['door_icon_project'] : [])] as $hlBuiltinSkin) {
         if (!isset($hlSkins[$hlBuiltinSkin]) && str_contains($hlSkinJs, 'SkinHotspotClass_' . $hlBuiltinSkin)) {
             $hlSkins[$hlBuiltinSkin] = ['skin' => $hlBuiltinSkin, 'node' => '', 'id' => '', 'hasUrl' => false];
         }
     }
-    $hlFrontend = is_dir(rtrim($projectRoot, '/\\') . '/smart-kit/frontends/karawang-ui') ? 'karawang-ui'
-        : (is_dir(rtrim($projectRoot, '/\\') . '/smart-kit/frontends/badung-ui') ? 'badung-ui' : '');
     $hotspotLiveState = [
         'location' => $auditId,
         'locationName' => is_array($database[$auditId] ?? null) ? trim((string) ($database[$auditId]['bahasa']['id']['lokasi'] ?? '')) : '',
@@ -1573,7 +1577,7 @@ if ($auditResult !== null && $selectedPanoramas !== []) {
         'csrf' => (string) ($_SESSION['cms_csrf'] ?? ''),
         'engineVer' => (string) @filemtime(__DIR__ . '/assets/js/hotspot-calibration-engine.js'),
         'agentVer' => (string) @filemtime(__DIR__ . '/assets/js/hotspot-live-agent.js'),
-        'panoramas' => array_map(static fn(array $p): array => ['nodeId' => $p['nodeId'], 'value' => $p['value'], 'name' => (trim((string) $p['title']) !== '' && !preg_match('/^default\d*$/i', trim((string) $p['title']))) ? trim((string) $p['title']) : (string) ($smartSceneNames[(string) $p['nodeId']] ?? ('Panorama ' . $p['nodeId'])), /* judul kosong / default1: nama scene Smart Kit */ 'thumb' => $p['thumbnail'], 'air' => $hlIsAir($p), 'count' => $hlCount[(string) $p['nodeId']] ?? 0], $selectedPanoramas),
+        'panoramas' => array_map(static fn(array $p): array => ['nodeId' => $p['nodeId'], 'value' => $p['value'], 'name' => (trim((string) $p['title']) !== '' && !preg_match('/^default\d*$/i', trim((string) $p['title']))) ? trim((string) $p['title']) : (string) ($smartSceneNames[(string) $p['nodeId']] ?? ('Panorama ' . $p['nodeId'])), /* judul kosong / default1: nama scene Smart Kit */ 'thumb' => $p['thumbnail'], 'air' => $hlIsAir($p), 'airMark' => !empty($p['airMark']) && !$hlKnownAir($p), 'count' => $hlCount[(string) $p['nodeId']] ?? 0], $selectedPanoramas),
         'skins' => array_values(array_map(static fn(array $s): array => ['skin' => $s['skin'], 'node' => $s['node'], 'id' => $s['id']], $hlSkins)),
         // jenis "Lokasi lain": hotspot ke tur lain di proyek ini (../id/ atau ../id/#node), bila skin.js tur ini punya skin box_ui_location_kategori
         'locSkin' => str_contains($hlSkinJs, 'SkinHotspotClass_box_ui_location_kategori') ? 'box_ui_location_kategori' : '',
@@ -1632,7 +1636,7 @@ if ($auditResult !== null && $selectedPanoramas !== []) {
         }
     } catch (Throwable) {}
     foreach ($selectedPanoramas as $airPanorama) {
-        $isAir = preg_match('/^\s*(drone|udara)\b/iu', (string) $airPanorama['title']) === 1;
+        $isAir = !empty($airPanorama['airMark']) || preg_match('/^\s*(drone|udara)(?![a-z])/iu', (string) $airPanorama['title']) === 1;
         foreach ([$airPanorama['nodeId'] ?? '', $airPanorama['customNodeId'] ?? '', $airPanorama['value'] ?? ''] as $airKey) {
             if ((string) $airKey !== '' && isset($airKeys[strtolower((string) $airKey)])) $isAir = true;
         }
@@ -1701,6 +1705,21 @@ if (is_dir($video360Root)) {
     }
 }
 uksort($video360Items, 'strnatcasecmp');
+// Hitungan Video 360 project yang punya lokasi baru: semua, lokasi baru, dan lokasi lama. Tidak ikut tombol Semua/Baru, jadi angkanya selalu bisa dibandingkan.
+$video360Split = null;
+$video360Owner = [];   // id video => ['tours' => [folder tur], 'baru' => bool]
+if ($newLocationIds !== [] && in_array($activeTab, ['dashboard', 'inventaris', 'video360'], true)) {
+    require_once __DIR__ . '/includes/video360-hotspots.php';
+    $video360Split = ['semua' => 0, 'baru' => 0, 'lama' => 0, 'lokasi_baru' => 0, 'lokasi_lama' => 0];
+    foreach (v360TourVideos(v360HsRead(v360HsFile($assetsBaseRoot))) as $v360Tour => $v360Ids) {
+        if (!in_array((string) $v360Tour, $allTourIds, true)) continue;
+        $v360New = in_array((string) $v360Tour, $newLocationIds, true);
+        $video360Split['semua'] += count($v360Ids);
+        $video360Split[$v360New ? 'baru' : 'lama'] += count($v360Ids);
+        $video360Split[$v360New ? 'lokasi_baru' : 'lokasi_lama']++;
+        foreach (array_keys($v360Ids) as $v360Id) { $video360Owner[(string) $v360Id]['tours'][] = (string) $v360Tour; $video360Owner[(string) $v360Id]['baru'] = ($video360Owner[(string) $v360Id]['baru'] ?? false) || $v360New; }
+    }
+}
 $video360HotspotState = null;   // tab Video 360 › Hotspot di Panorama (semua lokasi) dan tab Video › sub-tab Video 360 (lokasi yang dibuka): ikon video 360 di panorama tur (includes/video360-hotspots.php, assets/js/video360-hotspots.js)
 $v360Mode = $activeTab === 'video' ? 'lokasi' : 'semua';
 if (($activeTab === 'video360' || ($activeTab === 'video' && isset($detectedTours[$selectedId]))) && $detectedTours !== []) {
@@ -1743,6 +1762,8 @@ if (($activeTab === 'video360' || ($activeTab === 'video' && isset($detectedTour
             'mode' => $v360Mode,   // semua = tab Video 360 (pilih lokasi sendiri); lokasi = tab Video › sub-tab Video 360 (lokasi mengikuti lokasi CMS yang dibuka)
             'csrf' => (string) ($_SESSION['cms_csrf'] ?? ''),
             'data' => ['videos' => (object) $v360Raw['videos'], 'spots' => (object) $v360Raw['spots']],
+            'lists' => $v360Raw['list'],   // video di daftar kanan atas saja (tanpa ikon di panorama), hanya untuk ditampilkan
+            'langs' => array_keys(cmsLanguages()),   // kolom judul mengikuti bahasa project (Rusia dan Jepang hanya Badung)
             'videos' => $v360Videos,
             'thumbBase' => projectUrl(basename($assetsBaseRoot) . '/360/videos/'),
             'tours' => $v360Tours,
@@ -1827,6 +1848,26 @@ if (in_array($activeTab, ['dashboard', 'inventaris'], true)) {
   $inventoryHs = v360HsRead(v360HsFile($assetsBaseRoot));
   $inventoryNo = [];
   foreach ($inventoryVideos as $row) $inventoryNo[$row['tour']] = max($inventoryNo[$row['tour']] ?? 0, (int) $row['no']);
+  // video di daftar kanan atas saja (tanpa ikon di panorama): hotspots.json > list
+  foreach ($inventoryHs['list'] as $tourId => $listIds) {
+    $tourId = (string) $tourId;
+    if (!isset($detectedTours[$tourId]) || !is_array($listIds)) continue;
+    $spotVideos = array_column(array_filter((array) ($inventoryHs['spots'][$tourId] ?? []), 'is_array'), 'video');
+    foreach ($listIds as $videoId) {
+      if (!is_string($videoId) || $videoId === '' || in_array($videoId, $spotVideos, true)) continue;
+      $title = $inventoryHs['videos'][$videoId]['title'] ?? [];
+      $inventoryVideos[] = [
+        'tour' => $tourId,
+        'tour_name' => humanizeLocationId($tourId),
+        'no' => $inventoryNo[$tourId] = ($inventoryNo[$tourId] ?? 0) + 1,
+        'node' => '',
+        'video' => $videoId,
+        'title' => is_array($title) ? trim((string) ($title['id'] ?? $title['en'] ?? '')) : '',
+        'exists' => v360DetectFormat(v360VideosRoot($assetsBaseRoot) . '/' . $videoId)['ready'],
+        'source' => 'daftar',
+      ];
+    }
+  }
   foreach ($inventoryHs['spots'] as $tourId => $spots) {
     $tourId = (string) $tourId;
     if (!isset($detectedTours[$tourId]) || !is_array($spots)) continue;
@@ -1841,7 +1882,7 @@ if (in_array($activeTab, ['dashboard', 'inventaris'], true)) {
         'node' => (string) ($spot['node'] ?? ''),
         'video' => $videoId,
         'title' => is_array($title) ? trim((string) ($title['id'] ?? $title['en'] ?? '')) : '',
-        'exists' => is_file(v360VideosRoot($assetsBaseRoot) . '/' . $videoId . '/master.m3u8'),
+        'exists' => v360DetectFormat(v360VideosRoot($assetsBaseRoot) . '/' . $videoId)['ready'],   // MP4 multi-kualitas, MP4 tunggal, WebM, atau HLS
         'source' => 'hotspot',
       ];
     }
@@ -1867,7 +1908,7 @@ if (in_array($activeTab, ['dashboard', 'inventaris'], true)) {
     }
     foreach ($inventoryVideos as &$row) {
       $pano = $invPanos[$row['tour']][$row['node']] ?? ['name' => '', 'thumb' => ''];
-      $clip = $row['source'] === 'hotspot' ? ($invClips[$row['video']] ?? null) : null;
+      $clip = in_array($row['source'], ['hotspot', 'daftar'], true) ? ($invClips[$row['video']] ?? null) : null;
       $row['tour_name'] = trim((string) ($database[$row['tour']]['bahasa']['id']['lokasi'] ?? '')) ?: $row['tour_name'];
       $row['pano_name'] = $pano['name'];
       $row['duration'] = (int) ($clip['duration'] ?? 0);

@@ -259,7 +259,7 @@
         const keep = new Map(tourHs.map((h) => [h.id, h])); tourHs = [];
         const pano = panoXml && drone.node ? panoXml.querySelector('panorama[id="' + CSS.escape(drone.node) + '"]') : null; if (!pano) return;
         const byRef = {}, air = new Set([drone.node]);
-        panoXml.querySelectorAll('panorama').forEach((p) => { const ud = p.querySelector(':scope > userdata'), custom = (ud?.getAttribute('customnodeid') || '').trim(); byRef[p.id] = p; if (custom) byRef[custom] = p; if (/^\s*(drone|udara)\b/i.test(ud?.getAttribute('title') || '')) air.add(p.id); });
+        panoXml.querySelectorAll('panorama').forEach((p) => { const ud = p.querySelector(':scope > userdata'), custom = (ud?.getAttribute('customnodeid') || '').trim(); byRef[p.id] = p; if (custom) byRef[custom] = p; if (/^\s*(drone|udara)(?![a-z])/i.test(ud?.getAttribute('title') || '') || ud?.getAttribute('cmsair') === '1') air.add(p.id); });
         const target = (h) => { const m = /^\{(.+)\}$/.exec((h.getAttribute('url') || '').trim()); return m && byRef[m[1]] ? byRef[m[1]] : null; };
         panoXml.querySelectorAll('hotspot[skinid="drone_icon_project"]').forEach((h) => { const t = target(h); if (t) air.add(t.id); });
         const thumbOf = (p) => { const tpl = p?.querySelector(':scope > input')?.getAttribute('leveltileurl'); return tpl && baseUrl ? new URL(tpl.replace('%c', '0').replace('%l', '0').replace('%x', '0').replace('%y', '0'), baseUrl).href : ''; };   // tile tingkat 0 sisi depan = foto mini (sama dengan index.php)

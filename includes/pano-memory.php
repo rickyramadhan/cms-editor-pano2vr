@@ -221,7 +221,7 @@ function panoMemoryPlan(DOMDocument $dom, array $data): array
         $element = $xpath->query('//panorama[@id=' . panoMemoryLiteral((string) $nodeId) . ']/userdata')?->item(0);
         if (!$element instanceof DOMElement) continue;
         foreach ((array) $attributes as $attribute => $value) {
-            if (!in_array($attribute, ['title', 'customnodeid', 'latitude', 'longitude'], true)) continue;
+            if (!in_array($attribute, ['title', 'customnodeid', 'latitude', 'longitude', 'cmsair'], true)) continue;
             if ($element->getAttribute($attribute) !== (string) $value) $plan['panoramas'][] = ['node' => (string) $nodeId, 'field' => (string) $attribute, 'from' => $element->getAttribute($attribute), 'value' => (string) $value];
         }
     }

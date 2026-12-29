@@ -30,6 +30,7 @@ $routes = [
     'pano-memory' => 'pano-memory-restore.php',
     'welcome-preview' => 'welcome-preview.php',
     'upload-video' => 'upload-video.php',
+    'teaser-subtitle' => 'teaser-subtitle.php',
     'upload-video360' => 'upload-video360.php',
     'zip-location' => 'zip-location.php',
 ];

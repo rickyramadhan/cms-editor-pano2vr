@@ -267,6 +267,25 @@ function heBuildThumbFromTiles(string $tourDir, string $target, string $dest): ?
     return $ok && is_file($dest) ? $dest : null;
 }
 
+/** Judul panorama udara, aturan sama dengan tur (shell.html › AIR): "Drone", "Drone 2", "drone1", "drone_pantai", "Udara Timur". */
+function heIsAirTitle(string $title): bool
+{
+    return preg_match('/^\s*(drone|udara)(?![a-z])/iu', $title) === 1;
+}
+
+/**
+ * Tandai / lepas tanda panorama drone: <userdata cmsair="1">. Dipakai untuk panorama drone yang tidak bisa dikenali dari judulnya (mis. "default1")
+ * dan belum dituju hotspot drone. Pemutar Pano2VR mengabaikan atribut ini; tur Badung membacanya (shell.html › isAirScene). true = ada yang berubah.
+ */
+function heMarkAir(DOMDocument $dom, string $nodeId, bool $on): bool
+{
+    $user = (new DOMXPath($dom))->query('//panorama[@id=' . hcLiteral($nodeId) . ']/userdata')?->item(0);
+    if (!$user instanceof DOMElement) throw new RuntimeException('Panorama ' . $nodeId . ' tidak punya data panorama di pano.xml, jadi tidak bisa ditandai sebagai drone.');
+    if (($user->getAttribute('cmsair') === '1') === $on) return false;
+    if ($on) $user->setAttribute('cmsair', '1'); else $user->removeAttribute('cmsair');
+    return true;
+}
+
 /**
  * Format hotspot proyek (skin Badung): menuju panorama drone = skin drone_icon_project, menuju panorama darat = hotspot_darat_project
  * (dari panorama drone pun tetap skin darat; tur menggambarnya sebagai "drone ke darat"). Skin tur mengenali panorama drone dari tujuan
@@ -274,7 +293,7 @@ function heBuildThumbFromTiles(string $tourDir, string $target, string $dest): ?
  * hotspotnya salah), dan skin darat yang menuju panorama drone tampil sebagai hotspot darat. Dua kesalahan itu ditolak di sini.
  * Mengembalikan ['air' => [url-id => true], 'ground' => [url-id => true]]; kunci = isi {…} di url (node ID atau Custom Node ID).
  */
-function heSceneKinds(DOMXPath $xpath): array
+function heSceneKinds(DOMXPath $xpath, array $airRefs = []): array
 {
     $air = []; $ids = [];
     foreach ($xpath->query('//panorama') ?: [] as $pano) {
@@ -282,8 +301,9 @@ function heSceneKinds(DOMXPath $xpath): array
         $user = $xpath->query('./userdata', $pano)?->item(0);
         $keys = array_filter([$pano->getAttribute('id'), $user instanceof DOMElement ? trim($user->getAttribute('customnodeid')) : '']);
         foreach ($keys as $key) $ids[$key] = $keys;
-        if ($user instanceof DOMElement && preg_match('/^\s*(drone|udara)\b/iu', $user->getAttribute('title'))) foreach ($keys as $key) $air[$key] = true;
+        if ($user instanceof DOMElement && (heIsAirTitle($user->getAttribute('title')) || $user->getAttribute('cmsair') === '1')) foreach ($keys as $key) $air[$key] = true;
     }
+    foreach ($airRefs as $ref) foreach ($ids[$ref] ?? [$ref] as $key) $air[$key] = true;   // node drone di tab Data + scene bernama Drone/Udara di Smart Kit
     $target = static fn(DOMElement $h): string => preg_match('/^\{([^}]+)\}$/', trim($h->getAttribute('url')), $m) ? $m[1] : '';
     foreach ($xpath->query('//hotspot[@skinid="drone_icon_project"]') ?: [] as $h) if ($h instanceof DOMElement && ($t = $target($h)) !== '') foreach ($ids[$t] ?? [$t] as $key) $air[$key] = true;
     $ground = [];   // pasti darat = dituju hotspot darat dari panorama yang BUKAN drone
@@ -299,12 +319,13 @@ function heCheckFormat(array $kinds, string $skin, string $url, string $label): 
 {
     if (!preg_match('/^\{([^}]+)\}$/', $url, $m)) return;
     $t = $m[1];
+    if ($skin === 'door_icon_project' && isset($kinds['air'][$t])) throw new RuntimeException($label . ': panorama tujuan ' . $t . ' adalah panorama drone, jadi tidak bisa memakai jenis "Pintu". Pilih "Drone". Tidak ada yang diubah.');
     if ($skin === 'hotspot_darat_project' && isset($kinds['air'][$t])) throw new RuntimeException($label . ': panorama tujuan ' . $t . ' adalah panorama drone, jadi jenisnya harus "Drone" (skin drone_icon_project). Tidak ada yang diubah.');
     if ($skin === 'drone_icon_project' && !isset($kinds['air'][$t]) && isset($kinds['ground'][$t])) throw new RuntimeException($label . ': panorama tujuan ' . $t . ' adalah panorama darat, jadi jenisnya harus "Hotspot darat" atau "Drone ke darat" (skin hotspot_darat_project). Tidak ada yang diubah.');
 }
 
 /** Terapkan operasi ke satu panorama. Mengembalikan ['updated' => n, 'deleted' => n, 'added' => [id baru...], 'changed' => bool]. */
-function heApply(string $projectRoot, string $locationId, array $in): array
+function heApply(string $projectRoot, string $locationId, array $in, array $airRefs = []): array
 {
     $panoFile = hcFindPano($projectRoot, $locationId);
     if ($panoFile === null) throw new RuntimeException('pano.xml lokasi tidak ditemukan.');
@@ -324,7 +345,13 @@ function heApply(string $projectRoot, string $locationId, array $in): array
         }
     }
     $memory = [];
-    $result = heEditNode($dom, $in, $memory, $availableSkins, null, $projectRoot);
+    // tanda panorama drone dipasang dulu, supaya jenis hotspot yang ikut disimpan diperiksa dengan golongan panorama yang baru
+    $airNode = array_key_exists('air', $in) ? heId($in['nodeId'] ?? '', 'Panorama') : '';
+    $airChanged = $airNode !== '' && heMarkAir($dom, $airNode, (bool) $in['air']);
+    $result = $airChanged && $in['update'] === [] && $in['delete'] === [] && $in['add'] === []
+        ? ['updated' => 0, 'deleted' => 0, 'added' => [], 'changed' => false]
+        : heEditNode($dom, $in, $memory, $availableSkins, heSceneKinds(new DOMXPath($dom), $airRefs), $projectRoot);
+    if ($airChanged) { $result['changed'] = true; $result['air'] = (bool) $in['air']; }
     if (!$result['changed']) return $result;
     $backupDirectory = cmsBackupEnsure($tourDir, 'media');
     if (!copy($panoFile, $backupDirectory . '/pano-before-hotspot-editor-' . date('Ymd-His') . '.xml')) throw new RuntimeException('Cadangan pano.xml gagal dibuat.');
@@ -332,7 +359,10 @@ function heApply(string $projectRoot, string $locationId, array $in): array
     if ($xml === false || file_put_contents($panoFile, $xml, LOCK_EX) === false) throw new RuntimeException('pano.xml gagal disimpan.');
     heEnsureHotspotMedia($tourDir, $dom);
     try { heEnsureHotspotThumbs($tourDir, $dom); } catch (Throwable) { /* thumbnail opsional: simpan hotspot tetap berhasil */ }
-    try { if ($memory !== []) panoMemoryRecord($tourDir, ['hotspots' => $memory]); }
+    try {
+        $edits = array_filter(['hotspots' => $memory, 'panoramas' => $airChanged ? [$airNode => ['cmsair' => $in['air'] ? '1' : '']] : []]);
+        if ($edits !== []) panoMemoryRecord($tourDir, $edits);
+    }
     catch (Throwable) { /* memori hanya cadangan pemulihan */ }
     return $result;
 }

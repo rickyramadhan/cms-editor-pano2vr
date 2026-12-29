@@ -31,6 +31,7 @@ try {
 
     if ($action !== 'save') respond(422, ['success' => false, 'message' => 'Aksi tidak dikenal.']);
     $raw = is_array($payload['data'] ?? null) ? $payload['data'] : [];
+    if (!isset($raw['list'])) $raw['list'] = v360HsRead(v360HsFile($assets))['list'];   // daftar kanan atas tidak diedit di sini: pertahankan yang sudah tersimpan
     $projectRoot = (string) $project['path'];
     foreach (array_keys((array) ($raw['spots'] ?? [])) as $tour) {
         if (!v360TourExists($projectRoot, (string) $tour)) respond(422, ['success' => false, 'message' => 'Tur "' . $tour . '" tidak ditemukan di project ini.']);

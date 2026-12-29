@@ -23,6 +23,9 @@
         complete: (location) => num(location, 'score') === 100,
         incomplete: (location) => { const score = num(location, 'score'); return score !== null && score < 100; },
         video: below('video'),
+        // subtitle video teaser (data-subtitle = jumlah bahasa terpasang, dari includes/teaser-subtitle.php)
+        subtitle: (location) => (num(location, 'subtitle') || 0) > 0,
+        'subtitle-none': (location) => num(location, 'subtitle') === 0,
         audio: below('audio'),
         welcome: below('welcome'),
         translations: below('translations'),

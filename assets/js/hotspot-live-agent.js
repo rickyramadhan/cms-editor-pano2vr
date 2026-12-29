@@ -9,7 +9,7 @@
  * Tak ada yang ditulis ke berkas di sini: semua perubahan dikirim ke CMS lewat callback dan baru disimpan setelah pengguna menekan Simpan.
  *
  * API: window.__HSLIVE.start({ select(id), move(id, pan, tilt), drop(id, pan, tilt), sceneLost() }), openScene(id), list(), select(id), focus(id), setPos(id, pan, tilt),
- *      setTitle(id, text), setHidden(id, on), addPreview(tempId, pan, tilt, title, skin, thumb, { kind: 'land'|'air'|'dg', inAir, dist }), removePreview(tempId), viewCenter(), stop(),
+ *      setTitle(id, text), setHidden(id, on), addPreview(tempId, pan, tilt, title, skin, thumb, { kind: 'land'|'door'|'air'|'dg', inAir, dist }), removePreview(tempId), viewCenter(), stop(),
  *      setDist(id, distance3D) (ukuran: hotspot 3D tampak sebesar 1/distance3D), distOf(id)
  *      Lapisan Editor Panorama: list() juga memuat Objek Info ("oi:<id>") dan lokasi terdekat ("near:<id>") dengan layer:true; setPos/focus/select/tarik berlaku juga untuk keduanya.
  */
@@ -79,7 +79,7 @@
   const isKarawang = () => document.documentElement.dataset.smtFrontend === 'karawang-ui' || !!document.querySelector('link[href*="karawang-ui/"]');
   function kindOf(div, skin) {
     const tag = div && div.querySelector(':scope > .bdg-hs');
-    if (tag) return tag.classList.contains('t-air') ? 'air' : (tag.classList.contains('t-dg') ? 'dg' : 'land');
+    if (tag) return tag.classList.contains('t-air') ? 'air' : (tag.classList.contains('t-dg') ? 'dg' : (tag.classList.contains('t-door') ? 'door' : 'land'));
     const kb = div && div.querySelector(':scope > .kb-hs');
     if (kb) return kb.classList.contains('kb-hs--ha') ? 'air' : (kb.classList.contains('kb-hs--ud') ? 'dg' : 'land');
     return /drone/i.test(skin || '') ? 'air' : 'land';
@@ -255,7 +255,7 @@
   const kbOf = (div) => (div && div.querySelector ? div.querySelector(':scope > .kb-hs') : null);
   const kindClass = (div) => {
     const t = tagOf(div);
-    if (t) return t.classList.contains('t-air') ? 'air' : (t.classList.contains('t-dg') ? 'dg' : 'land');
+    if (t) return t.classList.contains('t-air') ? 'air' : (t.classList.contains('t-dg') ? 'dg' : (t.classList.contains('t-door') ? 'door' : 'land'));
     const k = kbOf(div);
     if (k) return k.classList.contains('kb-hs--ha') ? 'air' : (k.classList.contains('kb-hs--ud') ? 'dg' : 'land');
     return null;
@@ -288,6 +288,22 @@
     if (css) b.style.setProperty('--drone', 'url("' + css.replace(/badung-ui\/.*$/, 'badung-ui/img/drone.png') + '")');
     r.append(b); return r;
   }
+  /* kelas jenis = tagHS (shell.html): t-gnd (darat ke darat, desain 21 Des 2026) dan t-door tidak boleh tertinggal dari hotspot contoh */
+  function tagKind(tag, kind, inAir) {
+    tag.classList.toggle('t-air', kind === 'air'); tag.classList.toggle('t-dg', kind === 'dg');
+    if (inAir != null) tag.classList.toggle('in-air', !!inAir);
+    const door = kind === 'door' && !tag.classList.contains('in-air'); tag.classList.toggle('t-door', door);
+    if (door && !tag.querySelector('.dp')) tag.querySelector('.bc')?.insertAdjacentHTML('beforeend', '<span class="dp" aria-hidden="true"><i class="dd"></i><i class="dw"><i class="da"></i></i></span>');   // ikon pintu + panah (css/badung-hs-pintu.css)
+    const gnd = kind === 'land' && !tag.classList.contains('in-air') && !!document.querySelector('link[href*="badung-hs-darat"]');
+    tag.classList.toggle('t-gnd', gnd);
+    if (gnd && !tag.querySelector(':scope > .gr')) tag.insertAdjacentHTML('beforeend', '<span class="gv" aria-hidden="true"><i></i><i></i><i></i></span><span class="gr" aria-hidden="true"><i class="g1"></i><i class="g2"></i><i class="g3"></i></span>');
+    if (gnd && !tag.querySelector(':scope > .gp')) tag.insertAdjacentHTML('beforeend', '<span class="gp" aria-hidden="true"></span>');
+  }
+  /* tanda panorama drone yang belum disimpan: tur menggambar ulang hotspot aslinya (BDG_AIR), pratinjau hotspot baru diganti kelasnya di sini */
+  function setAir(sceneId, on, kinds) {
+    try { if (window.BDG_AIR) window.BDG_AIR.set(sceneId, on); } catch (e) { /* tur versi lama */ }
+    for (const [id, k] of Object.entries(kinds || {})) { const t = previews.has(id) && tagOf(divOf(id)); if (t) tagKind(t, k.kind, k.inAir); }
+  }
   function addPreview(tempId, pan, tilt, title, skin, thumb, opt) {
     const want = opt && opt.kind;
     const pool = ids().filter((id) => !previews.has(id)).map((id) => P().getHotspot(id)).filter((h) => h && h.div);
@@ -307,8 +323,7 @@
     else { node = document.createElement('div'); node.style.cssText = 'width:44px;height:44px;margin:-22px 0 0 -22px;border-radius:50%;background:#1a5cff;border:3px solid #fff;box-shadow:0 4px 12px rgba(0,0,0,.4)'; node.title = title; }
     const tag = tagOf(node);
     if (tag && want) {
-      tag.classList.toggle('t-air', want === 'air'); tag.classList.toggle('t-dg', want === 'dg');
-      if (opt.inAir != null) tag.classList.toggle('in-air', !!opt.inAir);
+      tagKind(tag, want, opt.inAir);
       tag.style.setProperty('--len', lenFor(tilt));
     }
     setLabel(node, title); setThumb(node, thumb);
@@ -451,5 +466,5 @@
   function v360Size(key, k) { const it = v360.get('v360:' + key); if (!it) return; it.k = Number(k) > 0 ? Number(k) : 1; if (it.el) { jkKey = ''; jkPlace(); } else if (it.node) it.node.style.scale = it.k === 1 ? '' : String(it.k); }
   function v360Hidden(key, on) { const it = v360.get('v360:' + key), d = it && (it.el || divOf(it.hs)); if (d) d.dataset.hsliveHidden = on ? '1' : ''; jkKey = ''; }
 
-  window.__HSLIVE = { version: 3, start, stop, isLayer, isStarted: () => started, aimStart, aimEnd, isAiming: () => aiming, view, altHint, openScene, list, select: (id) => select(id, true), focus, setPos, setTitle, setHidden, setThumb: (id, thumb) => { const d = divOf(id); if (d) { d.dataset.hsliveEdited = '1'; setThumb(d, thumb); } }, addPreview, removePreview, viewCenter, setDist: use3d, distOf, v360Set, v360Add, v360Remove, v360Hidden, refreshLayers: collectLayers };
+  window.__HSLIVE = { version: 3, start, stop, isLayer, isStarted: () => started, aimStart, aimEnd, isAiming: () => aiming, view, altHint, openScene, list, select: (id) => select(id, true), focus, setPos, setTitle, setHidden, setThumb: (id, thumb) => { const d = divOf(id); if (d) { d.dataset.hsliveEdited = '1'; setThumb(d, thumb); } }, addPreview, setAir, removePreview, viewCenter, setDist: use3d, distOf, v360Set, v360Add, v360Remove, v360Hidden, refreshLayers: collectLayers };
 })();

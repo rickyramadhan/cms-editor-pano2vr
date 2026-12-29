@@ -31,7 +31,18 @@ try {
     $locationId = strtolower((string) preg_replace('/[^a-z0-9_-]/i', '', (string) ($payload['id_lokasi'] ?? '')));
     if ($locationId === '') respond(422, ['success' => false, 'message' => 'Lokasi tidak valid.']);
     $project = activeProject();
-    $result = heApply((string) $project['path'], $locationId, $payload);
+    $airRefs = [];   // panorama drone yang tidak terlihat dari pano.xml, sama dengan tur: node drone di tab Data (GLOBAL_DATABASE[id].drone), dan (Badung) scene bernama "Udara: …" di Smart Kit
+    try {
+        $databaseFile = projectAssetsDirectory($project) . '/global-database.js';
+        if (!is_file($databaseFile)) $databaseFile = projectAssetsDirectory($project) . '/main-loader/global-database.js';
+        $airRef = is_file($databaseFile) ? trim((string) (cmsReadJsObject($databaseFile, 'GLOBAL_DATABASE')[$locationId]['drone'] ?? '')) : '';
+        if ($airRef !== '') $airRefs[] = $airRef;
+        if (is_dir(rtrim((string) $project['path'], '/\\') . '/smart-kit/frontends/badung-ui')) {
+            require_once __DIR__ . '/includes/review-lib.php';
+            foreach (rvSceneNames($project, $locationId) as $sceneId => $sceneName) if (heIsAirTitle((string) $sceneName)) $airRefs[] = (string) $sceneId;
+        }
+    } catch (Throwable) { /* tanpa database: golongan panorama dihitung dari pano.xml saja */ }
+    $result = heApply((string) $project['path'], $locationId, $payload, $airRefs);
 
     $setupNote = '';
     if ($result['changed']) {
@@ -49,13 +60,14 @@ try {
     if ($result['changed']) {   // penanda "sudah diedit" di daftar panorama Audit
         try {
             $editedPano = hcFindPano((string) $project['path'], $locationId);
-            if ($editedPano !== null) hotspotEditsMark(dirname($editedPano), (string) ($payload['nodeId'] ?? ''), (int) $result['updated'] + (int) $result['deleted'] + count($result['added']));
+            if ($editedPano !== null) hotspotEditsMark(dirname($editedPano), (string) ($payload['nodeId'] ?? ''), (int) $result['updated'] + (int) $result['deleted'] + count($result['added']) + (isset($result['air']) ? 1 : 0));
         } catch (Throwable $markError) { /* penanda opsional: simpan hotspot tetap berhasil */ }
     }
     $parts = [];
     if ($result['updated'] > 0) $parts[] = $result['updated'] . ' diubah';
     if ($result['deleted'] > 0) $parts[] = $result['deleted'] . ' dihapus';
     if ($result['added'] !== []) $parts[] = count($result['added']) . ' ditambah';
+    if (isset($result['air'])) $parts[] = $result['air'] ? 'panorama ditandai drone' : 'tanda drone dilepas';
     respond(200, [
         'success' => true,
         'message' => $parts === [] ? 'Tidak ada hotspot yang berubah.' : 'Hotspot disimpan (' . implode(', ', $parts) . ').' . $setupNote,

@@ -109,6 +109,7 @@ say('4/8 menyalin assets bersama, audio, video 360');
 // ---------- 4. assets bersama ----------
 copyTree("$SRC/assets/main-loader", "$OUT/assets/main-loader", static fn($r, $d) => $junk($r));
 copyTree("$SRC/assets/template-skin", "$OUT/assets/template-skin", static fn($r, $d) => $junk($r));
+if (is_dir("$SRC/assets/subtitle/$slug")) { copyTree("$SRC/assets/subtitle/$slug", "$OUT/assets/subtitle/$slug", static fn($r, $d) => $junk($r)); cp("$SRC/assets/subtitle/index.json", "$OUT/assets/subtitle/index.json"); }   // subtitle video teaser
 copyTree("$SRC/assets/360/player", "$OUT/assets/360/player", static fn($r, $d) => $junk($r));
 // offline: font online diganti font lokal; "lokasi terdekat" (hotspot ke tur lain) dimatikan karena tur lain tidak ikut paket
 if (!$DRY) {

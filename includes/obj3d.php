@@ -23,6 +23,51 @@ function obj3dId(mixed $v): string
     return $v;
 }
 
+/** Teks per bahasa: {id: "...", en: "..."}; yang kosong dibuang. */
+function obj3dTexts(mixed $v, int $max): object
+{
+    $out = [];
+    foreach (is_array($v) ? $v : [] as $lang => $text) {
+        if (!preg_match('/^[a-z]{2,3}$/', (string) $lang)) throw new RuntimeException('Kode bahasa tidak valid.');
+        $text = trim(obj3dText($text, $max));
+        if ($text !== '') $out[$lang] = $text;
+    }
+    return (object) $out;
+}
+
+function obj3dPoint(mixed $v): array
+{
+    if (!is_array($v)) throw new RuntimeException('Titik garis tidak valid.');
+    return [obj3dNumber($v[0] ?? null, -360, 360), obj3dNumber($v[1] ?? null, -90, 90)];
+}
+
+/** Garis ukur: tombol di panorama yang membuka panah beserta angkanya. */
+function obj3dMeasure(array $m): array
+{
+    $lines = [];
+    foreach ((array) ($m['lines'] ?? []) as $l) {
+        $points = array_map('obj3dPoint', array_values((array) ($l['points'] ?? [])));
+        if (count($points) < 2 || count($points) > 80) throw new RuntimeException('Garis ukur harus punya 2 sampai 80 titik.');
+        $color = (string) ($l['color'] ?? '#ffffff');
+        if (!preg_match('/^#[0-9a-fA-F]{6}$/', $color)) throw new RuntimeException('Warna tidak valid.');
+        $lines[] = [
+            'id' => obj3dId($l['id'] ?? null), 'name' => obj3dTexts($l['name'] ?? [], 80),
+            'value' => isset($l['value']) ? obj3dNumber($l['value'], 0, 10000000) : null,
+            'unit' => in_array($l['unit'] ?? '', ['kilometer', 'centimeter'], true) ? $l['unit'] : 'meter',
+            'color' => $color, 'width' => obj3dNumber($l['width'] ?? 6, 2, 16),
+            'heads' => in_array($l['heads'] ?? '', ['end', 'none'], true) ? $l['heads'] : 'both',
+            'points' => $points, 'label' => isset($l['label']) ? obj3dPoint($l['label']) : null,
+        ];
+    }
+    if (count($lines) > 12) throw new RuntimeException('Maksimal 12 garis per tombol.');
+    $view = isset($m['view']) ? ['pan' => obj3dNumber($m['view']['pan'] ?? null, -360, 360), 'tilt' => obj3dNumber($m['view']['tilt'] ?? null, -90, 90), 'fov' => obj3dNumber($m['view']['fov'] ?? null, 5, 170)] : null;
+    return [
+        'id' => obj3dId($m['id'] ?? null), 'pan' => obj3dNumber($m['pan'] ?? null, -360, 360), 'tilt' => obj3dNumber($m['tilt'] ?? null, -90, 90),
+        'title' => obj3dTexts($m['title'] ?? [], 80), 'view' => $view, 'follow' => (bool) ($m['follow'] ?? true), 'clean' => (bool) ($m['clean'] ?? true),
+        'time' => obj3dNumber($m['time'] ?? 6, 2, 15), 'shift' => obj3dNumber($m['shift'] ?? 0, -30, 30), 'lines' => $lines,
+    ];
+}
+
 /** Hanya bidang yang dikenal yang disimpan; data ini dijalankan di browser pengunjung. */
 function obj3dClean(array $in): array
 {
@@ -62,7 +107,9 @@ function obj3dClean(array $in): array
             $spot = ['turn' => obj3dNumber($s['turn'] ?? 0, -90, 90), 'lay' => obj3dNumber($s['lay'] ?? 0, -180, 180), 'roll' => obj3dNumber($s['roll'] ?? 0, -180, 180)];
             if (array_filter($spot)) $spots[obj3dId((string) $id)] = $spot;
         }
-        if ($objects || $spots) $nodes[obj3dId((string) $node)] = ['objects' => $objects, 'spots' => (object) $spots];
+        $measures = array_map(fn($m) => obj3dMeasure((array) $m), array_values((array) ($scene['measures'] ?? [])));
+        if (count($measures) > 12) throw new RuntimeException('Maksimal 12 tombol garis ukur per panorama.');
+        if ($objects || $spots || $measures) $nodes[obj3dId((string) $node)] = ['objects' => $objects, 'spots' => (object) $spots] + ($measures ? ['measures' => $measures] : []);
     }
     return ['nodes' => (object) $nodes];
 }

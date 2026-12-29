@@ -5,7 +5,7 @@ require_once __DIR__ . '/project-manager.php';
 require_once __DIR__ . '/includes/hotspot-calibration.php';
 require_once __DIR__ . '/includes/obj3d.php';
 
-/* Editor objek 3D (gambar, GIF, tulisan) dan arah hotspot di atas tur asli. */
+/* Editor objek 3D (gambar, GIF, tulisan, garis ukur) dan arah hotspot di atas tur asli. */
 try {
     $project = activeProject();
     $location = strtolower((string) preg_replace('/[^a-z0-9_-]/i', '', (string) ($_REQUEST['id_lokasi'] ?? '')));
@@ -74,6 +74,15 @@ foreach ($xml->panorama ?? [] as $p) $state['nodes'][] = ['id' => (string) $p['i
   #props { display: grid; gap: 10px; }
   [hidden] { display: none !important; }
   #msg { min-height: 1.45em; }
+  #ukur, #ukLine { display: grid; gap: 10px; }
+  #ukur h2 { font-size: 14px; margin: 6px 0 0; padding-top: 12px; border-top: 1px solid #d8e0e4; }
+  #ukLines { display: grid; gap: 6px; }
+  #ukLines button { display: flex; align-items: center; gap: 8px; text-align: left; }
+  #ukLines i { width: 14px; height: 14px; border-radius: 4px; border: 1px solid #8a979e; flex: none; }
+  #ukLines .on { border-color: #1a5cff; box-shadow: 0 0 0 2px #1a5cff; }
+  label.check { display: flex; align-items: center; gap: 8px; font-weight: 400; }
+  label.check input { width: auto; }
+  .help { margin: 0; color: #4c5d66; font-size: 13px; }
 </style>
 </head>
 <body>
@@ -92,6 +101,7 @@ foreach ($xml->panorama ?? [] as $p) $state['nodes'][] = ['id' => (string) $p['i
   <h1>Objek 3D</h1>
   <label>Panorama<select id="pano"></select></label>
   <div class="row"><button type="button" id="addImage">+ Gambar / GIF</button><button type="button" id="addText">+ Tulisan</button></div>
+  <button type="button" id="addUkur">+ Garis Ukur (panah dan angka)</button>
   <input type="file" id="file" accept="image/png,image/jpeg,image/gif,image/webp" hidden>
   <div id="items"></div>
   <div id="props" hidden>
@@ -110,6 +120,30 @@ foreach ($xml->panorama ?? [] as $p) $state['nodes'][] = ['id' => (string) $p['i
       <input id="actionValue" maxlength="1000" hidden>
       <button type="button" id="remove">Hapus objek</button>
     </div>
+  </div>
+  <div id="ukur" hidden>
+    <label>Bahasa teks<select id="ukLang"></select></label>
+    <p class="help" id="ukLangHelp" hidden>Kosong berarti memakai teks Inggris. Bila Inggris juga kosong, dipakai teks Indonesia.</p>
+    <label>Tulisan tombol<input id="ukTitle" maxlength="80"></label>
+    <h2>Garis</h2>
+    <div id="ukLines"></div>
+    <button type="button" id="ukAdd">+ Garis</button>
+    <div id="ukLine">
+      <label>Nama garis<input id="ukName" maxlength="80"></label>
+      <div class="row"><label>Angka<input id="ukValue" inputmode="decimal" placeholder="contoh: 3,55"></label><label>Satuan<select id="ukUnit"><option value="meter">meter</option><option value="kilometer">kilometer</option><option value="centimeter">sentimeter</option></select></label></div>
+      <div class="row"><label>Warna<input type="color" id="ukColor"></label><label>Panah<select id="ukHeads"><option value="both">Dua ujung</option><option value="end">Ujung akhir</option><option value="none">Tanpa panah</option></select></label></div>
+      <label>Tebal<input type="range" id="ukWidth" min="2" max="16" step="0.5"></label>
+      <p class="help">Geser titik biru di panorama. Tarik titik putih kecil untuk menambah titik. Klik dua kali pada titik biru untuk menghapusnya. Tulisan angkanya juga bisa digeser.</p>
+      <div class="row"><button type="button" id="ukFlip">Balik arah</button><button type="button" id="ukDrop">Hapus garis</button></div>
+    </div>
+    <h2>Kamera</h2>
+    <div class="row"><button type="button" id="ukView">Pakai pandangan sekarang</button><button type="button" id="ukLook">Lihat pandangannya</button></div>
+    <label class="check"><input type="checkbox" id="ukFollow">Kamera mengikuti garis panjang dari ujung ke ujung</label>
+    <label class="check"><input type="checkbox" id="ukClean">Sembunyikan menu selama garis tampil</label>
+    <label><span>Lama gerak: <output id="ukTimeOut"></output> detik</span><input type="range" id="ukTime" min="2" max="15" step="0.5"></label>
+    <label><span>Geser pandangan di HP: <output id="ukShiftOut"></output>°</span><input type="range" id="ukShift" min="-30" max="30" step="1"></label>
+    <button type="button" class="primary" id="ukPlay">Coba animasi</button>
+    <button type="button" id="ukRemove">Hapus tombol dan semua garisnya</button>
   </div>
   <div class="row"><button type="button" id="undo" disabled>Urungkan</button><button type="button" class="primary" id="save" disabled>Simpan</button></div>
   <div id="msg" role="status"></div>

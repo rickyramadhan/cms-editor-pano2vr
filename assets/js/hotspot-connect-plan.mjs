@@ -116,7 +116,7 @@ function gap(p1, t1, p2, t2) {
  */
 export function connectPlan(nodes, skins, limits) {
     const range = typeof limits === 'number' ? {ground: limits, air: Math.max(limits, 250)} : {ground: 80, air: 250, ...limits};
-    for (const n of nodes) n.air = !!n.air || DRONE_NAME.test(n.file ?? '') || /^\s*(drone|udara)\b/i.test(n.title ?? '');
+    for (const n of nodes) n.air = !!n.air || DRONE_NAME.test(n.file ?? '') || /^\s*(drone|udara)(?![a-z])/i.test(n.title ?? '');
     const byId = new Map(nodes.map(n => [n.id, n]));
     const parent = new Map(nodes.map(n => [n.id, n.id]));
     function root(id) {

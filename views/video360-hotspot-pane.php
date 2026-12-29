@@ -21,6 +21,9 @@ $v3hLokasi = ($v3h['mode'] ?? 'semua') === 'lokasi';   // tab Video › sub-tab 
         <div class="object-head-actions"><button type="button" class="save object-save" id="v3hSave" title="Simpan hotspot Video 360 (Ctrl+S)" disabled><span class="oi-save-label">Simpan</span><kbd>Ctrl+S</kbd></button></div>
     </div>
     <?php if (!$v3h['runtime']): ?><p class="v3h-warn">Front-end tur project ini belum menggambar hotspot Video 360 (baru tersedia di UI Badung, <code>js/video360-spots.js</code>). Hotspot tetap tersimpan, tetapi belum tampil di tur.</p><?php endif; ?>
+    <?php $v3hListIds = (array) ($v3h['lists'][$v3h['selected']] ?? []); if ($v3hListIds !== []): $v3hListNames = array_map(static fn($id): string => trim((string) (((array) (((array) $v3h['data']['videos'])[$id] ?? []))['title']['id'] ?? '')) ?: (string) $id, $v3hListIds); ?>
+    <p class="v3h-note v3h-listnote"><b><?= count($v3hListIds) ?> video</b> di lokasi ini dibuka lewat tombol Video 360 di kanan atas tur, tanpa ikon di panorama: <?= e(implode(', ', $v3hListNames)) ?>.</p>
+    <?php endif; ?>
     <div class="v3h-grid">
         <div class="v3h-main">
             <div class="v3h-pick">

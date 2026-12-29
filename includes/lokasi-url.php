@@ -82,6 +82,7 @@ function lokasiDbNormalize(array $in): array
             }
             if (isset($link['len']) && $link['len'] !== '' && is_numeric($link['len'])) $row['len'] = max(0, min(400, (int) round((float) $link['len'])));   // panjang garis ke bawah (px); kosong = otomatis
             if (!empty($link['hidden'])) $row['hidden'] = true;
+            if (isset($link['show'])) $row['show'] = (bool) $link['show'];   // pilihan "Tampil di tur" (Studio 360); tidak ada = pemilihan otomatis tur
             $out[] = $row;
         }
         $links[$source] = $out;
@@ -109,7 +110,7 @@ function lokasiDbWrite(string $file, array $data, ?array $memory = null): void
  * Alasan: lokasi-database.js satu file bersama di assets/main-loader; deploy yang hanya meng-upload folder tur membuat server tetap memakai
  * posisi lama. Kini hotspot lokasi terdekat sebuah tur = elemen <gvnearby version="1"> anak langsung <tour> di pano.xml tur itu:
  *   <gvnearby version="1">
- *     <link to="<id tujuan>" name="<judul tujuan>" url="/<id tujuan>" min="3" km="450 m" pan="-12.5" tilt="4" [hidden="1"]/>
+ *     <link to="<id tujuan>" name="<judul tujuan>" url="/<id tujuan>" min="3" km="450 m" pan="-12.5" tilt="4" [hidden="1"] [show="1|0"]/>
  *   </gvnearby>
  * urutan = urutan hotspot. name/url disalin dari Daftar URL saat disimpan, jadi tur tidak butuh lokasi-database.js lagi.
  * Pemutar Pano2VR mengabaikan elemen yang tidak dikenalnya; semua penulis pano.xml CMS memakai DOM load/save sehingga elemen ini ikut terjaga.
@@ -138,6 +139,7 @@ function lokasiPanoAttrs(array $links, array $locations): array
         foreach (['pan', 'tilt'] as $field) if (isset($link[$field]) && is_numeric($link[$field])) $a[$field] = lokasiNum((float) $link[$field]);
         if (isset($link['len']) && is_numeric($link['len'])) $a['len'] = (string) max(0, min(400, (int) $link['len']));
         if (!empty($link['hidden'])) $a['hidden'] = '1';
+        if (isset($link['show'])) $a['show'] = $link['show'] ? '1' : '0';
         $out[] = $a;
     }
     return $out;
@@ -187,6 +189,7 @@ function lokasiLinksFromAttrs(array $attrs): array
         foreach (['pan', 'tilt'] as $field) if (isset($a[$field]) && is_numeric($a[$field])) $row[$field] = round((float) $a[$field], 2);
         if (isset($a['len']) && is_numeric($a['len'])) $row['len'] = max(0, min(400, (int) $a['len']));
         if (($a['hidden'] ?? '') === '1') $row['hidden'] = true;
+        if (isset($a['show'])) $row['show'] = $a['show'] !== '0';
         $links[] = $row;
     }
     return $links;

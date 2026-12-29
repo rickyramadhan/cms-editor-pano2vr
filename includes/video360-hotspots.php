@@ -4,6 +4,7 @@
  *
  * Data: <project>/assets/360/hotspots.json, dibaca runtime Smart Kit badung-ui (frontends/badung-ui/js/video360-spots.js).
  *   videos.<id video> = { duration: detik (dihitung dari playlist HLS), title: { id, en, zh, ar }, thumb?: "thumb.webp?v=..." }
+ *   list.<folder tur>  = [ id video, ... ]   video yang hanya muncul di daftar tombol Video 360 kanan atas, tanpa ikon di panorama (Jakarta, 12 lokasi baru)
  *   spots.<folder tur> = [ { node, video, pan, tilt, size? } ]   (size: persen, bawaan 100)   (sudut Pano2VR: pan positif = ke kiri)
  * Sengaja di luar pano.xml: hotspot tidak hilang saat tur di-export ulang dari Pano2VR.
  * Video = folder <project>/assets/360/videos/<id>/ berisi master.m3u8 (HLS) dan thumbnail thumb.<ext>.
@@ -23,10 +24,10 @@ function v360VideosRoot(string $assetsBaseRoot): string { return rtrim($assetsBa
 /** Isi hotspots.json apa adanya (array kosong bila belum ada / rusak). */
 function v360HsRead(string $file): array
 {
-    if (!is_file($file)) return ['videos' => [], 'spots' => []];
+    if (!is_file($file)) return ['videos' => [], 'spots' => [], 'list' => []];
     $data = json_decode((string) file_get_contents($file), true);
-    if (!is_array($data)) return ['videos' => [], 'spots' => []];
-    return ['videos' => is_array($data['videos'] ?? null) ? $data['videos'] : [], 'spots' => is_array($data['spots'] ?? null) ? $data['spots'] : []];
+    if (!is_array($data)) return ['videos' => [], 'spots' => [], 'list' => []];
+    return ['videos' => is_array($data['videos'] ?? null) ? $data['videos'] : [], 'spots' => is_array($data['spots'] ?? null) ? $data['spots'] : [], 'list' => is_array($data['list'] ?? null) ? $data['list'] : []];
 }
 
 require_once __DIR__ . '/video360-converter.php';
@@ -138,12 +139,22 @@ function v360Normalize(array $raw, array $videos, array $tours = []): array
     }
     ksort($spots, SORT_NATURAL | SORT_FLAG_CASE);
 
+    $lists = [];   // video daftar kanan atas (tanpa ikon di panorama): urutan dipertahankan, folder yang sudah tidak ada dilewati
+    foreach ((array) ($raw['list'] ?? []) as $tour => $ids) {
+        $tour = (string) $tour;
+        if (!preg_match(V360_TOUR_RE, $tour) || !is_array($ids)) continue;
+        $keep = array_values(array_unique(array_filter(array_map('strval', array_filter($ids, 'is_scalar')), static fn(string $v): bool => (bool) preg_match(V360_ID_RE, $v) && isset($videos[$v]))));
+        if ($keep !== []) $lists[$tour] = array_slice($keep, 0, 60);
+    }
+    ksort($lists, SORT_NATURAL | SORT_FLAG_CASE);
+
     $metaIn = (array) ($raw['videos'] ?? []);
     $meta = [];
     foreach ($videos as $id => $info) {
         $in = is_array($metaIn[$id] ?? null) ? $metaIn[$id] : [];
         $used = false;
         foreach ($spots as $list) foreach ($list as $s) if ($s['video'] === $id) { $used = true; break 2; }
+        if (!$used) foreach ($lists as $ids) if (in_array((string) $id, $ids, true)) { $used = true; break; }
         if (!$used && $in === []) continue;   // video tanpa hotspot dan tanpa judul tidak perlu dicatat
         $title = [];
         foreach (V360_LANGS as $lang) { $t = v360Clean(($in['title'] ?? [])[$lang] ?? '', 140); if ($t !== '') $title[$lang] = $t; }
@@ -151,12 +162,15 @@ function v360Normalize(array $raw, array $videos, array $tours = []): array
         $row = ['duration' => (int) $info['duration'] > 0 ? (int) $info['duration'] : max(0, min(36000, (int) ($in['duration'] ?? 0))), 'title' => $title];
         // tutup bulat di titik bawah video (menutupi perekam): derajat dari nadir, 0 = tanpa tutup; tidak diisi = bawaan pemutar (25)
         if (isset($in['nadir']) && is_numeric($in['nadir'])) $row['nadir'] = (int) max(0, min(60, round((float) $in['nadir'])));
+        // batas arah pandang (pemutar Badung): arc = lebar busur, front = arah tengahnya; tidak ada kolomnya di editor, jadi cukup dipertahankan
+        if (isset($in['arc']) && is_numeric($in['arc'])) $row['arc'] = 0 + $in['arc'];
+        if (isset($in['front']) && is_numeric($in['front'])) $row['front'] = 0 + $in['front'];
         $thumb = (string) ($in['thumb'] ?? '');
         if ($thumb !== '' && preg_match(V360_THUMB_RE, $thumb) && $info['thumb'] !== '' && strtok($thumb, '?') === $info['thumb']) $row['thumb'] = $thumb;
         elseif ($info['thumb'] !== '' && $info['thumb'] !== 'thumb.webp') $row['thumb'] = $info['thumb'] . '?v=' . $info['thumbTime'];   // runtime bawaan membaca thumb.webp
         $meta[$id] = $row;
     }
-    return ['videos' => $meta, 'spots' => $spots, 'count' => $total];
+    return ['videos' => $meta, 'spots' => $spots, 'list' => $lists, 'count' => $total];
 }
 
 /** Tulis hotspots.json (cadangan isi lama di folder cadangan pusat CMS, lalu tulis atomik). */
@@ -172,6 +186,7 @@ function v360HsWrite(string $file, array $data): void
         foreach (array_slice($old, 0, max(0, count($old) - 40)) as $f) @unlink($f);
     }
     $out = ['_catatan' => V360_NOTE, 'version' => 1, 'videos' => (object) $data['videos'], 'spots' => (object) $data['spots']];
+    if (!empty($data['list'])) $out['list'] = (object) $data['list'];
     $json = json_encode($out, JSON_PRETTY_PRINT | JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES | JSON_THROW_ON_ERROR) . "\n";
     $tmp = $file . '.tmp-' . bin2hex(random_bytes(4));
     if (file_put_contents($tmp, $json, LOCK_EX) === false) throw new RuntimeException('hotspots.json gagal ditulis (izin folder?).');
@@ -208,6 +223,8 @@ function v360RenameVideo(string $assetsBaseRoot, string $old, string $new): int
     $n = 0;
     foreach ($raw['spots'] as $tour => &$list) if (is_array($list)) foreach ($list as &$s) if (is_array($s) && ($s['video'] ?? '') === $old) { $s['video'] = $new; $n++; }
     unset($list, $s);
+    foreach ($raw['list'] as &$ids) if (is_array($ids)) foreach ($ids as &$v) if ($v === $old) { $v = $new; $n++; }
+    unset($ids, $v);
     if (isset($raw['videos'][$old])) { $raw['videos'][$new] = $raw['videos'][$old]; unset($raw['videos'][$old]); }
     elseif ($n === 0) return 0;
     v360HsWrite($file, v360Normalize($raw, v360Videos($assetsBaseRoot)));
@@ -227,11 +244,26 @@ function v360RemoveVideo(string $assetsBaseRoot, string $id): int
         $n += count($list) - count($keep);
         $raw['spots'][$tour] = $keep;
     }
+    foreach ($raw['list'] as $tour => $ids) {
+        if (!is_array($ids)) continue;
+        $keep = array_values(array_filter($ids, static fn($v) => $v !== $id));
+        $n += count($ids) - count($keep);
+        $raw['list'][$tour] = $keep;
+    }
     $had = isset($raw['videos'][$id]);
     unset($raw['videos'][$id]);
     if ($n === 0 && !$had) return 0;
     v360HsWrite($file, v360Normalize($raw, v360Videos($assetsBaseRoot)));
     return $n;
+}
+
+/** Video yang bisa dibuka pengunjung per tur: daftar kanan atas (list) lalu ikon di panorama (spots); tiap video dihitung sekali per tur. */
+function v360TourVideos(array $data): array
+{
+    $out = [];
+    foreach ((array) ($data['list'] ?? []) as $tour => $ids) foreach ((array) $ids as $id) if (is_string($id) && $id !== '') $out[(string) $tour][$id] = 'daftar';
+    foreach ((array) ($data['spots'] ?? []) as $tour => $spots) foreach ((array) $spots as $s) if (is_array($s) && ($s['video'] ?? '') !== '') $out[(string) $tour][(string) $s['video']] = 'hotspot';
+    return $out;
 }
 
 /** Folder tur (berisi pano.xml) dengan nama $tour ada di project ini? Sama dengan pemindai CMS: maks. 5 tingkat, nama folder = id lokasi. */

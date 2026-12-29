@@ -83,6 +83,8 @@
     <?php if ($error !== ''): ?><div class="alert error" data-cms-flash="error"><?= e($error) ?></div><?php endif; ?>
 
     <?php if (!in_array($activeTab, ['dashboard', 'languages', 'translations', 'custom', 'video360', 'inventaris', 'smart', 'aihub', 'inspector', 'loading', 'dsd', 'versions'], true)): ?>
+    <?php require_once dirname(__DIR__) . '/includes/teaser-subtitle.php';   // subtitle video teaser: saringan di daftar lokasi + tab Video › Subtitle
+    $subtitleAssets = activeProjectAssetBaseRoot(); $subtitleSupported = tsSupported($subtitleAssets); $subtitleInstalled = $subtitleSupported ? tsInstalled($subtitleAssets) : []; ?>
     <div class="layout">
         <aside class="sidebar card">
             <div class="sidebar-title"><div><h2>Lokasi</h2><small><?= count($detectedTours) ?> tur<span class="sidebar-count-extra"> terdeteksi</span></small></div><span class="sidebar-title-actions"><button type="button" class="bulk-translate-open" id="bulkTranslateOpen" aria-label="Terjemahkan semua lokasi" title="Terjemahkan terjemahan Audit yang kosong di semua lokasi, lalu simpan pano.xml"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m5 8 6 6"/><path d="m4 14 6-6 2-3"/><path d="M2 5h12"/><path d="M7 2h1"/><path d="m22 22-5-10-5 10"/><path d="M14 18h6"/></svg><span>Terjemahkan</span></button><button type="button" class="rail-toggle" id="railToggle" aria-pressed="false" aria-label="Lebarkan daftar lokasi" title="Lebarkan daftar lokasi"><svg class="rt-expand" viewBox="0 0 24 24" aria-hidden="true"><path d="M15 4h5v5"/><path d="m20 4-6 6"/><path d="M9 20H4v-5"/><path d="m4 20 6-6"/></svg><svg class="rt-shrink" viewBox="0 0 24 24" aria-hidden="true"><path d="M20 9h-5V4"/><path d="m15 9 6-6"/><path d="M4 15h5v5"/><path d="m9 15-6 6"/></svg></button><a href="?tab=lokasi&lokasi=baru" class="add">＋ Baru</a></span></div>
@@ -102,6 +104,8 @@
                         <option value="complete">Sudah lengkap</option>
                         <option value="incomplete">Belum lengkap</option>
                         <option value="video">Video belum lengkap</option>
+                        <?php if ($subtitleSupported): ?><option value="subtitle">Ada subtitle teaser</option>
+                        <option value="subtitle-none">Belum ada subtitle teaser</option><?php endif; ?>
                         <option value="audio">Audio belum lengkap</option>
                         <option value="welcome">Welcome text belum lengkap</option>
                         <option value="translations">Terjemahan belum lengkap</option>
@@ -135,6 +139,7 @@
                         $statusAttrs .= ' data-issues="' . e(implode("\n", $issues)) . '"';
                     }
                     if ($isUnsaved) $statusAttrs .= ' data-unsaved="1"';
+                    if ($subtitleSupported) $statusAttrs .= ' data-subtitle="' . count($subtitleInstalled[$id] ?? []) . '"';
                     $pinInfo = $sidebarPinningStatus[$id] ?? null;
                     $hasPinningNew = is_array($pinInfo) && !empty($pinInfo['hasChange']);
                     if ($hasPinningNew) $statusAttrs .= ' data-pinning="1"';
@@ -267,7 +272,7 @@
                 <article class="card"><i aria-hidden="true"><span data-lucide="image"></span></i><div><span>Total panorama</span><strong><?= $totalPanorama ?></strong><small><?= $builtPanorama ?> panorama sudah dibangun</small></div></article>
                 <?php $oiOffNote = 'Tidak aktif: tidak dipakai di tur, hanya data pendukung untuk AI Guide Node.'; $oiActiveTotal = count(array_filter($inventoryObjects ?? [], static fn(array $r): bool => !empty($r['active']))); $oiOffTotal = count($inventoryObjects ?? []) - $oiActiveTotal; ?>
                 <article class="card"><i aria-hidden="true"><span data-lucide="info"></span></i><div><span>Object Informasi <em class="oi-sub">aktif</em></span><strong><?= $oiActiveTotal ?></strong><?php if ($oiOffTotal > 0): ?><small class="oi-off-line"><b><?= $oiOffTotal ?></b> tidak aktif<button type="button" class="oi-info" data-oi-note="<?= e($oiOffNote) ?>" title="<?= e($oiOffNote) ?>" aria-label="Info: <?= e($oiOffNote) ?>"><span data-lucide="info"></span></button></small><?php endif; ?><small><a href="?tab=inventaris">Lihat daftar</a></small></div></article>
-                <article class="card"><i aria-hidden="true"><span data-lucide="circle-play"></span></i><div><span>Video 360</span><strong><?= count($inventoryVideos ?? []) ?></strong><small><a href="?tab=inventaris&jenis=video360">Lihat daftar</a></small></div></article>
+                <article class="card"><i aria-hidden="true"><span data-lucide="circle-play"></span></i><div><span>Video 360<?php if ($video360Split !== null): ?> <em class="oi-sub"><?= $locationScope === 'baru' ? count($newLocationIds) . ' lokasi baru' : 'semua lokasi' ?></em><?php endif; ?></span><strong><?= count($inventoryVideos ?? []) ?></strong><?php if ($video360Split !== null): ?><small class="v360-split"><span<?= $locationScope === 'semua' ? ' class="on"' : '' ?>>Semua <b><?= $video360Split['semua'] ?></b></span><span<?= $locationScope === 'baru' ? ' class="on"' : '' ?>><?= count($newLocationIds) ?> lokasi baru <b><?= $video360Split['baru'] ?></b></span><span>Lokasi lama <b><?= $video360Split['lama'] ?></b></span></small><?php endif; ?><small><a href="?tab=inventaris&jenis=video360">Lihat daftar</a></small></div></article>
                 <article class="card"><i aria-hidden="true"><span data-lucide="package-check"></span></i><div><span>Panorama dibangun</span><strong><?= $builtPanorama ?></strong><small><?= $builtTours ?> lokasi bundle · <?= $implementedTours ?> implementasi</small></div></article>
                 <article class="card"><i aria-hidden="true"><span data-lucide="circle-check"></span></i><div><span>Data lengkap</span><strong><?= $completeTours ?></strong><small>Profil Smart Kit lengkap</small></div></article>
             </div>
@@ -894,10 +899,11 @@
             <div class="actions vo-all-actions"><span>Buat semua bahasa sekaligus:</span><button type="button" class="vo-engine is-eleven" data-generate-all="elevenlabs">Semua via ElevenLabs</button><button type="button" class="vo-engine is-rtx" data-generate-all="rtx"<?= $voiceRtxState["available"] ? "" : " disabled title=\"" . e($voiceRtxState["reason"]) . "\"" ?>>Semua via RTX</button></div>
         </section>
     <?php elseif ($activeTab === 'video'):
-        // dua sub-tab: Video Intro (video pembuka mobile/desktop) dan Video 360 (ikon video 360 di panorama lokasi ini, bisa digeser)
-        $vtCount = is_array($video360HotspotState ?? null) && isset($video360HotspotState['data']) ? count((array) ($video360HotspotState['data']['spots']->{$selectedId} ?? [])) : 0; ?>
+        // tiga sub-tab: Video Intro (video pembuka mobile/desktop), Subtitle Teaser (SRT per bahasa), dan Video 360 (ikon video 360 di panorama lokasi ini, bisa digeser)
+        $vtCount = is_array($video360HotspotState ?? null) && isset($video360HotspotState['data']) ? count((array) ($video360HotspotState['data']['spots']->{$selectedId} ?? [])) + count((array) ($video360HotspotState['lists'][$selectedId] ?? [])) : 0; ?>
         <div class="oi-subtabs vt-subtabs" role="tablist" aria-label="Jenis video">
             <button type="button" role="tab" id="vtTabIntro" class="is-on" aria-selected="true" aria-controls="vtPaneIntro" data-vt-pane="intro">Video Intro</button>
+            <?php if ($subtitleSupported): ?><button type="button" role="tab" id="vtTabSubtitle" aria-selected="false" aria-controls="vtPaneSubtitle" data-vt-pane="subtitle">Subtitle Teaser<b data-tsa-count><?= count($subtitleInstalled[$selectedId] ?? []) ?></b></button><?php endif; ?>
             <button type="button" role="tab" id="vtTab360" aria-selected="false" aria-controls="vtPane360" data-vt-pane="360"<?= $video360HotspotState === null ? ' disabled' : '' ?>>Video 360<b id="vtCount360"><?= $vtCount ?></b></button>
         </div>
         <div class="vt-pane" id="vtPane360" role="tabpanel" aria-labelledby="vtTab360" hidden><?php require __DIR__ . '/video360-hotspot-pane.php'; ?></div>
@@ -905,20 +911,32 @@
         (() => {   // sub-tab tab Video: ?v3sub=360 (dipakai saat pindah panorama/lokasi dari editor) > pilihan terakhir > Video Intro
             const tabs = [...document.querySelectorAll('[data-vt-pane]')];
             const show = (key, remember) => {
-                const intro = document.getElementById('vtPaneIntro'), p360 = document.getElementById('vtPane360');   // panel intro ada di bawah skrip ini: dicari saat dipakai
-                if (key === '360' && document.getElementById('vtTab360').disabled) key = 'intro';
+                const intro = document.getElementById('vtPaneIntro'), p360 = document.getElementById('vtPane360'), sub = document.getElementById('vtPaneSubtitle');   // panel intro ada di bawah skrip ini: dicari saat dipakai
+                if ((key === '360' && document.getElementById('vtTab360').disabled) || (key === 'subtitle' && !sub)) key = 'intro';
+                if (sub) { sub.hidden = key !== 'subtitle'; if (sub.hidden) sub.querySelector('video')?.pause(); }
                 tabs.forEach((b) => { const on = b.dataset.vtPane === key; b.classList.toggle('is-on', on); b.setAttribute('aria-selected', String(on)); });
                 if (intro) intro.hidden = key !== 'intro'; p360.hidden = key !== '360';
                 if (remember) { try { localStorage.setItem('cmsVideoSub', key); } catch (e) {} }
                 if (key === '360') document.dispatchEvent(new CustomEvent('v3h:show'));
-                const u = new URL(location.href); if (key === '360') u.searchParams.set('v3sub', '360'); else { u.searchParams.delete('v3sub'); u.searchParams.delete('v3node'); } history.replaceState(history.state, '', u);
+                const u = new URL(location.href); if (key !== '360') u.searchParams.delete('v3node'); if (key !== 'intro') u.searchParams.set('v3sub', key); else { u.searchParams.delete('v3sub'); u.searchParams.delete('v3node'); } history.replaceState(history.state, '', u);
             };
             tabs.forEach((b) => b.addEventListener('click', () => show(b.dataset.vtPane, true)));
-            let first = new URL(location.href).searchParams.get('v3sub') === '360' ? '360' : '';
+            let first = new URL(location.href).searchParams.get('v3sub') || '';
             if (!first) { try { first = localStorage.getItem('cmsVideoSub') || ''; } catch (e) {} }
-            document.addEventListener('DOMContentLoaded', () => show(first === '360' ? '360' : 'intro', false));
+            document.addEventListener('DOMContentLoaded', () => show(['360', 'subtitle'].includes(first) ? first : 'intro', false));
         })();
         </script>
+        <?php if ($subtitleSupported):
+            $tsTour = trim((string) ($detectedTours[$selectedId]['path'] ?? $selectedId), '/'); $tsVideo = '';
+            foreach (['desktop.webm', 'desktop.mp4', 'mobile.webm', 'mobile.mp4'] as $tsName) { if (is_file(activeProjectRoot() . '/' . $tsTour . '/video/' . $tsName)) { $tsVideo = projectUrl($tsTour . '/video/' . $tsName); break; } }
+            $tsMtime = static fn(string $f): string => (string) @filemtime($f); ?>
+        <section class="card section vt-pane" id="vtPaneSubtitle" role="tabpanel" aria-labelledby="vtTabSubtitle" hidden>
+            <div class="section-heading"><div><span class="step">ST</span><h2>Subtitle Video Teaser</h2></div><p>Satu berkas SRT per bahasa. Di virtual tour, subtitle mengikuti bahasa pilihan pengunjung; bahasa yang belum ada memakai Inggris, lalu Indonesia.</p></div>
+            <link rel="stylesheet" href="assets/css/teaser-subtitle.css?v=<?= e($tsMtime(dirname(__DIR__) . '/assets/css/teaser-subtitle.css')) ?>">
+            <div class="tsa" data-tsa="<?= e(json_encode(['endpoint' => 'teaser-subtitle.php?id_lokasi=' . rawurlencode($selectedId), 'csrf' => (string) ($_SESSION['cms_csrf'] ?? ''), 'canEdit' => true, 'video' => $tsVideo, 'player' => projectUrl('assets/template-skin/teaser-subtitle.js') . '?v=' . $tsMtime($subtitleAssets . '/template-skin/teaser-subtitle.js'), 'ui' => 'id'], JSON_UNESCAPED_SLASHES)) ?>"></div>
+            <script src="assets/js/teaser-subtitle-admin.js?v=<?= e($tsMtime(dirname(__DIR__) . '/assets/js/teaser-subtitle-admin.js')) ?>"></script>
+        </section>
+        <?php endif; ?>
         <section class="card section video-editor" id="vtPaneIntro" role="tabpanel" aria-labelledby="vtTabIntro">
             <div class="section-heading"><div><span class="step">VD</span><h2>Video Mobile & Desktop</h2></div><p>Upload baru akan menimpa video lama. Jika video mobile kosong, tur memakai video desktop dan memotongnya otomatis agar memenuhi layar ponsel.</p></div>
             <select id="videoLocation" hidden><option value="<?= e($selectedId) ?>" data-path="<?= e($detectedTours[$selectedId]['path'] ?? '') ?>" data-online="<?= e(json_encode($videoOnlineBases, JSON_UNESCAPED_SLASHES)) ?>" selected><?= e($selectedId) ?></option></select>
@@ -980,7 +998,7 @@
         $invTour = isset($invTours[$_GET['lokasi'] ?? '']) ? (string) $_GET['lokasi'] : (string) (array_key_first($invTours) ?? '');
         $invLoc = $invTour !== '' ? '&lokasi=' . rawurlencode($invTour) : ''; ?>
         <section class="card section inventaris-editor">
-            <div class="section-heading"><div><span class="step">IV</span><div><h2>Inventaris OI & Video 360</h2><p>Daftar semua Object Informasi dan Video 360 per lokasi. Video 360 diambil dari hotspot di tab Video 360 (<code>assets/360/hotspots.json</code>) dan dari video di <code>pano.xml</code>.</p></div></div><div class="config-heading-actions"><span><?= $oiActiveTotal ?> OI aktif · <?= $oiOffTotal ?> tidak aktif · <?= count($inventoryVideos) ?> video</span></div></div>
+            <div class="section-heading"><div><span class="step">IV</span><div><h2>Inventaris OI & Video 360</h2><p>Daftar semua Object Informasi dan Video 360 per lokasi. Video 360 diambil dari tab Video 360 (<code>assets/360/hotspots.json</code>: hotspot di panorama dan daftar kanan atas) dan dari video di <code>pano.xml</code>.</p></div></div><div class="config-heading-actions"><span><?= $oiActiveTotal ?> OI aktif · <?= $oiOffTotal ?> tidak aktif · <?= count($inventoryVideos) ?> video</span></div></div>
             <nav class="language-section-tabs" aria-label="Jenis inventaris">
                 <a class="<?= $jenis === 'oi' ? 'active' : '' ?>" href="?tab=inventaris&jenis=oi">Object Informasi <span><?= $oiActiveTotal ?></span></a>
                 <a class="<?= $jenis === 'video360' ? 'active' : '' ?>" href="?tab=inventaris&jenis=video360">Video 360 <span><?= count($inventoryVideos) ?></span></a>
@@ -1058,12 +1076,25 @@
             </script>
             <?php else: ?>
             <?php // Video 360 dikelompokkan per lokasi: satu kartu per lokasi, isinya video beserta panorama tempatnya dipasang.
-            $invGroups = []; foreach ($inventoryVideos as $row) $invGroups[$row['tour']][] = $row; ?>
+            $invGroups = []; foreach ($inventoryVideos as $row) $invGroups[$row['tour']][] = $row;
+            // project dengan lokasi baru: lokasi baru dikumpulkan di atas dengan judul sendiri, lokasi lama di bawahnya
+            $invBlocks = $video360Split === null ? ['' => $invGroups] : array_filter([
+                count($newLocationIds) . ' Lokasi Baru' => array_filter($invGroups, static fn($t): bool => in_array((string) $t, $newLocationIds, true), ARRAY_FILTER_USE_KEY),
+                'Lokasi Lama' => array_filter($invGroups, static fn($t): bool => !in_array((string) $t, $newLocationIds, true), ARRAY_FILTER_USE_KEY),
+            ]); ?>
+            <?php if ($video360Split !== null): $v360Qs = static fn(string $scope): string => '?' . http_build_query(array_merge($_GET, ['scope' => $scope])); ?>
+            <nav class="v360-scope" aria-label="Lingkup Video 360">
+                <a class="<?= $locationScope === 'semua' ? 'active' : '' ?>" href="<?= e($v360Qs('semua')) ?>"<?= $locationScope === 'semua' ? ' aria-current="true"' : '' ?>><strong><?= $video360Split['semua'] ?></strong><span>Semua lokasi<small><?= $video360Split['lokasi_baru'] + $video360Split['lokasi_lama'] ?> lokasi punya video</small></span></a>
+                <a class="is-baru <?= $locationScope === 'baru' ? 'active' : '' ?>" href="<?= e($v360Qs('baru')) ?>"<?= $locationScope === 'baru' ? ' aria-current="true"' : '' ?>><strong><?= $video360Split['baru'] ?></strong><span><?= count($newLocationIds) ?> lokasi baru<small><?= $video360Split['lokasi_baru'] ?> lokasi punya video</small></span></a>
+            </nav>
+            <?php endif; ?>
             <?php if ($invGroups === []): ?>
             <p class="inv360-empty">Belum ada Video 360. Pasang hotspotnya di <a href="?tab=video360">tab Video 360</a>.</p>
             <?php else: ?>
+            <?php foreach ($invBlocks as $invBlockName => $invBlockGroups): ?>
+            <?php if ($invBlockName !== ''): ?><h3 class="v360-block"><?= e($invBlockName) ?> <span><?= array_sum(array_map('count', $invBlockGroups)) ?> video di <?= count($invBlockGroups) ?> lokasi</span></h3><?php endif; ?>
             <div class="inv360">
-                <?php foreach ($invGroups as $invTourId => $invRows): $invHasSpots = (bool) array_filter($invRows, static fn(array $r): bool => ($r['source'] ?? '') === 'hotspot'); ?>
+                <?php foreach ($invBlockGroups as $invTourId => $invRows): $invHasSpots = (bool) array_filter($invRows, static fn(array $r): bool => ($r['source'] ?? '') === 'hotspot'); ?>
                 <section class="inv360-loc" aria-labelledby="inv360-<?= e($invTourId) ?>">
                     <header>
                         <div><h3 id="inv360-<?= e($invTourId) ?>"><a href="?tab=lokasi&amp;lokasi=<?= e($invTourId) ?>"><?= e($invRows[0]['tour_name']) ?></a></h3><small><?= e($invTourId) ?> · <?= count($invRows) ?> video</small></div>
@@ -1075,8 +1106,8 @@
                             <span class="inv360-thumb"><?php if (($row['thumb'] ?? '') !== ''): ?><img src="<?= e($row['thumb']) ?>" alt="" loading="lazy"><?php endif; ?><?php if ($invSec > 0): ?><b><?= intdiv($invSec, 60) ?>:<?= str_pad((string) ($invSec % 60), 2, '0', STR_PAD_LEFT) ?></b><?php endif; ?></span>
                             <div class="inv360-meta">
                                 <strong><?= e(($row['title'] ?? '') !== '' ? $row['title'] : $row['video']) ?></strong>
-                                <small>Panorama <?= $invPano !== '' ? e($invPano) . ' · ' : '' ?><code><?= e($row['node']) ?></code></small>
-                                <small><?= e($row['video']) ?> · <?= ($row['source'] ?? '') === 'hotspot' ? 'hotspot Video 360' : 'video di pano.xml' ?></small>
+                                <?php if (($row['source'] ?? '') === 'daftar'): ?><small>Dibuka lewat tombol Video 360 di kanan atas tur</small><?php else: ?><small>Panorama <?= $invPano !== '' ? e($invPano) . ' · ' : '' ?><code><?= e($row['node']) ?></code></small><?php endif; ?>
+                                <small><?= e($row['video']) ?> · <?= ['hotspot' => 'hotspot Video 360', 'daftar' => 'daftar kanan atas'][$row['source'] ?? ''] ?? 'video di pano.xml' ?></small>
                             </div>
                             <?php if (empty($row['exists'])): ?><span class="inv360-miss">Berkas video tidak ditemukan</span><?php endif; ?>
                         </li>
@@ -1085,6 +1116,7 @@
                 </section>
                 <?php endforeach; ?>
             </div>
+            <?php endforeach; ?>
             <?php endif; ?>
             <?php endif; ?>
         </section>
@@ -1095,12 +1127,30 @@
                 <input type="hidden" name="csrf" value="<?= e($_SESSION['cms_csrf']) ?>">
                 <label><span>Nama Folder / ID Video</span><input name="video_id" id="video360Id" required pattern="[a-z0-9](?:[a-z0-9_-]{0,62}[a-z0-9])?" placeholder="contoh: pantai-pandawa-tepi-pantai (boleh ID lama untuk timpa sumber)"></label>
                 <label class="upload-box"><span>Upload Video Sumber</span><small>MP4, WebM, MOV, atau MKV. File masuk ke folder ID di atas.</small><input type="file" name="files[]" id="video360Files" accept="video/*,.mp4,.webm,.mov,.mkv" required></label>
-                <label style="display:flex;align-items:center;gap:8px;grid-column:1/-1;cursor:pointer;font-size:.92rem;"><input type="checkbox" name="auto_convert" id="video360AutoConvert" value="1" checked style="width:auto;margin:0;"><span>Konversi otomatis ke <strong>MP4 Multi-Kualitas</strong> (Auto <code>720p</code>, <code>1080p</code>, <code>4K</code>, <code>8K</code> + <code>faststart</code>, aman iPhone/Safari &amp; Web)</span></label>
+                <label style="display:flex;align-items:center;gap:8px;grid-column:1/-1;cursor:pointer;font-size:.92rem;"><input type="checkbox" name="auto_convert" id="video360AutoConvert" value="1" checked style="width:auto;margin:0;"><span>Konversi otomatis ke <strong>MP4 Multi-Kualitas</strong> (<?= implode(', ', array_map(static fn(string $q): string => '<code>' . e($q) . '</code>', v360TierLabels($video360Root . '/x'))) ?> + <code>faststart</code>, Auto = 720p, aman iPhone/Safari &amp; Web)</span></label>
                 <div class="voice-progress" id="video360Progress" data-cms-toast>Tambahkan folder baru (atau masukkan ID yang sudah ada) beserta video sumber. Centang konversi otomatis untuk langsung membuat single-file MP4.</div>
                 <div class="actions"><button type="submit" class="save">＋ Upload &amp; Proses Video 360</button></div>
             </form>
+            <?php // project dengan lokasi baru: folder dikelompokkan (lokasi baru, lokasi lama, belum dipasang); project lain satu daftar seperti biasa
+            $v360Blocks = ['' => $video360Items];
+            if ($video360Split !== null) {
+                $v360Blocks = [count($newLocationIds) . ' Lokasi Baru' => [], 'Lokasi Lama' => [], 'Belum dipasang di tur' => []];
+                $v360BlockKeys = array_keys($v360Blocks);
+                foreach ($video360Items as $videoId => $item) $v360Blocks[$v360BlockKeys[!isset($video360Owner[$videoId]) ? 2 : ($video360Owner[$videoId]['baru'] ? 0 : 1)]][$videoId] = $item;
+                if ($locationScope === 'baru') $v360Blocks = array_slice($v360Blocks, 0, 1, true);
+                $v360Blocks = array_filter($v360Blocks);
+            } ?>
+            <?php if ($video360Split !== null): $v360Qs = static fn(string $scope): string => '?' . http_build_query(array_merge($_GET, ['scope' => $scope])); ?>
+            <nav class="v360-scope" aria-label="Lingkup Video 360">
+                <a class="<?= $locationScope === 'semua' ? 'active' : '' ?>" href="<?= e($v360Qs('semua')) ?>"<?= $locationScope === 'semua' ? ' aria-current="true"' : '' ?>><strong><?= $video360Split['semua'] ?></strong><span>Semua lokasi<small><?= $video360Split['lokasi_baru'] + $video360Split['lokasi_lama'] ?> lokasi punya video</small></span></a>
+                <a class="is-baru <?= $locationScope === 'baru' ? 'active' : '' ?>" href="<?= e($v360Qs('baru')) ?>"<?= $locationScope === 'baru' ? ' aria-current="true"' : '' ?>><strong><?= $video360Split['baru'] ?></strong><span><?= count($newLocationIds) ?> lokasi baru<small><?= $video360Split['lokasi_baru'] ?> lokasi punya video</small></span></a>
+            </nav>
+            <?php endif; ?>
+            <?php foreach ($v360Blocks as $v360BlockName => $v360BlockItems): ?>
+            <?php if ($v360BlockName !== ''): ?><h3 class="v360-block"><?= e($v360BlockName) ?> <span><?= count($v360BlockItems) ?> video</span></h3><?php endif; ?>
             <div class="video360-list">
-                <?php foreach ($video360Items as $videoId => $item):
+                <?php foreach ($v360BlockItems as $videoId => $item):
+                    $v360OwnerNames = array_map(static fn(string $t): string => trim((string) ($database[$t]['bahasa']['id']['lokasi'] ?? '')) ?: humanizeLocationId($t), $video360Owner[$videoId]['tours'] ?? []);
                     $jobRunning = is_array($item['job'] ?? null) && ($item['job']['state'] ?? '') === 'running';
                     $jobPct = $jobRunning ? (int) ($item['job']['pct'] ?? 0) : 0;
                     $sizeMb = ($item['bytes'] ?? 0) > 0 ? round($item['bytes'] / 1048576, 1) . ' MB' : '';
@@ -1127,12 +1177,13 @@
                     }
                 ?>
                 <article class="card video360-item" data-video360-id="<?= e($videoId) ?>"<?= $jobRunning ? ' data-video360-running="1"' : '' ?>>
-                    <div><strong><?= e($videoId) ?></strong><small>assets/360/videos/<?= e($videoId) ?>/</small></div>
+                    <div><strong><?= e($videoId) ?></strong><small><?= $v360OwnerNames !== [] ? e(implode(', ', $v360OwnerNames)) . ' · ' : '' ?>assets/360/videos/<?= e($videoId) ?>/</small></div>
                     <span class="media-status <?= $statusClass ?>" data-video360-status><?= e($statusText) ?></span>
                     <div class="actions"><button type="button" class="translate" data-video360-preview="<?= e($videoId) ?>" <?= $item['ready'] ? '' : 'disabled' ?>>▶ Preview</button><?php if (!empty($item['hasSource'])): ?><button type="button" data-video360-convert="<?= e($videoId) ?>" <?= $jobRunning ? 'disabled' : '' ?>><?= $mode === 'mp4' ? '↻ Re-convert MP4' : '⚡ Convert MP4' ?></button><?php endif; ?><button type="button" data-video360-copy="<?= e($item['code']) ?>">⧉ Salin JS</button><button type="button" data-video360-edit="<?= e($videoId) ?>">✎ Edit ID</button><button type="button" class="danger" data-video360-delete="<?= e($videoId) ?>">Hapus</button></div>
                 </article>
                 <?php endforeach; ?>
             </div>
+            <?php endforeach; ?>
         </section>
         <?php require __DIR__ . '/video360-hotspot-pane.php'; ?>
     <?php elseif ($activeTab === 'optimizer'): ?>
